@@ -96,8 +96,10 @@ export async function GET(
 
       let sub: ReturnType<typeof createRedisSubscriber> | null = null;
       let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
+      let queueCancelled = false;
 
       function cleanup(): void {
+        queueCancelled = true;
         if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
         if (sub) { sub.disconnect(); sub = null; }
         try { controller.close(); } catch {}
@@ -137,6 +139,7 @@ export async function GET(
         let messageQueue = Promise.resolve();
         sub.on("message", (_channel: string, raw: string) => {
           messageQueue = messageQueue.then(async () => {
+            if (queueCancelled) return;
             try {
               // Candle data is ephemeral (not stored in Prisma); extract it from
               // the nudge payload published by the paper-worker.

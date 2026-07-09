@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isTimeframe, TIMEFRAMES } from "@/lib/market-data/types";
+import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP } from "@/lib/market-data/types";
+import { enrichStrategies } from "@/lib/portfolio/enrich";
 
-// POST /api/strategies — create strategy
+// POST /api/strategies — create a new strategy
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { name, description, timeframe, nodes, edges } = body;
+  const { name, description, timeframe, nodes, edges, instrument } = body;
 
   if (!name) {
     return NextResponse.json({ error: "name is required" }, { status: 400 });
@@ -18,11 +19,22 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (instrument != null && !(instrument in INSTRUMENT_MAP)) {
+    return NextResponse.json(
+      {
+        error:
+          "Invalid instrument. Must be one of: " +
+          Object.keys(INSTRUMENT_MAP).join(", "),
+      },
+      { status: 400 },
+    );
+  }
+
   const strategy = await prisma.strategy.create({
     data: {
       name,
       description: description ?? null,
-      instrument: "BTC-PERP",
+      instrument: instrument ?? "BTC-PERP",
       timeframe: timeframe ?? "1h",
       nodes,
       edges,
@@ -32,10 +44,51 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(strategy, { status: 201 });
 }
 
-// GET /api/strategies — list all strategies
+// GET /api/strategies — list all strategies enriched with live metrics
 export async function GET() {
-  const strategies = await prisma.strategy.findMany({
-    orderBy: { createdAt: "desc" },
-  });
-  return NextResponse.json(strategies);
+  try {
+    const [strategies, sessions, backtests] = await Promise.all([
+      prisma.strategy.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.paperSession.findMany({
+        where: { status: { in: ["running", "stopped"] } },
+        orderBy: { updatedAt: "desc" },
+      }),
+      prisma.backtestRun.findMany({
+        where: { status: "completed", mode: "backtest" },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    const sessionIds = sessions.map((s) => s.id);
+    const trades =
+      sessionIds.length > 0
+        ? await prisma.paperTrade.findMany({
+            where: { sessionId: { in: sessionIds } },
+            orderBy: { entryTime: "asc" },
+            select: { sessionId: true, pnl: true, exitTime: true },
+          })
+        : [];
+
+    const paperTradesBySession = new Map<string, typeof trades>();
+    for (const t of trades) {
+      if (!paperTradesBySession.has(t.sessionId)) {
+        paperTradesBySession.set(t.sessionId, []);
+      }
+      paperTradesBySession.get(t.sessionId)!.push(t);
+    }
+
+    const enriched = enrichStrategies({
+      strategies,
+      sessions,
+      backtests,
+      paperTradesBySession,
+    });
+    return NextResponse.json(enriched);
+  } catch (e) {
+    console.error("[GET /api/strategies]", e);
+    return NextResponse.json(
+      { error: "Failed to load strategies" },
+      { status: 500 },
+    );
+  }
 }

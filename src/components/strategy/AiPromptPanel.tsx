@@ -178,7 +178,7 @@ export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanel
           type="button"
           onClick={handleSubmit}
           disabled={loading || !prompt.trim()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(41,98,255,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? (
             <>

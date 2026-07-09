@@ -15,7 +15,14 @@ export function recordPaperBar(
   closedTradePnls: number[],
 ): PerformanceAccumulator {
   const next: PerformanceAccumulator = current
-    ? { ...current, losingTrades: current.losingTrades ?? 0 }
+    ? {
+        ...current,
+        closedTrades: current.closedTrades ?? 0,
+        winningTrades: current.winningTrades ?? 0,
+        losingTrades: current.losingTrades ?? 0,
+        grossProfit: current.grossProfit ?? 0,
+        grossLoss: current.grossLoss ?? 0,
+      }
     : {
         barCount: 0,
         returnSum: 0,

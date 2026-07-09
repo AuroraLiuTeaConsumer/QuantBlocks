@@ -48,7 +48,7 @@ const config: Config = {
       },
       boxShadow: {
         card: "0 1px 3px rgba(0,0,0,0.04)",
-        "card-hover": "0 3px 12px rgba(41,98,255,0.09)",
+        "card-hover": "0 3px 12px rgba(124,58,237,0.09)",
         float: "0 8px 32px rgba(0,0,0,0.13), 0 1px 4px rgba(0,0,0,0.05)",
       },
       animation: {

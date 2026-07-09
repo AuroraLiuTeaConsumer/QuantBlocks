@@ -30,9 +30,10 @@ const notifyFn = (
   type: string,
   lastBar?: LastBar | null,
   bars?: LastBar[],
+  updatedAt?: Date,
 ): void => {
   if (type === "advanced") {
-    publishAdvanced(id, new Date(), lastBar ?? null, bars ?? []);
+    publishAdvanced(id, updatedAt ?? new Date(), lastBar ?? null, bars ?? []);
   } else {
     publisher
       .publish(sessionChannel(id), JSON.stringify({ v: 1, type, updatedAt: new Date() }))

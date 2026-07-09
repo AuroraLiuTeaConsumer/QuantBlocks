@@ -48,7 +48,7 @@ export default function StrategyWorkspaceError({
         </button>
         <Link
           href="/strategies"
-          className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(41,98,255,0.25)] hover:brightness-95"
+          className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] hover:brightness-95"
         >
           Back to Strategies
         </Link>

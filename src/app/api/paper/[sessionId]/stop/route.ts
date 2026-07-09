@@ -5,7 +5,7 @@ import type { SessionRow } from "@/lib/paper/engine";
 import { forceClose } from "@/lib/strategy/engine";
 import type { EngineState, Bar } from "@/lib/strategy/engine";
 import type { Prisma } from "@prisma/client";
-import { recordPaperClose } from "@/lib/paper/metrics";
+import { recordPaperBar } from "@/lib/paper/metrics";
 
 export async function POST(
   _req: NextRequest,
@@ -40,12 +40,19 @@ export async function POST(
       low: session.lastPrice,
       close: session.lastPrice,
     };
+    const previousEquity = engineState.equity;
     const { state: closedState, event } = forceClose(engineState, bar);
     if (event?.kind === "CLOSED") {
-      closedState.performance = recordPaperClose(
+      // recordPaperBar (not recordPaperClose) so the equity swing from the
+      // forced position close is captured in returnSum/maxDrawdownPct for
+      // Sharpe, Sortino, and Calmar — not just the trade win/loss counters.
+      closedState.performance = recordPaperBar(
         closedState.performance,
         closedState.initialEquity,
-        event.pnl,
+        previousEquity,
+        closedState.equity,
+        session.lastPrice,
+        [event.pnl],
       );
     }
 

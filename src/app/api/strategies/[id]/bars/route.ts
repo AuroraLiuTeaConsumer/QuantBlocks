@@ -183,8 +183,9 @@ export async function GET(
             startTime,
             endTime,
             // A ranged backtest query must cover the entire run before chart
-            // aggregation. Other callers retain the efficient database limit.
-            ...(hasExplicitStart ? {} : { limit }),
+            // aggregation. Cap at 50k rows to avoid OOM on long/fine-grained ranges;
+            // aggregateBars downsamples the result to `limit` output bars.
+            ...(hasExplicitStart ? { limit: 50_000 } : { limit }),
           });
 
       if (candles.length > 0) {
@@ -228,6 +229,7 @@ export async function GET(
           timeframe: sourceTimeframe,
           startTime,
           endTime,
+          limit: 50_000,
         });
         if (sourceCandles.length === 0) continue;
 

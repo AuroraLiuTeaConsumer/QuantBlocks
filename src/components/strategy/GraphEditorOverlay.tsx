@@ -1,0 +1,69 @@
+"use client";
+
+import { NodePalette } from "./NodePalette";
+import { StrategyCanvas } from "./StrategyCanvas";
+import type { StrategyNode, StrategyEdge } from "@/lib/strategy/graphTypes";
+
+type Props = {
+  strategyId: string;
+  initialNodes: StrategyNode[];
+  initialEdges: StrategyEdge[];
+  saveRequestKey: number | undefined;
+  onSaveSuccess: () => void;
+  onSaveError: (message: string) => void;
+  onSavingChange: (saving: boolean) => void;
+  onClose: () => void;
+};
+
+/**
+ * Full-screen overlay that houses the NodePalette + StrategyCanvas.
+ * Opened from StrategyLogicPanel's "Edit graph" button.
+ * Closing with "Done" unmounts the canvas (auto-save debounce completes beforehand).
+ */
+export function GraphEditorOverlay({
+  strategyId,
+  initialNodes,
+  initialEdges,
+  saveRequestKey,
+  onSaveSuccess,
+  onSaveError,
+  onSavingChange,
+  onClose,
+}: Props) {
+  return (
+    <div className="fixed inset-0 z-[1000] bg-[var(--bg)] flex flex-col animate-fade-in">
+      {/* Header */}
+      <header className="h-[46px] bg-surface border-b border-line flex items-center px-4 gap-3 shrink-0">
+        <span className="text-ink-2 text-[16px]">◈</span>
+        <span className="text-[14px] font-bold text-ink-1">
+          Edit Strategy Logic
+        </span>
+        <span className="text-[11.5px] text-ink-3 ml-1">
+          Drag nodes from the palette · connect ports · changes autosave
+        </span>
+        <div className="flex-1" />
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-3.5 py-1.5 rounded-md bg-accent text-white text-[12px] font-semibold hover:brightness-95 transition-all"
+        >
+          Done
+        </button>
+      </header>
+
+      {/* Canvas body */}
+      <div className="flex min-h-0 flex-1">
+        <NodePalette />
+        <StrategyCanvas
+          strategyId={strategyId}
+          initialNodes={initialNodes}
+          initialEdges={initialEdges}
+          saveRequestKey={saveRequestKey}
+          onSaveSuccess={onSaveSuccess}
+          onSaveError={onSaveError}
+          onSavingChange={onSavingChange}
+        />
+      </div>
+    </div>
+  );
+}

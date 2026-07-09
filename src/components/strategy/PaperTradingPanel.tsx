@@ -373,7 +373,7 @@ export function PaperTradingPanel({
       timeframe !== snap.timeframe ? endOffsetMs : 0,
       timeframe !== snap.timeframe && forceResample,
     );
-    if (!mountedRef.current || timeframe !== snap.timeframe) return;
+    if (!mountedRef.current || chartTimeframeRef.current !== timeframe) return;
     const latestBar = [...(snap.bars ?? []), ...(snap.lastBar ? [snap.lastBar] : [])]
       .sort((a, b) => a.time - b.time)
       .at(-1);
@@ -749,7 +749,7 @@ export function PaperTradingPanel({
               type="button"
               onClick={handleStart}
               disabled={!canStart}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(41,98,255,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <svg width="10" height="10" viewBox="0 0 11 11" fill="currentColor">
                 <polygon points="2,1 10,5.5 2,10" />

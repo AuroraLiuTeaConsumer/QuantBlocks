@@ -3,3 +3,5 @@
 - [advance.ts Idempotency Design](project_advance_idempotency.md) — Phase 4 two-guard contract, source-agnostic advance, auto-stop as caller policy
 - [Worker/Poll Mode Split](project_worker_mode_split.md) — mode=poll vs worker contract; start route + poll auto-stop must be mode-gated; REDIS_URL prereq
 - [Timeframe Model](project_timeframe_model.md) — timeframe is Strategy-level; backend already fully tf-parametric, gaps are frontend UI + ws-ingest multi-tf
+- [UI Redesign 2026-06](project_ui_redesign.md) — violet rebrand, new Portfolio home + Markets pages, workspace reorg; UI-now vs TODO.md backend gaps
+- [Real-Data Wiring](project_real_data_wiring.md) — mock→real plan: strategy classification rules, metrics sources, i18n=context (not next-intl), instrument-on-create

@@ -385,7 +385,7 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
           onClick={handleGenerateGraph}
           disabled={!canGenerate || isGenerating}
           title={canGenerate ? "Generate the strategy canvas graph" : "Complete the draft to enable"}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(41,98,255,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isGenerating ? (
             <>

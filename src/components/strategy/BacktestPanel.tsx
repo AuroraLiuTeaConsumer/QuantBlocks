@@ -281,8 +281,10 @@ export function BacktestPanel({
       return;
     }
     if (!mountedRef.current || requestId !== barsRequestRef.current) return;
+    // In idle mode runStrategyIdRef is null — fall back to the current strategy.
+    const expectedSid = runStrategyIdRef.current ?? strategyIdRef.current;
     const stillCurrent =
-      runStrategyIdRef.current === sid &&
+      expectedSid === sid &&
       chartTimeframeRef.current === timeframe;
     if (!stillCurrent) return;
     if (!res.ok) {
@@ -294,7 +296,7 @@ export function BacktestPanel({
     const data = await res.json();
     if (!mountedRef.current || requestId !== barsRequestRef.current) return;
     if (
-      runStrategyIdRef.current !== sid ||
+      (runStrategyIdRef.current ?? strategyIdRef.current) !== sid ||
       chartTimeframeRef.current !== timeframe
     )
       return;
@@ -306,18 +308,24 @@ export function BacktestPanel({
     setBarsLoading(false);
   }, []);
 
+  // Load preview bars immediately on mount and whenever the strategy or its
+  // execution timeframe changes. After a backtest completes, fetchBars is called
+  // again with the run's date range, overwriting the preview.
+  useEffect(() => {
+    if (runStrategyIdRef.current !== null) return; // backtest in progress — don't clobber
+    void fetchBars(strategyId, chartTimeframeRef.current);
+  }, [strategyId, strategyTimeframe, fetchBars]);
+
   const handleChartTimeframeChange = useCallback((timeframe: string) => {
     if (timeframe === chartTimeframeRef.current) return;
     chartTimeframeRef.current = timeframe;
     setChartTimeframe(timeframe);
     const range = completedRangeRef.current;
     if (range) {
-      void fetchBars(
-        range.strategyId,
-        timeframe,
-        range.startTime,
-        range.endTime,
-      );
+      void fetchBars(range.strategyId, timeframe, range.startTime, range.endTime);
+    } else {
+      // Idle mode — reload preview bars at the new display interval.
+      void fetchBars(strategyIdRef.current, timeframe);
     }
   }, [fetchBars]);
 
@@ -412,11 +420,11 @@ export function BacktestPanel({
     setMetrics(null);
     setEquityCurve([]);
     setTrades([]);
-    setBars(undefined);
-    setBarsUnavailable(false);
+    // Don't clear bars — keep the idle preview visible while the backtest runs.
+    // Cancel any in-flight idle bar fetch so it can't land after the run starts.
     setBarsLoading(false);
-    completedRangeRef.current = null;
     barsRequestRef.current += 1;
+    completedRangeRef.current = null;
     setDataSourceLabel(null);
     setDataQuality(null);
     setStatus("running");
@@ -610,8 +618,8 @@ export function BacktestPanel({
         </div>
       )}
 
-      {/* Chart */}
-      {status === "success" && toChartEquity(equityCurve).length > 0 && (
+      {/* Chart — visible as an idle preview and after backtest completion */}
+      {(bars !== undefined || barsLoading) && (
         <div className="border-b border-line">
           <div className="border-b border-line bg-surface">
             <ChartIntervalSelector
@@ -622,10 +630,12 @@ export function BacktestPanel({
           </div>
           {barsUnavailable && (
             <p className="px-4 py-1 text-[11px] text-warn">
-              Price bars unavailable; showing equity only.
+              {status === "success"
+                ? "Price bars unavailable; showing equity only."
+                : "No market bars available for the selected interval."}
             </p>
           )}
-          <TwoPaneChart
+          {bars !== undefined && <TwoPaneChart
             mode="backtest"
             bars={bars}
             equity={toChartEquity(equityCurve)}
@@ -639,7 +649,7 @@ export function BacktestPanel({
               entryPrice: t.entryPrice,
               exitPrice: t.exitPrice,
             }))}
-          />
+          />}
         </div>
       )}
 

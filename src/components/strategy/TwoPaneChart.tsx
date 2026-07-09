@@ -319,29 +319,41 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
     const topSeries = candlestickRef.current ?? priceLineRef.current;
 
     topChart.subscribeCrosshairMove((param) => {
-      if (isSyncingRef.current) return;
+      if (isSyncingRef.current || !topSeries) return;
       isSyncingRef.current = true;
-      if (param.time) {
-        const eqData = param.seriesData?.get(topSeries!);
-        const price = eqData && "value" in eqData ? eqData.value : eqData && "close" in eqData ? eqData.close : 0;
-        bottomChart.setCrosshairPosition(price as number, param.time, eqSeries);
-      } else {
-        bottomChart.clearCrosshairPosition();
+      try {
+        if (param.time) {
+          const eqData = param.seriesData?.get(topSeries);
+          const price = eqData && "value" in eqData ? eqData.value : eqData && "close" in eqData ? eqData.close : 0;
+          bottomChart.setCrosshairPosition(price as number, param.time, eqSeries);
+        } else {
+          bottomChart.clearCrosshairPosition();
+        }
+      } catch {
+        // setCrosshairPosition throws "Value is null" when the target series has
+        // no firstValue yet (empty equity curve / mid setData([])) or when the
+        // crosshair time isn't on the target pane's time scale. Ignore both.
+      } finally {
+        isSyncingRef.current = false;
       }
-      isSyncingRef.current = false;
     });
 
     bottomChart.subscribeCrosshairMove((param) => {
       if (isSyncingRef.current || !topSeries) return;
       isSyncingRef.current = true;
-      if (param.time) {
-        const eqData = param.seriesData?.get(eqSeries);
-        const price = eqData && "value" in eqData ? eqData.value : 0;
-        topChart.setCrosshairPosition(price as number, param.time, topSeries);
-      } else {
-        topChart.clearCrosshairPosition();
+      try {
+        if (param.time) {
+          const eqData = param.seriesData?.get(eqSeries);
+          const price = eqData && "value" in eqData ? eqData.value : 0;
+          topChart.setCrosshairPosition(price as number, param.time, topSeries);
+        } else {
+          topChart.clearCrosshairPosition();
+        }
+      } catch {
+        // See note above: guard against library-internal null dereferences.
+      } finally {
+        isSyncingRef.current = false;
       }
-      isSyncingRef.current = false;
     });
 
     // ── ResizeObserver ────────────────────────────────────

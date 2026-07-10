@@ -250,10 +250,10 @@ CoinGlass services fetch the full available history in a single call (no cursor 
 
 Used in backtest route, bars route, and market-data routes.
 
-## Known Backend Risks
+## Known Backend Limitations
 
 - Paper trading replays TimescaleDB history only (not a live stream); stalls if no candles ingested for the instrument.
 - Paper execution only on poll; no real-time advancement.
 - `fetchOpenInterestHistory` not available on all CCXT exchanges — service throws, job is marked failed.
-- No rate limiting or auth on API routes.
+- Auth: same-origin enforcement + `x-api-key` guard on internal/ingest routes (see `src/middleware.ts`). In-memory rate limiting per route category. No per-user auth yet — added in Phase 4 (wallet connect).
 - Backtest runs synchronously — large datasets could hit serverless timeouts.

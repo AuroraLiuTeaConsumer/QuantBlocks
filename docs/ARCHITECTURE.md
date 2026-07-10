@@ -33,9 +33,11 @@ QuantBlocks is a full-stack Next.js application. Frontend and API routes run in 
 │  │ engine/*      │ │ metrics.ts      │ │ ingestion/{historical,   │ │
 │  │               │ │ funding.ts      │ │  funding-rate,oi,        │ │
 │  └───────────────┘ └─────────────────┘ │  liquidation,long-short, │ │
-│                                        │  quality}                │ │
-│                                        │ storage/timescale.repo   │ │
-│                                        └──────────────────────────┘ │
+│  ┌───────────────┐                     │  quality}                │ │
+│  │lib/indicators │                     │ storage/timescale.repo   │ │
+│  │registry (19)  │                     └──────────────────────────┘ │
+│  │builtins/*     │                                                   │
+│  └───────────────┘                                                   │
 └─────────────────────────────────────────────────────────────────────┘
           │                                         │
           ▼                                         ▼
@@ -53,13 +55,20 @@ QuantBlocks is a full-stack Next.js application. Frontend and API routes run in 
 
 | Module | Path | Responsibility |
 |--------|------|----------------|
-| StrategyWorkspace | `components/strategy/StrategyWorkspace.tsx` | Layout, tabs, apply/cancel draft |
+| StrategyWorkspace | `components/strategy/StrategyWorkspace.tsx` | Layout, interval strip, tabs, apply/cancel draft |
 | StrategyCanvas | `components/strategy/StrategyCanvas.tsx` | React Flow graph, autosave, node types |
-| AiPromptPanel | `components/strategy/AiPromptPanel.tsx` | AI prompt UI, calls translateStrategy |
-| BacktestPanel | `components/strategy/BacktestPanel.tsx` | Run backtest, metrics, chart, data source badge |
+| StrategyLogicPanel | `components/strategy/StrategyLogicPanel.tsx` | Logic / node-editing side panel |
+| AiBuilderPanel | `components/strategy/AiBuilderPanel.tsx` | AI strategy builder; sends prompt, applies draft |
+| AiDraftCard | `components/strategy/AiDraftCard.tsx` | Review/apply UI for AI-generated draft |
+| GraphEditorOverlay | `components/strategy/GraphEditorOverlay.tsx` | Overlay controls on the canvas |
+| NodePalette | `components/strategy/NodePalette.tsx` | Drag-to-add node palette |
+| BacktestPanel | `components/strategy/BacktestPanel.tsx` | Run backtest, 10-card metrics grid, equity chart, trades table, Export CSV |
 | PaperTradingPanel | `components/strategy/PaperTradingPanel.tsx` | Start/stop/reset, poll session+trades, chart; auto-resume via GET paper/session; Replay From date |
-| TwoPaneChart | `components/strategy/TwoPaneChart.tsx` | Candlestick/line + equity, markers, streaming |
+| TwoPaneChart | `components/strategy/TwoPaneChart.tsx` | Candlestick/line + equity, markers, streaming; bucketed bars for long date ranges |
+| ChartIntervalSelector | `components/strategy/ChartIntervalSelector.tsx` | Segmented interval strip (price display timeframe, independent of execution timeframe) |
 | MarketDataPage | `app/market-data/page.tsx` | Coverage dashboard: candles, funding rates, OI, liquidations, long/short ratios, jobs |
+| MarketsPage | `app/markets/page.tsx` | Markets browser |
+| PortfolioPage | `app/portfolio/` | Portfolio overview and equity tracking |
 | nodeTypes | `components/strategy/nodeTypes/` | React Flow node components per graph type |
 
 ## Backend / API Modules
@@ -186,10 +195,34 @@ Issues are logged as warnings but do **not** block ingestion. Aggregated `Qualit
 | TimescaleDB access | `lib/market-data/storage/timescale.repo.ts` |
 | Backtest data loading | `lib/backtest/data-loader.ts` |
 
-## Current Weak Points / Technical Debt
+## Indicator System
 
-1. **Poll-driven paper advancement by default**: Paper trading advances only when a client polls unless the session was started with `replaySpeed`, in which case a background paper worker advances it at the requested rate until the live edge is reached. Concurrent tabs still use optimistic locking with up to 3 server-side retries per poll.
-2. **No real-time feed**: Paper replays historical candles from TimescaleDB; it is not driven by a live stream. Phase 4 would add Redis pub/sub for true live advancement.
+`src/lib/indicators/` contains 19 built-in indicators registered via `registry.ts`:
+
+| Category | Indicators |
+|---|---|
+| Trend / overlap | SMA, EMA, WMA, Supertrend |
+| Momentum | RSI, MACD, Stochastic, CCI, ROC, Momentum, ElderRay |
+| Volatility | ATR, Bollinger Bands, Keltner Channel, Donchian Channel |
+| Volume | OBV, VWAP |
+| Price levels | PrevHL (previous high/low) |
+| Trend strength | ADX |
+
+Each `IndicatorDefinition` has `id`, `display` (`"overlay"` or `"separate"`), named multi-outputs, `warmup`, and JSON-serializable `step(state, bar)`. The engine calls `registry.get(id).step()` for `"indicator"` node types — this is the seam ML models will also use (see `ROADMAP.md`).
+
+The engine computes all indicators every bar. Indicator subplot panes in the chart are the next planned feature (Phase 1 of `ROADMAP.md`) and are almost entirely a frontend + read-API task.
+
+## Bars API — Ranged Bucketing
+
+For backtest chart rendering over long date ranges (`GET /api/strategies/[id]/bars?start=...&end=...`), the bars route uses `queryBucketedCandles` in `timescale.repo.ts` instead of the raw `queryCandles`. It calls TimescaleDB's `time_bucket()` with `first()/last()/max()/min()/sum()` aggregates to resample the full range into ≤ ~2,000 bars server-side, with no row cap. This prevents the chart from truncating at the 50k-row limit and ensures all trade signals have a matching bar.
+
+For non-ranged requests (paper seeding, live preview), the original `queryCandles({ limit })` path is used unchanged.
+
+## Known Limitations
+
+1. **Poll-driven paper advancement by default**: Paper trading advances only when a client polls unless the session was started with `replaySpeed`, in which case a background paper worker advances it at the requested rate until the live edge is reached. Concurrent tabs use optimistic locking with up to 3 server-side retries per poll.
+2. **No real-time feed**: Paper replays historical candles from TimescaleDB; it is not driven by a live WebSocket stream.
 3. **Ingestion required for paper**: No synthetic fallback; sessions stall if no candles exist for the strategy instrument.
 4. **AI quality**: LLM output is non-deterministic; the retry loop handles most validation failures but exotic prompts may still return a 422.
-5. **OI availability**: `fetchOpenInterestHistory` is not supported on all CCXT exchanges; service throws and ingestion job records the failure.
+5. **OI availability**: `fetchOpenInterestHistory` is not supported on all CCXT exchanges; service records failure without throwing.
+6. **No per-user auth**: All strategies and sessions are unscoped. Per-user auth (wallet connect, SIWE) is Phase 4 of the roadmap.

@@ -2,7 +2,7 @@
 
 ## Positioning
 
-QuantBlocks = **TradingView + Hyperliquid + AI Strategy Builder**: visual strategy design, backtesting, paper trading, and planned live exchange integration.
+QuantBlocks = **TradingView + Hyperliquid + AI Strategy Builder**: visual strategy design, backtesting with 19 built-in indicators, paper trading, and planned ML-powered signals and live exchange integration.
 
 ## Target Users
 
@@ -30,13 +30,16 @@ QuantBlocks = **TradingView + Hyperliquid + AI Strategy Builder**: visual strate
 
 ## What Exists Now vs Planned
 
-| Area | Now | Planned |
+| Area | Now | Planned (see ROADMAP.md) |
 |------|-----|---------|
-| Strategy creation | In-app "New Strategy" on `/strategies` | Instrument/timeframe picker on create |
-| Bars / backtest | TimescaleDB real candles; synthetic fallback | More instruments, longer history |
-| Paper bars | TimescaleDB candle replay (5 bars/poll) | Live Redis stream (background worker) |
-| AI | Claude Sonnet graph translation | Richer prompts, templates |
-| Exchange execution | None | Hyperliquid live |
+| Strategy creation | In-app "New Strategy" on `/strategies`; AI builder panel | Templates, richer prompts |
+| Indicators | 19 built-in (SMA, EMA, RSI, MACD, Bollinger, ATR, VWAP, …) computed by engine | Indicator subplot panes in chart (Phase 1) |
+| Bars / backtest | TimescaleDB real candles; bucketed for long ranges; synthetic fallback | More symbols: ETH, SOL, … (Phase 2) |
+| ML signals | None | PCA, Random Forest, CNN as indicator-registry blocks (Phase 3) |
+| Paper bars | TimescaleDB candle replay (5 bars/poll) | Live Redis stream (future) |
+| AI | Claude Sonnet graph translation (claude-sonnet-4-6) | Richer prompts, templates |
+| Auth | Route-level API key + same-origin enforcement | Wallet connect / SIWE per-user auth (Phase 4) |
+| Exchange execution | None | Hyperliquid testnet → live (Phase 5) |
 | Session persistence | DB + auto-resume on paper tab mount | Restore streamed chart buffers |
 
 ## Data Sources

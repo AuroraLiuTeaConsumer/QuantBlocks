@@ -44,13 +44,17 @@ Market data dashboard: [http://localhost:3000/market-data](http://localhost:3000
 
 | Var | Required | Notes |
 |-----|----------|-------|
-| DATABASE_URL | Yes | PostgreSQL connection string — used by both Prisma and TimescaleDB raw pool |
-| COINGLASS_API_KEY | No* | Required only for CoinGlass data types (`liquidation`, `long_short`). Without it, those ingest routes return 503 and the CLI prints an error and exits. All other ingestion works without it. |
+| `DATABASE_URL` | **Yes** | PostgreSQL connection string — used by both Prisma and TimescaleDB raw pool |
+| `ANTHROPIC_API_KEY` | No* | Required for `POST /api/ai/translateStrategy`. Without it the route returns 500. |
+| `COINGLASS_API_KEY` | No* | Required only for CoinGlass data types (`liquidation`, `long_short`). Without it those ingest routes return 503 and the CLI prints an error and exits. All other ingestion works without it. |
+| `QUANTBLOCKS_API_KEY` | No* | Protects `/api/market-data/ingest` and `/api/internal/*` routes. In development, omitting it logs a warning and allows requests. In production (`NODE_ENV=production`), omitting it makes those routes return 401. Set to any long random string. |
 
 Example:
 ```
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/quantblocks"
+ANTHROPIC_API_KEY="sk-ant-..."
 COINGLASS_API_KEY="your_coinglass_api_key_here"
+QUANTBLOCKS_API_KEY="your-random-secret-here"
 ```
 
 CCXT-based data (candles, funding rates, open interest) requires no API keys for historical data.

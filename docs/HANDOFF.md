@@ -10,16 +10,19 @@ One-liner: **Talk to build, visualize to verify, backtest to validate.**
 
 ## 2. Current Phase and Exact Goal
 
-**Completed through Phase 5.** All MVP phases are done.
+**MVP complete.** All original phases delivered plus subsequent enhancements.
 
 | Phase | Delivered |
 |-------|-----------|
 | 1–2 | Strategy CRUD, React Flow canvas, backtest engine, paper trading engine |
 | 3 | Hyperliquid native provider, WebSocket live candle ingestion, real-bar paper trading (`useRealBars` / `barCursor`) |
 | 4 | CoinGlass derivatives data — `liquidations` + `long_short_ratios` hypertables, ingestion services, API routes, coverage dashboard |
-| 5 | Risk-adjusted metrics, funding cost, CSV export, 10-card metrics grid; strategy creation UX (`/strategies` New Strategy; POST/PUT without `validateGraph`) |
+| 5 | Risk-adjusted metrics, funding cost, CSV export, 10-card metrics grid; strategy creation UX |
+| Post-MVP | 19-indicator registry (`src/lib/indicators/`), multi-timeframe chart interval selector, paper trading performance metrics, bar bucketing for long date ranges, AiBuilderPanel, portfolio page, markets page, navigation |
 
 The project is in a clean, passing state. `npx tsc --noEmit` is clean. All 25 tests pass.
+
+**Next phases:** See `docs/ROADMAP.md` for the planned feature roadmap (indicator subplot panes → more markets → ML blocks → wallet auth → live trading).
 
 ---
 
@@ -92,22 +95,31 @@ src/
 │   │   ├── market-data/                # candles, coverage, funding-rates, ingest,
 │   │   │                               #   jobs, liquidations, long-short-ratios, OI
 │   │   ├── paper/[sessionId]/          # GET poll, POST stop/reset, GET trades
+│   │   ├── portfolio/                  # Portfolio API routes
 │   │   └── strategies/                 # CRUD + [id]/bars + [id]/backtests + [id]/paper/{start,session}
 │   ├── market-data/page.tsx            # Coverage dashboard (server component)
+│   ├── markets/page.tsx                # Markets browser
+│   ├── portfolio/                      # Portfolio page
 │   └── strategies/                     # List page + [id] workspace page
 ├── components/strategy/                # All UI panels and chart components
+│   │                                   # Includes: AiBuilderPanel, ChartIntervalSelector,
+│   │                                   #   StrategyLogicPanel, GraphEditorOverlay, NodePalette,
+│   │                                   #   TwoPaneChart (with bucketed-bar support), format.ts
 ├── lib/
 │   ├── backtest/                       # backtest.ts, metrics.ts, funding.ts, data-loader.ts
 │   ├── data/candles.ts                 # SAMPLE_CANDLES fallback (60 synthetic bars)
+│   ├── indicators/                     # 19 built-in indicators: registry.ts, types.ts,
+│   │                                   #   builtins/{sma,ema,rsi,macd,bollinger,atr,...}
 │   ├── market-data/
 │   │   ├── ingestion/                  # One service per data type
 │   │   ├── providers/                  # ccxt, hyperliquid, coinglass, registry
-│   │   ├── storage/timescale.repo.ts   # All TimescaleDB reads/writes
+│   │   ├── storage/timescale.repo.ts   # All TimescaleDB reads/writes (incl. queryBucketedCandles)
 │   │   └── types.ts                    # Candle, FundingRate, OI, Liquidation, L/S, INSTRUMENT_MAP
 │   ├── paper/engine.ts                 # SessionRow → SessionSnapshot, toSnapshot()
+│   ├── portfolio/                      # Portfolio lib
 │   ├── prisma.ts                       # Global PrismaClient singleton
 │   └── strategy/
-│       ├── engine/                     # compile.ts, runtime.ts, types.ts, indicators/
+│       ├── engine/                     # compile.ts, runtime.ts, types.ts — DO NOT MODIFY
 │       ├── graphTypes.ts
 │       └── validator.ts
 └── server/jobs/
@@ -149,20 +161,11 @@ scripts/setup-timescale.ts             # Runs all db/migrations/timescale/*.sql 
 
 ---
 
-## 7. Current Known Bugs / Unfinished Tasks
+## 7. Current Known Limitations
 
 | # | Item | Notes |
 |---|------|-------|
-| 5 | Paper execution only on poll | Expected limitation; advances only when client polls |
-| ~~6~~ | ~~Session resume on tab switch~~ | ✅ Resolved — GET `/api/strategies/:id/paper/session` + panel mount restore |
-| ~~7~~ | ~~AI stub~~ | ✅ Resolved — `POST /api/ai/translateStrategy` now calls `claude-sonnet-4-6`; one self-correction retry; requires `ANTHROPIC_API_KEY` |
-| ~~8~~ | ~~Strategy creation UX~~ | ✅ Resolved — `/strategies` "New Strategy" button + name form; POST/PUT allow empty/incremental graphs |
-| ~~9~~ | ~~Optimistic lock retry~~ | ✅ Resolved — poll route retries up to 3× on `updateMany` collision |
-| ~~10~~ | ~~No auth / rate limiting~~ | ✅ Resolved — `src/middleware.ts`; see §9 for new env var |
-| ~~11~~ | ~~Error boundaries~~ | ✅ Resolved — `src/components/ErrorBoundary.tsx`; four panels in `StrategyWorkspace`; three `error.tsx` route files |
-| ~~17~~ | ~~OI availability~~ | ✅ Resolved — `open-interest-service.ts`; unsupported exchanges return 0 rows (completed) instead of failing |
-| ~~18~~ | ~~Coverage dashboard refresh~~ | ✅ Resolved — `force-dynamic` + `MarketDataRefresher.tsx`; auto-refreshes every 30s via `router.refresh()` |
-| 19 | Quality report in BacktestPanel | `QualityReport` in `IngestionJob.meta` but not displayed in UI |
+| 5 | Paper execution only on poll | Expected limitation; advances only when client polls (worker mode available for replay with `replaySpeed`) |
 | 26 | CoinGlass cross-exchange OI | Not yet ingested |
 
 ---
@@ -238,9 +241,15 @@ npm run ws:ingest -- --symbols BTCUSDT,ETHUSDT --timeframe 1m
 
 ## 11. Next Immediate Task
 
-All MVP phases are complete. The highest-value open items are:
+MVP is complete. The next planned work is in `docs/ROADMAP.md`. In priority order:
 
-See `docs/TODO.md` for the full prioritised backlog. Highest-value open items: auth/rate limiting (#10), error boundaries (#11), quality report in BacktestPanel (#19).
+1. **Indicator subplot panes** — read-API + `TwoPaneChart` → `MultiPaneChart` refactor. Highest value, lowest risk. 1–2 days.
+2. **More markets** — parameterize ingestion for ETH/SOL; multi-symbol WebSocket. 1 day.
+3. **ML blocks** — PCA/RF/CNN as indicator-registry definitions + offline training pipeline.
+4. **Wallet connect / auth** — SIWE, `User` table, ownership guards on all routes.
+5. **Live exchange trading** — `ExchangeConnector`, `LiveSession`, Hyperliquid testnet first.
+
+See `docs/ROADMAP.md` for full architecture, risks, and pre-coding decisions for each phase.
 
 ---
 

@@ -208,6 +208,76 @@ export class TimescaleRepository {
   }
 
   /**
+   * Fetch OHLC candles aggregated into fixed-width time buckets across
+   * [startTime, endTime), ordered ascending.
+   *
+   * Bucketing happens inside TimescaleDB (time_bucket + first/last), so a long
+   * or fine-grained range is summarised into a bounded number of output bars
+   * without ever loading every raw candle into the app. Passing the base
+   * timeframe's own width as `bucketMs` returns the raw candles unchanged;
+   * passing a larger multiple downsamples (for charts) and/or resamples a finer
+   * source series up to a coarser display interval in a single query.
+   *
+   * This replaces the previous "queryCandles(limit: 50_000)" chart path, which
+   * returned only the oldest 50k rows and therefore truncated any range wider
+   * than that cap.
+   */
+  async queryBucketedCandles(query: {
+    exchange: Exchange;
+    symbol: string;
+    timeframe: Timeframe;
+    startTime: Date;
+    endTime: Date;
+    bucketMs: number;
+  }): Promise<
+    {
+      openTime: Date;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volume: number;
+    }[]
+  > {
+    const { exchange, symbol, timeframe, startTime, endTime, bucketMs } = query;
+    const bucketSeconds = Math.max(1, Math.round(bucketMs / 1_000));
+
+    const result = await this.pool.query<{
+      bucket: Date;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volume: number;
+    }>(
+      `SELECT time_bucket($6::interval, open_time) AS bucket,
+              first(open, open_time)  AS open,
+              max(high)               AS high,
+              min(low)                AS low,
+              last(close, open_time)  AS close,
+              sum(volume)             AS volume
+       FROM   candles
+       WHERE  exchange  = $1
+         AND  symbol    = $2
+         AND  timeframe = $3
+         AND  open_time >= $4
+         AND  open_time <  $5
+       GROUP  BY bucket
+       ORDER  BY bucket ASC`,
+      [exchange, symbol, timeframe, startTime, endTime, `${bucketSeconds} seconds`],
+    );
+
+    return result.rows.map((r) => ({
+      openTime: r.bucket instanceof Date ? r.bucket : new Date(r.bucket),
+      open: r.open,
+      high: r.high,
+      low: r.low,
+      close: r.close,
+      volume: r.volume,
+    }));
+  }
+
+  /**
    * Return only the open_time values present in the given range.
    * Used by GapDetector — avoids loading full OHLCV rows.
    */

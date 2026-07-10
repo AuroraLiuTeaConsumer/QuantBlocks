@@ -5,16 +5,25 @@
 | Component | Path | Purpose |
 |-----------|------|---------|
 | Strategies list | `app/strategies/page.tsx` | List strategies; **New Strategy** inline form → POST `/api/strategies` → redirect to workspace |
-| StrategyWorkspace | `components/strategy/StrategyWorkspace.tsx` | Main layout, header, draft banner, backtest/paper tabs |
+| StrategyWorkspace | `components/strategy/StrategyWorkspace.tsx` | Main layout, header, interval strip, draft banner, backtest/paper tabs |
 | StrategyCanvas | `components/strategy/StrategyCanvas.tsx` | React Flow canvas, autosave (1.5s debounce), node types |
-| AiPromptPanel | `components/strategy/AiPromptPanel.tsx` | Textarea + Generate, validates response with Zod |
-| BacktestPanel | `components/strategy/BacktestPanel.tsx` | Run backtest, poll run, TwoPaneChart, metrics, trades table |
+| StrategyLogicPanel | `components/strategy/StrategyLogicPanel.tsx` | Logic / node-editing side panel |
+| AiBuilderPanel | `components/strategy/AiBuilderPanel.tsx` | AI strategy builder panel; sends prompt, applies draft |
+| AiPromptPanel | `components/strategy/AiPromptPanel.tsx` | Legacy AI prompt textarea |
+| AiDraftCard | `components/strategy/AiDraftCard.tsx` | Card UI for reviewing/applying an AI-generated draft |
+| GraphEditorOverlay | `components/strategy/GraphEditorOverlay.tsx` | Overlay controls on the React Flow canvas |
+| NodePalette | `components/strategy/NodePalette.tsx` | Drag-to-add node palette for the canvas |
+| BacktestPanel | `components/strategy/BacktestPanel.tsx` | Run backtest, 10-card metrics grid, equity chart, trades table, Export CSV |
 | PaperTradingPanel | `components/strategy/PaperTradingPanel.tsx` | Auto-resume on mount (GET paper/session), Start/Stop/Reset, replay-from date, poll session+trades, TwoPaneChart (streaming) |
-| TwoPaneChart | `components/strategy/TwoPaneChart.tsx` | Top: candlestick or price line; bottom: equity. Markers, crosshair sync |
-| StrategyChart | `components/strategy/StrategyChart.tsx` | Single-pane chart; used less than TwoPaneChart |
+| TwoPaneChart | `components/strategy/TwoPaneChart.tsx` | Top: candlestick or price line; bottom: equity. Markers, crosshair sync; bucketed bars for long date ranges |
+| ChartIntervalSelector | `components/strategy/ChartIntervalSelector.tsx` | Segmented interval strip for the displayed price bar timeframe (independent of strategy execution timeframe) |
+| StrategyChart | `components/strategy/StrategyChart.tsx` | Single-pane chart (auxiliary) |
 | EquityChart | `components/strategy/EquityChart.tsx` | Equity-only line chart |
 | PaperEquityChart | `components/strategy/PaperEquityChart.tsx` | Equity chart with streaming append |
 | nodeTypes/* | `components/strategy/nodeTypes/` | PriceNode, RsiNode, CompareNode, OpenPositionNode, etc. |
+| Markets page | `app/markets/page.tsx` | Markets browser |
+| Portfolio page | `app/portfolio/` | Portfolio overview and equity tracking |
+| Market data dashboard | `app/market-data/page.tsx` | Coverage dashboard: candles, funding rates, OI, liquidations, L/S ratios, jobs |
 
 ## Panel System
 
@@ -61,11 +70,11 @@
 - **Paper**: Session 1s, trades 3s; stops when status !== "running"
 - Cleanup in `useEffect` return: clearInterval, set `mountedRef = false` to avoid setState after unmount
 
-## Known Frontend Bugs / Risks
+## Known Frontend Limitations
 
 - Switching away and back re-runs mount resume (GET paper/session); chart state is not restored from prior poll buffers.
 - Multiple tabs polling the same session rely on server-side lock retries; occasional poll may return a slightly stale snapshot until the next interval.
 - Backtest bars may be unavailable (`barsUnavailable`); chart shows equity only.
 - Draft apply triggers save with `initialNodes/initialEdges`; depends on sync order of `setAppliedGraph` and canvas props.
 - Chart streaming uses refs; if TwoPaneChart unmounts during poll, append calls no-op.
-- No error boundary; unhandled errors can blank the page.
+- Error boundaries added (`ErrorBoundary.tsx`): wraps StrategyCanvas, AiBuilderPanel, BacktestPanel, PaperTradingPanel independently in `StrategyWorkspace`; Next.js `error.tsx` covers `/strategies`, `/strategies/[id]`, `/market-data` routes.

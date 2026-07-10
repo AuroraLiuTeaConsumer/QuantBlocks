@@ -33,56 +33,33 @@
 
 **Phase 5 summary**: extracted `computeMetrics` into `lib/backtest/metrics.ts`; added risk-adjusted ratios (Sharpe, Sortino, Calmar) and benchmark return; added per-bar funding cost via `lib/backtest/funding.ts` with best-effort DB load; added CSV export endpoint; expanded BacktestPanel metrics grid from 6 to 10 cards; no DB/Prisma schema changes required.
 
-## Active / In Progress
+## Active / Known Limitations
 
 | # | Issue | Impact | Notes |
 |---|-------|--------|-------|
-| 5 | Paper execution only on poll | Gaps when tab hidden | Accept limitation; future: background worker |
+| 5 | Paper execution only on poll | Gaps when tab hidden | Accept limitation; worker mode available for replay with `replaySpeed` |
+| 26 | CoinGlass cross-exchange OI | Incomplete derivatives data | Low priority |
 
-## Medium Priority
+## Roadmap
 
-| # | Issue | Notes |
-|---|-------|-------|
-| ~~6~~ | ~~Session resume on tab switch~~ | ✅ Resolved — see Resolved table |
-| ~~7~~ | ~~AI stub~~ | ✅ Resolved — see Resolved table |
-| ~~8~~ | ~~Strategy creation UX~~ | ✅ Resolved — see Resolved table |
-| ~~9~~ | ~~Optimistic lock retry~~ | ✅ Resolved — see Resolved table |
-| ~~10~~ | ~~Auth / rate limiting~~ | ✅ Resolved — see Resolved table |
-| ~~18~~ | ~~Coverage dashboard refresh~~ | ✅ Resolved — see Resolved table |
-| ~~38~~ | ~~Coverage dashboard auto-refresh~~ | ✅ Resolved — see Resolved table |
-| ~~11~~ | ~~Error boundaries~~ | ✅ Resolved — see Resolved table |
-| ~~17~~ | ~~OI availability~~ | ✅ Resolved — see Resolved table |
-| ~~19~~ | ~~Quality report in BacktestPanel~~ | ✅ Resolved — see Resolved table |
+See `docs/ROADMAP.md` for the full architecture, risks, and implementation details for each phase.
 
-## Phase 4 (Next) — Redis + Advanced Live
+| Phase | Feature | Effort | Notes |
+|---|---|---|---|
+| 1 | Indicator subplot panes | 1–2 days | Read API + MultiPaneChart refactor; engine already computes all indicators |
+| 2 | More markets (ETH, SOL, …) | 1 day | Parameterize ingestion + ws-ingest; substrate already exists |
+| 3 | ML blocks (PCA, RF, CNN) | 1–2 weeks | PCA+RF first (pure JS); CNN adds onnxruntime-node; via indicator registry |
+| 4 | Wallet connect / auth (SIWE) | 3–5 days | User table + userId on all core tables + ownership guards |
+| 5 | Live exchange trading | 2–4 weeks | ExchangeConnector + LiveSession; start Hyperliquid testnet, own wallet |
 
-| # | Item |
-|---|------|
-| 23 | Redis pub/sub: broadcast closed candles to all open sessions |
-| 39 | Paper trading driven by live Redis stream (background worker, no poll needed) |
-| 40 | Session replay from stored stream |
-
-## Phase 4 — Derivatives Data (remaining)
-
-| # | Item |
-|---|------|
-| 26 | CoinGlass OI aggregation (cross-exchange) |
-
-## Longer-Term Quant Features
+## Longer-Term / Nice-to-Have
 
 | # | Item |
 |---|------|
 | 27 | Walk-forward / robustness testing |
 | 28 | Order simulation (limit orders, partial fills) |
-| 30 | Multi-instrument strategy support |
 | 31 | Async backtest runs (queue + poll for large datasets) |
-
-## Nice-to-Have
-
-| # | Item |
-|---|------|
 | 33 | Dark/light theme toggle |
 | 34 | Strategy templates / examples |
 | 36 | Keyboard shortcuts for canvas |
 | 37 | Mobile/responsive improvements |
-| ~~38~~ | ~~Coverage dashboard auto-refresh~~ | ✅ Resolved with #18 |

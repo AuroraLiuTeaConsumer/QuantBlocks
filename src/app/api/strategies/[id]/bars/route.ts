@@ -164,47 +164,6 @@ export async function GET(
       const endTime = anchorEnd;
       const timeframeMs = TIMEFRAME_MS[tf];
 
-      // queryCandles returns rows in ascending order before applying `limit`.
-      // Starting from a fixed 90-day boundary therefore returned the *oldest*
-      // `limit` rows in that window, leaving a large gap before an anchored
-      // paper replay. Restrict the range to the final `limit` candle slots so
-      // the seed ends immediately before the replay cursor.
-      const lastOpenTimeMs = Math.floor((endTime.getTime() - 1) / timeframeMs) * timeframeMs;
-      const startTime = hasExplicitStart
-        ? startParamDate
-        : new Date(lastOpenTimeMs - (limit - 1) * timeframeMs);
-
-      const candles = forceResample
-        ? []
-        : await repo.queryCandles({
-            exchange: mapping.exchange,
-            symbol: mapping.symbol,
-            timeframe: tf,
-            startTime,
-            endTime,
-            // A ranged backtest query must cover the entire run before chart
-            // aggregation. Cap at 50k rows to avoid OOM on long/fine-grained ranges;
-            // aggregateBars downsamples the result to `limit` output bars.
-            ...(hasExplicitStart ? { limit: 50_000 } : { limit }),
-          });
-
-      if (candles.length > 0) {
-        const bars = aggregateBars(candles.map((c) => ({
-          time: Math.floor(c.openTime.getTime() / 1_000),
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          volume: c.volume,
-        })), limit);
-
-        return NextResponse.json(bars, {
-          headers: {
-            "X-Data-Source": `real:${mapping.exchange}:${mapping.symbol}`,
-          },
-        });
-      }
-
       // Historical ingestion is strategy-driven, so a selected display
       // interval may not have its own stored series. A finer stored series can
       // still produce the requested candles exactly; a coarser one cannot and
@@ -222,35 +181,115 @@ export async function GET(
         ...finerTimeframes,
       ].filter((candidate, index, all) => all.indexOf(candidate) === index);
 
-      for (const sourceTimeframe of sourceCandidates) {
-        const sourceCandles = await repo.queryCandles({
-          exchange: mapping.exchange,
-          symbol: mapping.symbol,
-          timeframe: sourceTimeframe,
-          startTime,
-          endTime,
-          limit: 50_000,
-        });
-        if (sourceCandles.length === 0) continue;
+      const toBars = (
+        rows: {
+          openTime: Date;
+          open: number;
+          high: number;
+          low: number;
+          close: number;
+          volume: number;
+        }[],
+      ): BarItem[] =>
+        rows.map((c) => ({
+          time: Math.floor(c.openTime.getTime() / 1_000),
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+        }));
 
-        const resampled = resampleBars(
-          sourceCandles.map((c) => ({
-            time: Math.floor(c.openTime.getTime() / 1_000),
-            open: c.open,
-            high: c.high,
-            low: c.low,
-            close: c.close,
-            volume: c.volume,
-          })),
+      if (hasExplicitStart) {
+        // ── Ranged (backtest) window ──────────────────────────────────────
+        // Aggregate inside TimescaleDB so the ENTIRE [start, end) range is
+        // represented by ~`limit` bars, regardless of how many raw candles it
+        // spans. The previous path fetched raw candles capped at 50k rows and,
+        // because queryCandles returns rows oldest-first, silently dropped the
+        // newest candles for any range exceeding that cap. That both truncated
+        // the chart at an earlier date and stacked every later trade marker on
+        // the final rendered bar (lightweight-charts clamps out-of-range marker
+        // times to the last bar).
+        const startTime = startParamDate as Date;
+        const rangeMs = Math.max(timeframeMs, endTime.getTime() - startTime.getTime());
+        // Bucket width = display timeframe scaled up so the range yields at most
+        // ~`limit` bars. A width equal to the display timeframe returns the raw
+        // candles unchanged; a larger multiple downsamples for the chart.
+        const bucketMs = Math.max(
           timeframeMs,
+          Math.ceil(rangeMs / limit / timeframeMs) * timeframeMs,
         );
-        if (resampled.length === 0) continue;
 
-        return NextResponse.json(aggregateBars(resampled, limit), {
-          headers: {
-            "X-Data-Source": `real:${mapping.exchange}:${mapping.symbol}:resampled-${sourceTimeframe}`,
-          },
-        });
+        // Prefer the display timeframe's own series; fall back to bucketing a
+        // finer stored series up to the display interval (a coarser one can't
+        // reconstruct finer prices, so those are excluded from sourceCandidates).
+        const seriesToTry = forceResample ? sourceCandidates : [tf, ...sourceCandidates];
+        for (let i = 0; i < seriesToTry.length; i++) {
+          const seriesTf = seriesToTry[i];
+          const bucketed = await repo.queryBucketedCandles({
+            exchange: mapping.exchange,
+            symbol: mapping.symbol,
+            timeframe: seriesTf,
+            startTime,
+            endTime,
+            bucketMs,
+          });
+          if (bucketed.length === 0) continue;
+
+          const isPrimary = i === 0 && !forceResample;
+          const source = isPrimary
+            ? `real:${mapping.exchange}:${mapping.symbol}`
+            : `real:${mapping.exchange}:${mapping.symbol}:resampled-${seriesTf}`;
+          return NextResponse.json(toBars(bucketed), {
+            headers: { "X-Data-Source": source },
+          });
+        }
+      } else {
+        // ── Non-ranged preview (most recent `limit` candles) ──────────────
+        // Anchor to the final `limit` candle slots so the seed ends immediately
+        // before the (optional) replay cursor rather than at a fixed boundary.
+        const lastOpenTimeMs =
+          Math.floor((endTime.getTime() - 1) / timeframeMs) * timeframeMs;
+        const startTime = new Date(lastOpenTimeMs - (limit - 1) * timeframeMs);
+
+        const candles = forceResample
+          ? []
+          : await repo.queryCandles({
+              exchange: mapping.exchange,
+              symbol: mapping.symbol,
+              timeframe: tf,
+              startTime,
+              endTime,
+              limit,
+            });
+
+        if (candles.length > 0) {
+          const bars = aggregateBars(toBars(candles), limit);
+          return NextResponse.json(bars, {
+            headers: { "X-Data-Source": `real:${mapping.exchange}:${mapping.symbol}` },
+          });
+        }
+
+        for (const sourceTimeframe of sourceCandidates) {
+          const sourceCandles = await repo.queryCandles({
+            exchange: mapping.exchange,
+            symbol: mapping.symbol,
+            timeframe: sourceTimeframe,
+            startTime,
+            endTime,
+            limit: 50_000,
+          });
+          if (sourceCandles.length === 0) continue;
+
+          const resampled = resampleBars(toBars(sourceCandles), timeframeMs);
+          if (resampled.length === 0) continue;
+
+          return NextResponse.json(aggregateBars(resampled, limit), {
+            headers: {
+              "X-Data-Source": `real:${mapping.exchange}:${mapping.symbol}:resampled-${sourceTimeframe}`,
+            },
+          });
+        }
       }
     } catch (err) {
       // TimescaleDB not yet set up or no data — fall through to synthetic

@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { TwoPaneChart } from "./TwoPaneChart";
 import type { BarItem } from "./TwoPaneChart";
 import { ChartIntervalSelector } from "./ChartIntervalSelector";
+import { formatInstrumentLabel } from "./format";
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -65,6 +66,18 @@ function formatNum(value: unknown, digits = 2): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: digits });
 }
 
+
+function compactDataSourceLabel(label: string | null): string {
+  if (!label) return "";
+  const source = label.match(/^([^\s]+)/)?.[1];
+  const timeframe = label.match(/\b(1m|3m|5m|15m|30m|1h|4h|1d)\b/)?.[1];
+  const coverage = label.match(/(\d+(?:\.\d+)?)%\s+coverage/i)?.[1];
+  const bars = label.match(/(\d[\d,]*)\s+bars/i)?.[1];
+  return [source, timeframe, coverage ? `${coverage}% cov` : bars ? `${bars} bars` : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function MetricCard({
   label,
   value,
@@ -82,15 +95,12 @@ function MetricCard({
       : { bg: "var(--surface-2)", color: "var(--text-1)" };
 
   return (
-    <div
-      className="flex flex-col items-center rounded-lg px-3.5 py-2"
-      style={{ background: tone.bg, minWidth: 76 }}
-    >
+    <div className="flex min-w-[76px] flex-col">
       <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-ink-3">
         {label}
       </span>
       <span
-        className="mt-1 font-mono text-[15px] font-bold tabular-nums"
+        className="mt-0.5 font-mono text-[15px] font-bold tabular-nums"
         style={{ color: tone.color }}
       >
         {value}
@@ -170,12 +180,20 @@ function daysAgoStr(days: number): string {
 
 export function BacktestPanel({
   strategyId,
+  strategyInstrument,
   strategyTimeframe = "1h",
   disableRun = false,
+  activeTab = "backtest",
+  paperSessionBusy = false,
+  onTabChange,
 }: {
   strategyId: string;
+  strategyInstrument?: string;
   strategyTimeframe?: string;
   disableRun?: boolean;
+  activeTab?: "backtest" | "paper";
+  paperSessionBusy?: boolean;
+  onTabChange?: (tab: "backtest" | "paper") => void;
 }) {
   const [status, setStatus] = useState<RunStatus>("idle");
   const [runId, setRunId] = useState<string | null>(null);
@@ -188,7 +206,7 @@ export function BacktestPanel({
   const [chartTimeframe, setChartTimeframe] = useState(strategyTimeframe);
   const [error, setError] = useState<string | null>(null);
   const [dataSourceLabel, setDataSourceLabel] = useState<string | null>(null);
-  const [dataQuality, setDataQuality] = useState<DataQuality | null>(null);
+  const [tradesExpanded, setTradesExpanded] = useState(false);
   const [fromDate, setFromDate] = useState(() => daysAgoStr(90));
   const [toDate, setToDate] = useState(() => todayStr());
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -235,7 +253,7 @@ export function BacktestPanel({
     setBarsLoading(false);
     setError(null);
     setDataSourceLabel(null);
-    setDataQuality(null);
+    setTradesExpanded(false);
     setStatus("idle");
   }, [strategyTimeframe, stopPolling]);
 
@@ -334,7 +352,6 @@ export function BacktestPanel({
       setMetrics(run.metrics ?? null);
       setStatus("success");
       setDataSourceLabel(run.log?.dataSourceLabel ?? null);
-      setDataQuality(run.log?.dataQuality ?? null);
 
       const logCurve = run.log?.equityCurve;
       if (Array.isArray(logCurve) && logCurve.length > 0) {
@@ -426,7 +443,7 @@ export function BacktestPanel({
     barsRequestRef.current += 1;
     completedRangeRef.current = null;
     setDataSourceLabel(null);
-    setDataQuality(null);
+    setTradesExpanded(false);
     setStatus("running");
 
     try {
@@ -501,14 +518,130 @@ export function BacktestPanel({
   const numTrades = metrics?.numberOfTrades as number | undefined;
   const benchmarkReturn = metrics?.benchmarkReturnPct as number | undefined;
   const fundingCost = metrics?.fundingCostPaid as number | undefined;
+  const latestBar = bars?.[bars.length - 1];
+  const previousBar = bars && bars.length > 1 ? bars[bars.length - 2] : undefined;
+  const priceDelta =
+    latestBar && previousBar ? latestBar.close - previousBar.close : undefined;
+  const priceDeltaPct =
+    latestBar && previousBar && previousBar.close !== 0
+      ? (priceDelta! / previousBar.close) * 100
+      : undefined;
+  const instrumentLabel = formatInstrumentLabel(strategyInstrument);
+  const compactSource = compactDataSourceLabel(dataSourceLabel);
 
   return (
-    <div className="flex shrink-0 flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-line px-4 py-2">
-        <div className="flex items-center gap-2.5">
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-line px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#f7931a] text-[12px] font-bold text-white">
+            B
+          </span>
+          <span className="shrink-0 text-[15px] font-bold text-ink-1">{instrumentLabel}</span>
+          <span className="text-xs text-ink-3">· {chartTimeframe} · Binance Perp</span>
+          {latestBar && (
+            <div className="hidden items-center gap-3 font-mono text-xs tabular-nums text-profit md:flex">
+              <span>O {formatNum(latestBar.open, 3)}</span>
+              <span>H {formatNum(latestBar.high, 3)}</span>
+              <span>L {formatNum(latestBar.low, 3)}</span>
+              <span>C {formatNum(latestBar.close, 3)}</span>
+              {typeof priceDelta === "number" && typeof priceDeltaPct === "number" && (
+                <span className={priceDelta >= 0 ? "text-profit" : "text-loss"}>
+                  {priceDelta >= 0 ? "+" : ""}
+                  {formatNum(priceDelta, 3)} ({priceDeltaPct >= 0 ? "+" : ""}
+                  {priceDeltaPct.toFixed(2)}%)
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        <ChartIntervalSelector
+          value={chartTimeframe}
+          onChange={handleChartTimeframeChange}
+          loading={barsLoading}
+          compact
+        />
+      </div>
+
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {(bars !== undefined || barsLoading) && (
+          <div className="h-full">
+            {barsUnavailable && (
+              <p className="border-b border-line px-4 py-1 text-[11px] text-warn">
+                {status === "success"
+                  ? "Price bars unavailable; showing equity only."
+                  : "No market bars available for the selected interval."}
+              </p>
+            )}
+            {bars !== undefined && <TwoPaneChart
+              mode="backtest"
+              bars={bars}
+              equity={toChartEquity(equityCurve)}
+              fitHeight
+              heightTop={420}
+              heightBottom={150}
+              trades={trades.map((t) => ({
+                side:
+                  t.side.toLowerCase() === "buy" || t.side.toLowerCase() === "long"
+                    ? ("long" as const)
+                    : ("short" as const),
+                entryTime: t.entryTime,
+                exitTime: t.exitTime,
+                entryPrice: t.entryPrice,
+                exitPrice: t.exitPrice,
+              }))}
+            />}
+          </div>
+        )}
+
+        {status === "idle" && !error && bars === undefined && !barsLoading && (
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-profit-bg">
+              <span className="text-base text-profit">▷</span>
+            </div>
+            <div className="text-[13px] font-semibold text-ink-2">
+              Run a backtest to see results
+            </div>
+            <div className="text-[11px] text-ink-3">
+              Simulates your strategy against historical bars
+            </div>
+          </div>
+        )}
+
+        {status === "running" && (
+          <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center">
+            <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 shadow-card">
+              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-profit" />
+              Simulating strategy on historical bars…
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-line bg-surface">
+        <div className="flex min-h-[54px] items-center gap-3 overflow-x-auto whitespace-nowrap px-4 py-2">
+          <div className="flex h-10 shrink-0 items-end gap-1">
+            {(["backtest", "paper"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => onTabChange?.(t)}
+                className={`flex h-full items-center gap-1.5 border-b-2 px-2.5 text-sm font-semibold transition ${
+                  activeTab === t
+                    ? "border-profit text-ink-1"
+                    : "border-transparent text-ink-3 hover:text-ink-2"
+                }`}
+              >
+                {t === "paper" && paperSessionBusy && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-profit animate-soft-pulse" />
+                )}
+                {t === "backtest" ? "Backtest" : "Paper Trading"}
+              </button>
+            ))}
+          </div>
+
           <span
-            className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
+            title={dataSourceLabel ?? undefined}
+            className="inline-flex max-w-[320px] shrink items-center gap-1.5 truncate rounded-full border px-2.5 py-1 text-[11px] font-semibold"
             style={{
               background:
                 status === "running"
@@ -518,6 +651,12 @@ export function BacktestPanel({
                   : status === "error"
                   ? "var(--red-bg)"
                   : "var(--surface-2)",
+              borderColor:
+                status === "success"
+                  ? "rgba(8,153,129,0.22)"
+                  : status === "error"
+                  ? "rgba(242,54,69,0.22)"
+                  : "var(--border)",
               color:
                 status === "running"
                   ? "var(--accent)"
@@ -528,88 +667,82 @@ export function BacktestPanel({
                   : "var(--text-2)",
             }}
           >
-            {status === "idle" && "Idle"}
-            {status === "running" && "Running…"}
-            {status === "success" && "Completed"}
-            {status === "error" && "Error"}
-          </span>
-          {/* Data source badge — shown after a successful run */}
-          {status === "success" && dataSourceLabel && (
-            <span
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium"
-              style={{
-                background: dataSourceLabel.startsWith("Sample")
-                  ? "var(--amber-bg)"
-                  : "var(--accent-bg)",
-                color: dataSourceLabel.startsWith("Sample")
-                  ? "var(--amber)"
-                  : "var(--accent)",
-              }}
-            >
-              {dataSourceLabel.startsWith("Sample") ? "⚠ Sample" : "● Live"}&nbsp;
-              {dataSourceLabel}
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+            <span className="truncate">
+              {status === "idle" && "Idle"}
+              {status === "running" && "Running"}
+              {status === "success" && `Completed${compactSource ? ` · ${compactSource}` : ""}`}
+              {status === "error" && "Error"}
             </span>
+          </span>
+
+          {status === "success" && trades.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTradesExpanded((expanded) => !expanded)}
+              aria-expanded={tradesExpanded}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt"
+            >
+              Trades {formatNum(numTrades, 0)}
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d={tradesExpanded ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
+              </svg>
+            </button>
           )}
-        </div>
-        <div className="flex items-center gap-2">
-          {/* Date range */}
-          <div className="flex items-center gap-1.5 text-[11px] text-ink-2">
-            <span className="font-medium text-ink-3">From</span>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <span className="text-[11px] font-medium text-ink-3">From</span>
             <input
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               disabled={status === "running"}
               max={toDate || undefined}
-              className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+              className="w-[132px] rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
             />
-            <span className="font-medium text-ink-3">To</span>
+            <span className="text-[11px] font-medium text-ink-3">To</span>
             <input
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
               disabled={status === "running"}
               min={fromDate || undefined}
-              className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+              className="w-[132px] rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
             />
-          </div>
-
-          <div className="h-4 w-px bg-line" />
-
-          {status === "success" && runId && (
-            <a
-              href={`/api/backtests/${runId}/export`}
-              download
-              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
-            >
-              <svg width="10" height="10" viewBox="0 0 11 11" fill="currentColor">
-                <path d="M5.5 1v6M2 7l3.5 3 3.5-3M1 10h9" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round"/>
-              </svg>
-              Export CSV
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={handleRunBacktest}
-            disabled={status === "running" || disableRun}
-            className="inline-flex items-center gap-1.5 rounded-md bg-profit px-3 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(8,153,129,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {status === "running" ? (
-              <>
-                <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                Running…
-              </>
-            ) : (
-              <>
-                <svg width="10" height="10" viewBox="0 0 11 11" fill="currentColor">
-                  <polygon points="2,1 10,5.5 2,10" />
+            {status === "success" && runId && (
+              <a
+                href={`/api/backtests/${runId}/export`}
+                download
+                className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
+              >
+                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M7 1.5v7M4 6l3 3 3-3M2 12h10" />
                 </svg>
-                Run Backtest
-              </>
+                Export
+              </a>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={handleRunBacktest}
+              disabled={status === "running" || disableRun}
+              className="inline-flex min-w-[108px] items-center justify-center gap-1.5 rounded-md bg-profit px-3 py-2 text-xs font-bold text-white shadow-[0_1px_4px_rgba(8,153,129,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {status === "running" ? (
+                <>
+                  <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                  Running
+                </>
+              ) : (
+                <>
+                  <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor" aria-hidden="true">
+                    <polygon points="2,1 10,5.5 2,10" />
+                  </svg>
+                  Run Backtest
+                </>
+              )}
+            </button>
+          </div>
         </div>
-      </div>
 
       {/* Error */}
       {error && (
@@ -618,44 +751,9 @@ export function BacktestPanel({
         </div>
       )}
 
-      {/* Chart — visible as an idle preview and after backtest completion */}
-      {(bars !== undefined || barsLoading) && (
-        <div className="border-b border-line">
-          <div className="border-b border-line bg-surface">
-            <ChartIntervalSelector
-              value={chartTimeframe}
-              onChange={handleChartTimeframeChange}
-              loading={barsLoading}
-            />
-          </div>
-          {barsUnavailable && (
-            <p className="px-4 py-1 text-[11px] text-warn">
-              {status === "success"
-                ? "Price bars unavailable; showing equity only."
-                : "No market bars available for the selected interval."}
-            </p>
-          )}
-          {bars !== undefined && <TwoPaneChart
-            mode="backtest"
-            bars={bars}
-            equity={toChartEquity(equityCurve)}
-            trades={trades.map((t) => ({
-              side:
-                t.side.toLowerCase() === "buy" || t.side.toLowerCase() === "long"
-                  ? ("long" as const)
-                  : ("short" as const),
-              entryTime: t.entryTime,
-              exitTime: t.exitTime,
-              entryPrice: t.entryPrice,
-              exitPrice: t.exitPrice,
-            }))}
-          />}
-        </div>
-      )}
-
       {/* Metrics */}
       {status === "success" && metrics != null && (
-        <div className="grid grid-cols-3 gap-2 border-b border-line px-4 py-3 sm:grid-cols-5">
+        <div className="grid grid-cols-4 gap-x-6 gap-y-2 border-t border-line px-4 py-2 sm:grid-cols-6 lg:grid-cols-10">
           {/* Row 1 */}
           <MetricCard
             label="Return"
@@ -707,150 +805,85 @@ export function BacktestPanel({
         </div>
       )}
 
-      {/* Data quality */}
-      {status === "success" && dataQuality && dataQuality.totalChecked > 0 && (() => {
-        const { totalChecked, ohlcErrors, negativePrices, volumeErrors, spikeWarnings } = dataQuality;
-        const clean = ohlcErrors === 0 && negativePrices === 0 && volumeErrors === 0 && spikeWarnings === 0;
-        return (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-2">
-            <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-3">
-              Data Quality
-            </span>
-            <span className="text-[11px] text-ink-2">
-              {totalChecked.toLocaleString()} bars checked
-            </span>
-            {clean ? (
-              <span className="text-[11px] font-semibold" style={{ color: "var(--green)" }}>
-                ✓ Clean
-              </span>
-            ) : (
-              <span className="flex flex-wrap items-center gap-x-3">
-                {ohlcErrors > 0 && (
-                  <span className="text-[11px]" style={{ color: "var(--red)" }}>
-                    {ohlcErrors} OHLC error{ohlcErrors !== 1 ? "s" : ""}
-                  </span>
-                )}
-                {negativePrices > 0 && (
-                  <span className="text-[11px]" style={{ color: "var(--red)" }}>
-                    {negativePrices} negative price{negativePrices !== 1 ? "s" : ""}
-                  </span>
-                )}
-                {volumeErrors > 0 && (
-                  <span className="text-[11px]" style={{ color: "var(--amber)" }}>
-                    {volumeErrors} volume error{volumeErrors !== 1 ? "s" : ""}
-                  </span>
-                )}
-                {spikeWarnings > 0 && (
-                  <span className="text-[11px]" style={{ color: "var(--amber)" }}>
-                    {spikeWarnings} price spike{spikeWarnings !== 1 ? "s" : ""}
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
-        );
-      })()}
-
       {/* Trades */}
-      {status === "success" && trades.length > 0 && (
-        <div className="px-4 py-3">
-          <h3 className="mb-2 text-[10px] font-bold uppercase tracking-[0.07em] text-ink-3">
-            Trades ({trades.length})
-          </h3>
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full min-w-[600px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
-                  <th className="px-3 py-2 font-semibold">Side</th>
-                  <th className="px-3 py-2 font-semibold">Entry Time</th>
-                  <th className="px-3 py-2 text-right font-semibold">Entry $</th>
-                  <th className="px-3 py-2 font-semibold">Exit Time</th>
-                  <th className="px-3 py-2 text-right font-semibold">Exit $</th>
-                  <th className="px-3 py-2 text-right font-semibold">Qty</th>
-                  <th className="px-3 py-2 text-right font-semibold">PnL</th>
-                </tr>
-              </thead>
-              <tbody>
-                {trades.map((t, i) => {
-                  const pnlPositive = typeof t.pnl === "number" && t.pnl >= 0;
-                  const isLong =
-                    t.side.toLowerCase() === "long" ||
-                    t.side.toLowerCase() === "buy";
-                  return (
-                    <tr
-                      key={t.id ?? i}
-                      className="border-b border-line/60 transition-colors hover:bg-surface-alt"
-                    >
-                      <td className="px-3 py-1.5">
-                        <span
-                          className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                          style={{
-                            background: isLong ? "var(--green-bg)" : "var(--red-bg)",
-                            color: isLong ? "var(--green)" : "var(--red)",
-                          }}
-                        >
-                          {t.side}
-                        </span>
-                      </td>
-                      <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">
-                        {formatTime(t.entryTime)}
-                      </td>
-                      <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">
-                        {formatNum(t.entryPrice)}
-                      </td>
-                      <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">
-                        {formatTime(t.exitTime)}
-                      </td>
-                      <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">
-                        {t.exitPrice != null ? formatNum(t.exitPrice) : "—"}
-                      </td>
-                      <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-2">
-                        {formatNum(t.qty, 4)}
-                      </td>
-                      <td
-                        className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums"
-                        style={{ color: pnlPositive ? "var(--green)" : "var(--red)" }}
-                      >
-                        {typeof t.pnl === "number"
-                          ? `${t.pnl >= 0 ? "+" : ""}${formatNum(t.pnl)}`
-                          : t.pnl}
-                      </td>
+      {status === "success" && trades.length > 0 && tradesExpanded && (
+        <div className="border-t border-line">
+            <div className="max-h-[220px] overflow-auto px-4 py-3">
+              <div className="overflow-x-auto rounded-lg border border-line">
+                <table className="w-full min-w-[600px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
+                      <th className="px-3 py-2 font-semibold">Side</th>
+                      <th className="px-3 py-2 font-semibold">Entry Time</th>
+                      <th className="px-3 py-2 text-right font-semibold">Entry $</th>
+                      <th className="px-3 py-2 font-semibold">Exit Time</th>
+                      <th className="px-3 py-2 text-right font-semibold">Exit $</th>
+                      <th className="px-3 py-2 text-right font-semibold">Qty</th>
+                      <th className="px-3 py-2 text-right font-semibold">PnL</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {trades.map((t, i) => {
+                      const pnlPositive = typeof t.pnl === "number" && t.pnl >= 0;
+                      const isLong =
+                        t.side.toLowerCase() === "long" ||
+                        t.side.toLowerCase() === "buy";
+                      return (
+                        <tr
+                          key={t.id ?? i}
+                          className="border-b border-line/60 transition-colors hover:bg-surface-alt"
+                        >
+                          <td className="px-3 py-1.5">
+                            <span
+                              className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                background: isLong ? "var(--green-bg)" : "var(--red-bg)",
+                                color: isLong ? "var(--green)" : "var(--red)",
+                              }}
+                            >
+                              {t.side}
+                            </span>
+                          </td>
+                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">
+                            {formatTime(t.entryTime)}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">
+                            {formatNum(t.entryPrice)}
+                          </td>
+                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">
+                            {formatTime(t.exitTime)}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">
+                            {t.exitPrice != null ? formatNum(t.exitPrice) : "—"}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-2">
+                            {formatNum(t.qty, 4)}
+                          </td>
+                          <td
+                            className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums"
+                            style={{ color: pnlPositive ? "var(--green)" : "var(--red)" }}
+                          >
+                            {typeof t.pnl === "number"
+                              ? `${t.pnl >= 0 ? "+" : ""}${formatNum(t.pnl)}`
+                              : t.pnl}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
         </div>
       )}
 
-      {/* Empty / running states */}
+      {/* Empty state */}
       {status === "success" && trades.length === 0 && metrics != null && (
-        <p className="px-4 py-6 text-center text-xs text-ink-3">
+        <p className="border-t border-line px-4 py-4 text-center text-xs text-ink-3">
           No trades in this run.
         </p>
       )}
-
-      {status === "idle" && !error && (
-        <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-8 text-center">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-profit-bg">
-            <span className="text-base text-profit">▷</span>
-          </div>
-          <div className="text-[13px] font-semibold text-ink-2">
-            Run a backtest to see results
-          </div>
-          <div className="text-[11px] text-ink-3">
-            Simulates your strategy against historical bars
-          </div>
-        </div>
-      )}
-
-      {status === "running" && (
-        <div className="flex items-center justify-center gap-2 px-4 py-10 text-xs text-ink-2">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-[2.5px] border-line-strong border-t-profit" />
-          Simulating strategy on historical bars…
-        </div>
-      )}
+      </div>
     </div>
   );
 }

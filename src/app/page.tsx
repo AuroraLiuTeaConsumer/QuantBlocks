@@ -28,7 +28,11 @@ export default function Home() {
   // Fetch enriched strategies
   useEffect(() => {
     fetch("/api/strategies")
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
+      .then((r) =>
+        r.ok
+          ? r.json()
+          : Promise.reject(new Error(r.statusText || "Failed to load strategies"))
+      )
       .then(setStrategies)
       .catch(() => setLoadError("Failed to load strategies"));
   }, []);
@@ -36,7 +40,11 @@ export default function Home() {
   // Fetch equity time-series whenever the window selector changes
   useEffect(() => {
     fetch(`/api/portfolio/equity?window=${chartWindow}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((r) =>
+        r.ok
+          ? r.json()
+          : Promise.reject(new Error(r.statusText || "Failed to load equity"))
+      )
       .then((d: { points: number[] }) => setEquitySeries(d.points))
       .catch(() => setEquitySeries(null));
   }, [chartWindow]);

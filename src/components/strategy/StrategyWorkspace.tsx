@@ -311,8 +311,12 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
                 setGraphEditorOpen(true);
               }
             }}
-            className="px-3.5 py-1.5 rounded-md bg-accent text-white text-[12px] font-semibold hover:brightness-95 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3.5 py-1.5 text-[12px] font-semibold text-ink-2 transition hover:bg-surface-alt"
           >
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 1.5h6l2 2v9H3z" />
+              <path d="M5 1.5v3h4v-3M5 11h4" />
+            </svg>
             Save
           </button>
         </div>
@@ -354,40 +358,18 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       <div className="flex min-h-0 flex-1">
         {/* Center — Backtest / Paper panels */}
         <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-          {/* Tab bar */}
-          <div className="flex items-center border-b border-line bg-surface px-4 h-10 shrink-0 gap-1">
-            {(["backtest", "paper"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setBottomTab(t)}
-                className="flex items-center gap-1.5 px-3 py-1 text-xs"
-                style={{
-                  color: bottomTab === t ? "var(--text-1)" : "var(--text-2)",
-                  fontWeight: bottomTab === t ? 600 : 400,
-                  borderBottom:
-                    bottomTab === t
-                      ? `2px solid ${t === "backtest" ? "var(--green)" : "var(--accent)"}`
-                      : "2px solid transparent",
-                  marginBottom: -1,
-                }}
-              >
-                {t === "paper" && paperSessionBusy && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-profit animate-soft-pulse" />
-                )}
-                {t === "backtest" ? "Backtest" : "Paper Trading"}
-              </button>
-            ))}
-          </div>
-
           {/* Kept-mounted panels */}
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-1 min-h-0 overflow-hidden">
             <div className="h-full" style={bottomTab !== "backtest" ? { display: "none" } : undefined}>
               <ErrorBoundary label="Backtest">
                 <BacktestPanel
                   strategyId={strategy.id}
+                  strategyInstrument={strategy.instrument}
                   strategyTimeframe={currentTimeframe}
                   disableRun={isCanvasSaving || hasPendingApply}
+                  activeTab={bottomTab}
+                  paperSessionBusy={paperSessionBusy}
+                  onTabChange={setBottomTab}
                 />
               </ErrorBoundary>
             </div>
@@ -395,8 +377,11 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               <ErrorBoundary label="Paper Trading">
                 <PaperTradingPanel
                   strategyId={strategy.id}
+                  strategyInstrument={strategy.instrument}
                   strategyTimeframe={currentTimeframe}
                   disableRun={isCanvasSaving || hasPendingApply}
+                  activeTab={bottomTab}
+                  onTabChange={setBottomTab}
                   onSessionBusyChange={setPaperSessionBusy}
                 />
               </ErrorBoundary>
@@ -405,7 +390,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         </div>
 
         {/* Right rail */}
-        <div className="w-96 shrink-0 border-l border-line bg-surface flex flex-col min-h-0">
+        <div className="w-[440px] shrink-0 border-l border-line bg-surface flex flex-col min-h-0">
           {/* AI Builder — always open, fills available height */}
           <div className="flex-1 min-h-0 overflow-hidden">
             <ErrorBoundary label="AI Builder">

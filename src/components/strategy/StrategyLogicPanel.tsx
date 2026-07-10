@@ -39,6 +39,19 @@ const LABEL: Record<string, string> = {
   open_position: "Open", close_position: "Close", set_risk: "Set Risk",
 };
 
+type PreviewNode = {
+  id: string;
+  type?: string;
+  position?: { x?: number; y?: number };
+  data?: Record<string, unknown>;
+};
+
+type PreviewEdge = {
+  id?: string;
+  source?: string;
+  target?: string;
+};
+
 /**
  * Lightweight SVG miniature of the strategy graph. Read-only, no React Flow.
  * Nodes without a valid `position` field are silently skipped.
@@ -54,9 +67,10 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
     );
   }
 
-  // Filter to nodes that carry a valid position object
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const validNodes = graph.nodes.filter((n: any) => n?.position?.x != null && n?.position?.y != null);
+  const validNodes = graph.nodes.filter((n): n is PreviewNode => {
+    const node = n as PreviewNode;
+    return node?.position?.x != null && node.position.y != null;
+  });
 
   if (validNodes.length === 0) {
     return (
@@ -68,21 +82,14 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
     );
   }
 
-  // Compute bounding box
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const minX = Math.min(...validNodes.map((n: any) => n.position.x as number));
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const minY = Math.min(...validNodes.map((n: any) => n.position.y as number));
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const maxX = Math.max(...validNodes.map((n: any) => n.position.x as number)) + NODE_W;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const maxY = Math.max(...validNodes.map((n: any) => n.position.y as number)) + NODE_H;
+  const minX = Math.min(...validNodes.map((n) => n.position!.x as number));
+  const minY = Math.min(...validNodes.map((n) => n.position!.y as number));
+  const maxX = Math.max(...validNodes.map((n) => n.position!.x as number)) + NODE_W;
+  const maxY = Math.max(...validNodes.map((n) => n.position!.y as number)) + NODE_H;
 
   const viewBox = `${minX - 16} ${minY - 16} ${Math.max(1, maxX - minX + 32)} ${Math.max(1, maxY - minY + 32)}`;
 
-  // Build id → node lookup so edge rendering is O(1)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const nodeMap = new Map<string, any>(validNodes.map((n: any) => [n.id as string, n]));
+  const nodeMap = new Map<string, PreviewNode>(validNodes.map((n) => [n.id, n]));
 
   return (
     <svg
@@ -93,15 +100,16 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
       style={{ display: "block", pointerEvents: "none" }}
     >
       {/* Edges first so nodes render on top */}
-      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-      {graph.edges.map((e: any, i: number) => {
+      {graph.edges.map((edge, i: number) => {
+        const e = edge as PreviewEdge;
+        if (!e.source || !e.target) return null;
         const src = nodeMap.get(e.source);
         const tgt = nodeMap.get(e.target);
         if (!src || !tgt) return null;
-        const sx = src.position.x + NODE_W;
-        const sy = src.position.y + NODE_H / 2;
-        const tx = tgt.position.x;
-        const ty = tgt.position.y + NODE_H / 2;
+        const sx = src.position!.x! + NODE_W;
+        const sy = src.position!.y! + NODE_H / 2;
+        const tx = tgt.position!.x!;
+        const ty = tgt.position!.y! + NODE_H / 2;
         const dx = Math.max(20, (tx - sx) * 0.5);
         return (
           <path
@@ -116,21 +124,25 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
       })}
 
       {/* Nodes */}
-      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-      {validNodes.map((n: any) => {
-        const cat = CATEGORY_BY_TYPE[n.type as string] ?? "logic";
+      {validNodes.map((n) => {
+        const type = n.type ?? "unknown";
+        const cat = CATEGORY_BY_TYPE[type] ?? "logic";
         const color = COLOR[cat];
-        const label = LABEL[n.type as string] ?? (n.type as string);
+        const label = LABEL[type] ?? type;
         const hint =
-          n.type === "constant"
+          type === "constant"
             ? n.data?.value
-            : n.type === "rsi"
+            : type === "rsi"
             ? `RSI ${n.data?.period}`
-            : n.type === "open_position"
+            : type === "open_position"
             ? n.data?.side
             : null;
+        const hintText =
+          typeof hint === "string" || typeof hint === "number"
+            ? String(hint)
+            : null;
         return (
-          <g key={n.id as string} transform={`translate(${n.position.x},${n.position.y})`}>
+          <g key={n.id} transform={`translate(${n.position!.x},${n.position!.y})`}>
             <rect
               width={NODE_W}
               height={NODE_H}
@@ -150,7 +162,7 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
             >
               {label}
             </text>
-            {hint != null && (
+            {hintText != null && (
               <text
                 x={12}
                 y={38}
@@ -158,7 +170,7 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
                 fill="var(--text-2)"
                 fontFamily="inherit"
               >
-                {hint}
+                {hintText}
               </text>
             )}
           </g>

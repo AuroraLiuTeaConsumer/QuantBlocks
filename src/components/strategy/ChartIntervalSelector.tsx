@@ -6,14 +6,16 @@ export function ChartIntervalSelector({
   value,
   onChange,
   loading = false,
+  compact = false,
 }: {
   value: string;
   onChange: (timeframe: string) => void;
   loading?: boolean;
+  compact?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 px-3 py-1.5">
-      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+    <div className={`flex min-w-0 items-center gap-2 ${compact ? "" : "px-3 py-1.5"}`}>
+      <span className={`${compact ? "hidden" : ""} shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3`}>
         Price interval
       </span>
       <div className="min-w-0 overflow-x-auto">
@@ -35,7 +37,7 @@ export function ChartIntervalSelector({
                 onClick={() => onChange(timeframe)}
                 className={`min-w-8 shrink-0 rounded px-1.5 py-1 font-mono text-[10px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
                   active
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-white shadow-[0_1px_3px_rgba(124,58,237,0.25)]"
                     : "text-ink-3 hover:bg-surface-alt hover:text-ink-1"
                 } disabled:cursor-wait`}
               >

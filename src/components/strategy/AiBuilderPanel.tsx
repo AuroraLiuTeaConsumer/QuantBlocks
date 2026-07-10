@@ -276,18 +276,18 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
 
   return (
     <div
-      className="flex h-full w-[360px] shrink-0 flex-col border-l border-line bg-surface"
+      className="flex h-full w-full shrink-0 flex-col bg-surface"
       style={{ display: open ? undefined : "none" }}
     >
       {/* Header */}
-      <div className="flex h-[44px] shrink-0 items-center gap-2 border-b border-line px-3.5">
+      <div className="flex h-[56px] shrink-0 items-center gap-2 border-b border-line px-4">
         <span className="text-accent">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z" />
             <path d="M19.5 14l.75 2.25L22.5 17l-2.25.75L19.5 20l-.75-2.25L16.5 17l2.25-.75L19.5 14z" />
           </svg>
         </span>
-        <span className="flex-1 text-[13px] font-bold text-ink-1">AI Strategy Builder</span>
+        <span className="flex-1 text-[15px] font-bold text-ink-1">AI Strategy Builder</span>
 
         {/* Draft status pill */}
         {conversation.status !== "idle" && (
@@ -310,7 +310,7 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
           type="button"
           onClick={onClose}
           aria-label="Close AI Builder"
-          className="flex p-1 text-ink-3 hover:text-ink-2"
+          className="hidden p-1 text-ink-3 hover:text-ink-2"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
             <path d="M2 2l8 8M10 2l-8 8" />
@@ -324,7 +324,7 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
       )}
 
       {/* Messages */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
         {/* Static welcome message */}
         <MessageBubble
           message={WELCOME}
@@ -379,13 +379,13 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
       </div>
 
       {/* Generate Graph button */}
-      <div className="shrink-0 border-t border-line px-3 py-2">
+      <div className="shrink-0 px-4 py-2">
         <button
           type="button"
           onClick={handleGenerateGraph}
           disabled={!canGenerate || isGenerating}
           title={canGenerate ? "Generate the strategy canvas graph" : "Complete the draft to enable"}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isGenerating ? (
             <>
@@ -404,7 +404,7 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
       </div>
 
       {/* Input */}
-      <div className="shrink-0 border-t border-line p-3">
+      <div className="shrink-0 border-t border-line p-4">
         <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface-alt px-3 py-2 focus-within:border-accent">
           <textarea
             ref={inputRef}

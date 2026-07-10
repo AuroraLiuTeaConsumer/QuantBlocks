@@ -67,6 +67,7 @@ export type TwoPaneChartHandle = {
 type TwoPaneChartProps = {
   heightTop?: number;
   heightBottom?: number;
+  fitHeight?: boolean;
   bars?: BarItem[];
   equity?: EquityPoint[];
   trades?: ChartTrade[];
@@ -76,21 +77,34 @@ type TwoPaneChartProps = {
 
 // ── Shared chart options ─────────────────────────────────────
 
-const CHART_LAYOUT = {
-  background: { type: ColorType.Solid as const, color: "#0f1117" },
-  textColor: "#9ca3af",
-  fontSize: 12,
-};
-
-const CHART_GRID = {
-  vertLines: { color: "#1f2937" },
-  horzLines: { color: "#1f2937" },
-};
-
-const CHART_CROSSHAIR = {
-  vertLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
-  horzLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
-};
+function chartTheme() {
+  return {
+    layout: {
+      background: { type: ColorType.Solid as const, color: "#ffffff" },
+      textColor: "#b2b5be",
+      fontSize: 12,
+    },
+    grid: {
+      vertLines: { color: "rgba(255,255,255,0)" },
+      horzLines: { color: "#e8ebf2", style: 2 },
+    },
+    crosshair: {
+      vertLine: {
+        color: "#cdd0da",
+        labelBackgroundColor: "#7c3aed",
+      },
+      horzLine: {
+        color: "#cdd0da",
+        labelBackgroundColor: "#7c3aed",
+      },
+    },
+    border: "#e1e4ec",
+    up: "#089981",
+    down: "#f23645",
+    equity: "#7c3aed",
+    separator: "#e1e4ec",
+  };
+}
 
 function isoToSec(iso: string): number | null {
   const ts = new Date(iso).getTime();
@@ -107,7 +121,7 @@ function buildMarkers(trades: ChartTrade[]): SeriesMarker<Time>[] {
       markers.push({
         time: entryTs as Time,
         position: "belowBar" as const,
-        color: isLong ? "#22c55e" : "#ef4444",
+        color: isLong ? "#089981" : "#f23645",
         shape: "arrowUp" as const,
         text: "Entry",
       });
@@ -134,10 +148,29 @@ function buildMarkers(trades: ChartTrade[]): SeriesMarker<Time>[] {
 const DEFAULT_TOP = 320;
 const DEFAULT_BOTTOM = 180;
 
+function splitPaneHeights(
+  totalHeight: number,
+  requestedTop: number,
+  requestedBottom: number,
+  fitHeight: boolean,
+) {
+  if (!fitHeight || totalHeight <= 1) {
+    return { top: requestedTop, bottom: requestedBottom };
+  }
+
+  const bottom = Math.min(
+    Math.max(requestedBottom, 112),
+    Math.max(112, Math.round(totalHeight * 0.28)),
+  );
+  const top = Math.max(180, totalHeight - bottom - 1);
+  return { top, bottom };
+}
+
 export const TwoPaneChart = forwardRef(function TwoPaneChart(
   {
     heightTop = DEFAULT_TOP,
     heightBottom = DEFAULT_BOTTOM,
+    fitHeight = false,
     bars,
     equity,
     trades,
@@ -171,20 +204,27 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
     if (!topEl || !bottomEl) return;
 
     const width = topEl.clientWidth;
+    const theme = chartTheme();
+    const initialHeights = splitPaneHeights(
+      wrapperRef.current?.clientHeight ?? 0,
+      heightTop,
+      heightBottom,
+      fitHeight,
+    );
 
     // ─ Top chart (price) ─────────────────────────────────
     const topChart = createChart(topEl, {
-      layout: CHART_LAYOUT,
-      grid: CHART_GRID,
-      crosshair: { mode: 1, ...CHART_CROSSHAIR },
-      rightPriceScale: { borderColor: "#1f2937" },
+      layout: theme.layout,
+      grid: theme.grid,
+      crosshair: { mode: 1, ...theme.crosshair },
+      rightPriceScale: { borderColor: theme.border },
       timeScale: {
-        borderColor: "#1f2937",
+        borderColor: theme.border,
         timeVisible: true,
         secondsVisible: mode === "paper",
       },
       width,
-      height: heightTop,
+      height: initialHeights.top,
     });
     topChartRef.current = topChart;
 
@@ -194,11 +234,11 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
 
     if (useCandlestick) {
       const cs = topChart.addSeries(CandlestickSeries, {
-        upColor: "#22c55e",
-        downColor: "#ef4444",
+        upColor: theme.up,
+        downColor: theme.down,
         borderVisible: true,
-        wickUpColor: "#22c55e",
-        wickDownColor: "#ef4444",
+        wickUpColor: theme.up,
+        wickDownColor: theme.down,
       });
       candlestickRef.current = cs;
 
@@ -223,7 +263,7 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
     } else {
       // Line series — only for non-streaming charts with no OHLC data
       const ls = topChart.addSeries(LineSeries, {
-        color: "#60a5fa",
+        color: "#089981",
         lineWidth: 2,
         priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
       });
@@ -233,22 +273,22 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
 
     // ─ Bottom chart (equity) ─────────────────────────────
     const bottomChart = createChart(bottomEl, {
-      layout: CHART_LAYOUT,
-      grid: CHART_GRID,
-      crosshair: { mode: 1, ...CHART_CROSSHAIR },
-      rightPriceScale: { borderColor: "#1f2937" },
+      layout: theme.layout,
+      grid: theme.grid,
+      crosshair: { mode: 1, ...theme.crosshair },
+      rightPriceScale: { borderColor: theme.border },
       timeScale: {
-        borderColor: "#1f2937",
+        borderColor: theme.border,
         timeVisible: true,
         secondsVisible: mode === "paper",
       },
       width,
-      height: heightBottom,
+      height: initialHeights.bottom,
     });
     bottomChartRef.current = bottomChart;
 
     const eqSeries = bottomChart.addSeries(LineSeries, {
-      color: "#10b981",
+      color: theme.equity,
       lineWidth: 2,
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
@@ -360,8 +400,16 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = entry.contentRect.width;
-        topChart.applyOptions({ width: w });
-        bottomChart.applyOptions({ width: w });
+        const nextHeights = splitPaneHeights(
+          entry.contentRect.height,
+          heightTop,
+          heightBottom,
+          fitHeight,
+        );
+        topEl.style.height = `${nextHeights.top}px`;
+        bottomEl.style.height = `${nextHeights.bottom}px`;
+        topChart.applyOptions({ width: w, height: nextHeights.top });
+        bottomChart.applyOptions({ width: w, height: nextHeights.bottom });
       }
     });
     if (wrapperRef.current) ro.observe(wrapperRef.current);
@@ -386,7 +434,7 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
     // For streaming mode, chart is long-lived (deps=[]).
     // For static mode, re-create when data changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, streaming ? [] : [bars, equity, trades, mode, heightTop, heightBottom]);
+  }, streaming ? [] : [bars, equity, trades, mode, heightTop, heightBottom, fitHeight]);
 
   // ── Imperative handle (streaming mode) ─────────────────
 
@@ -483,11 +531,13 @@ export const TwoPaneChart = forwardRef(function TwoPaneChart(
 
   // ── Render ─────────────────────────────────────────────
 
+  const separatorColor = "#e1e4ec";
+
   return (
-    <div ref={wrapperRef} className="w-full">
-      <div ref={topContainerRef} style={{ height: heightTop }} />
-      <div className="h-px bg-gray-700" />
-      <div ref={bottomContainerRef} style={{ height: heightBottom }} />
+    <div ref={wrapperRef} className={`w-full ${fitHeight ? "h-full" : ""}`}>
+      <div ref={topContainerRef} style={fitHeight ? undefined : { height: heightTop }} />
+      <div className="h-px" style={{ background: separatorColor }} />
+      <div ref={bottomContainerRef} style={fitHeight ? undefined : { height: heightBottom }} />
     </div>
   );
 });

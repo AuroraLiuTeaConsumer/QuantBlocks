@@ -86,7 +86,7 @@ export async function POST(
 
   const updated = await prisma.paperSession.update({
     where: { id: sessionId },
-    data: updateData,
+    data: { ...updateData, replaySpeed: null, replayUntil: null },
   });
 
   return NextResponse.json(toSnapshot(updated as unknown as SessionRow));

@@ -89,6 +89,10 @@ export interface IndicatorDefinition {
 
   display?: {
     defaultWidth?: number;
+    /** Where this indicator's series render. Absent → "separate". */
+    pane?: "overlay" | "separate";
+    /** Per-output-field styling override, keyed by IndicatorOutputField.name. */
+    fields?: Record<string, { seriesType?: "line" | "histogram"; color?: string }>;
   };
 }
 

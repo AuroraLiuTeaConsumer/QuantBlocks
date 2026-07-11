@@ -29,6 +29,7 @@ export const KeltnerDefinition: IndicatorDefinition = {
     { name: "lower",  label: "Lower",  type: "number" },
   ],
   warmupBars: (p) => Math.max(Number(p.period), Number(p.atrPeriod) + 1),
+  display: { pane: "overlay" },
   createState: () => ({
     emaState: createEmaAccState(),
     atrState: AtrDefinition.createState({}),

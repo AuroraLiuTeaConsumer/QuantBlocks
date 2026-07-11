@@ -12,6 +12,13 @@ export type LastBar = {
   low: number;
   close: number;
   equity: number;
+  /**
+   * Indicator output values at this bar, keyed by seriesId.
+   * For "indicator" nodes: `"${nodeId}:${fieldName}"`.
+   * For legacy "rsi" nodes: `"${nodeId}:value"`.
+   * Null means the indicator is still in its warmup period.
+   */
+  indicators?: Record<string, number | null>;
 };
 
 export type AdvanceResult =
@@ -116,6 +123,19 @@ export async function advanceSession(
       return { kind: "skipped", reason: "compile-error", errors: compiled.errors };
     }
 
+    // Collect indicator node descriptors once per advance call so we can
+    // populate LastBar.indicators after each engine step.
+    type IndicatorDesc = { nodeId: string; isLegacyRsi: boolean };
+    const indicatorDescs: IndicatorDesc[] = [];
+    for (const node of graph.nodes) {
+      if (node.type === "indicator") {
+        indicatorDescs.push({ nodeId: node.id, isLegacyRsi: false });
+      } else if (node.type === "rsi") {
+        indicatorDescs.push({ nodeId: node.id, isLegacyRsi: true });
+      }
+    }
+    const hasIndicators = indicatorDescs.length > 0;
+
     let engineState: EngineState = session.engineState
       ? (session.engineState as unknown as EngineState)
       : createInitialState(session.equity);
@@ -151,6 +171,28 @@ export async function advanceSession(
           .map((event) => event.pnl),
       );
       lastPrice = bar.close;
+
+      // Collect indicator output values from nodeValues for this bar.
+      let indicators: Record<string, number | null> | undefined;
+      if (hasIndicators) {
+        indicators = {};
+        for (const d of indicatorDescs) {
+          if (d.isLegacyRsi) {
+            // Legacy rsi node: value stored directly at nodeId
+            const raw = engineState.nodeValues[d.nodeId];
+            indicators[`${d.nodeId}:value`] = typeof raw === "number" ? raw : null;
+          } else {
+            // Typed indicator node: values stored as "${nodeId}:${fieldName}"
+            const prefix = `${d.nodeId}:`;
+            for (const [key, raw] of Object.entries(engineState.nodeValues)) {
+              if (key.startsWith(prefix)) {
+                indicators[key] = typeof raw === "number" ? raw : null;
+              }
+            }
+          }
+        }
+      }
+
       lastBar = {
         time: bar.timeSec,
         open: rb.open,
@@ -158,6 +200,7 @@ export async function advanceSession(
         low: rb.low,
         close: rb.close,
         equity: engineState.equity,
+        ...(indicators !== undefined ? { indicators } : {}),
       };
       processedBars.push(lastBar);
 

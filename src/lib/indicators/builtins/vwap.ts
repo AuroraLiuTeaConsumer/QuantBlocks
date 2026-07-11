@@ -17,6 +17,7 @@ export const VwapDefinition: IndicatorDefinition = {
   ],
   outputs: [{ name: "value", label: "VWAP", type: "number" }],
   warmupBars: (p) => Number(p.period),
+  display: { pane: "overlay" },
   createState: () => ({ tpVolWindow: [], volWindow: [] } satisfies VwapState),
   step({ bar, params, state }) {
     const period = Number(params.period);

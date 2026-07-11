@@ -25,6 +25,7 @@ export const MacdDefinition: IndicatorDefinition = {
     { name: "histogram",  label: "Hist",    type: "number" },
   ],
   warmupBars: (p) => Math.max(Number(p.fast), Number(p.slow)) + Number(p.signal) - 1,
+  display: { fields: { histogram: { seriesType: "histogram" } } },
   createState: () => ({
     fastEma:   createEmaAccState(),
     slowEma:   createEmaAccState(),

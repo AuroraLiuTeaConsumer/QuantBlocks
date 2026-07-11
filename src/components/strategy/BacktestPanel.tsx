@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect } from "react";
-import { TwoPaneChart } from "./TwoPaneChart";
-import type { BarItem } from "./TwoPaneChart";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { MultiPaneChart } from "./MultiPaneChart";
+import type { BarItem, PaneSeriesConfig, IndicatorPaneConfig } from "./MultiPaneChart";
+import type { IndicatorsResponse } from "@/app/api/strategies/[id]/indicators/route";
 import { ChartIntervalSelector } from "./ChartIntervalSelector";
 import { formatInstrumentLabel } from "./format";
 
@@ -178,6 +179,72 @@ function daysAgoStr(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+// ── Indicator toggle helpers ──────────────────────────────────────────────────
+
+function loadActiveIds(strategyId: string, allNodeIds: string[]): Set<string> {
+  try {
+    const raw = localStorage.getItem(`qb:indicatorPanes:${strategyId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as string[];
+      if (Array.isArray(parsed)) return new Set(parsed);
+    }
+  } catch { /* ignore */ }
+  return new Set(allNodeIds); // default: all active
+}
+
+function saveActiveIds(strategyId: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(`qb:indicatorPanes:${strategyId}`, JSON.stringify([...ids]));
+  } catch { /* ignore */ }
+}
+
+function deriveChartProps(
+  indicators: IndicatorsResponse | null,
+  activeIds: Set<string>,
+): { priceOverlays: PaneSeriesConfig[]; indicatorPanes: IndicatorPaneConfig[] } {
+  if (!indicators || indicators.indicators.length === 0) {
+    return { priceOverlays: [], indicatorPanes: [] };
+  }
+
+  const times = indicators.times;
+  const priceOverlays: PaneSeriesConfig[] = [];
+  const indicatorPanes: IndicatorPaneConfig[] = [];
+
+  for (const group of indicators.indicators) {
+    if (!activeIds.has(group.nodeId)) continue;
+
+    if (group.pane === "overlay") {
+      for (const field of group.fields) {
+        priceOverlays.push({
+          seriesId: field.seriesId,
+          label: field.label,
+          type: field.seriesType,
+          color: field.color,
+          data: times
+            .map((t, i) => ({ time: t, value: field.values[i] }))
+            .filter((p): p is { time: number; value: number } => p.value != null),
+        });
+      }
+    } else {
+      const paneFields: PaneSeriesConfig[] = group.fields.map((field) => ({
+        seriesId: field.seriesId,
+        label: field.label,
+        type: field.seriesType,
+        color: field.color,
+        data: times
+          .map((t, i) => ({ time: t, value: field.values[i] }))
+          .filter((p): p is { time: number; value: number } => p.value != null),
+      }));
+      indicatorPanes.push({
+        paneId: group.nodeId,
+        series: paneFields,
+      });
+    }
+  }
+
+  return { priceOverlays, indicatorPanes };
+}
+
 export function BacktestPanel({
   strategyId,
   strategyInstrument,
@@ -209,6 +276,13 @@ export function BacktestPanel({
   const [tradesExpanded, setTradesExpanded] = useState(false);
   const [fromDate, setFromDate] = useState(() => daysAgoStr(90));
   const [toDate, setToDate] = useState(() => todayStr());
+
+  // Indicator state
+  const [indicators, setIndicators] = useState<IndicatorsResponse | null>(null);
+  const [activeIndicatorIds, setActiveIndicatorIds] = useState<Set<string>>(new Set());
+  const [indicatorDropdownOpen, setIndicatorDropdownOpen] = useState(false);
+  const indicatorsRequestRef = useRef(0);
+
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
   const strategyIdRef = useRef(strategyId);
@@ -243,6 +317,7 @@ export function BacktestPanel({
     chartTimeframeRef.current = strategyTimeframe;
     completedRangeRef.current = null;
     barsRequestRef.current += 1;
+    indicatorsRequestRef.current += 1;
     setChartTimeframe(strategyTimeframe);
     setRunId(null);
     setMetrics(null);
@@ -255,6 +330,7 @@ export function BacktestPanel({
     setDataSourceLabel(null);
     setTradesExpanded(false);
     setStatus("idle");
+    setIndicators(null);
   }, [strategyTimeframe, stopPolling]);
 
   useEffect(() => {
@@ -326,13 +402,47 @@ export function BacktestPanel({
     setBarsLoading(false);
   }, []);
 
-  // Load preview bars immediately on mount and whenever the strategy or its
-  // execution timeframe changes. After a backtest completes, fetchBars is called
-  // again with the run's date range, overwriting the preview.
+  const fetchIndicators = useCallback(async (
+    sid: string,
+    timeframe: string,
+    startTime?: string | null,
+    endTime?: string | null,
+  ) => {
+    const requestId = ++indicatorsRequestRef.current;
+    const params = new URLSearchParams({ timeframe, limit: "2000" });
+    if (startTime) params.set("start", startTime);
+    if (endTime) {
+      params.set("end", new Date(new Date(endTime).getTime() + 1).toISOString());
+    }
+    try {
+      const res = await fetch(`/api/strategies/${sid}/indicators?${params.toString()}`);
+      if (!mountedRef.current || requestId !== indicatorsRequestRef.current) return;
+      if (!res.ok) return;
+      const data = (await res.json()) as IndicatorsResponse;
+      if (!mountedRef.current || requestId !== indicatorsRequestRef.current) return;
+      if (
+        (runStrategyIdRef.current ?? strategyIdRef.current) !== sid ||
+        chartTimeframeRef.current !== timeframe
+      ) return;
+      setIndicators(data);
+      // On first load, set all nodes active; respect persisted prefs thereafter.
+      setActiveIndicatorIds((prev) => {
+        if (prev.size === 0) {
+          const allIds = data.indicators.map((g) => g.nodeId);
+          return loadActiveIds(sid, allIds);
+        }
+        return prev;
+      });
+    } catch { /* indicators are optional context */ }
+  }, []);
+
+  // Load preview bars + indicators immediately on mount and whenever the strategy
+  // or its execution timeframe changes.
   useEffect(() => {
     if (runStrategyIdRef.current !== null) return; // backtest in progress — don't clobber
     void fetchBars(strategyId, chartTimeframeRef.current);
-  }, [strategyId, strategyTimeframe, fetchBars]);
+    void fetchIndicators(strategyId, chartTimeframeRef.current);
+  }, [strategyId, strategyTimeframe, fetchBars, fetchIndicators]);
 
   const handleChartTimeframeChange = useCallback((timeframe: string) => {
     if (timeframe === chartTimeframeRef.current) return;
@@ -341,11 +451,13 @@ export function BacktestPanel({
     const range = completedRangeRef.current;
     if (range) {
       void fetchBars(range.strategyId, timeframe, range.startTime, range.endTime);
+      void fetchIndicators(range.strategyId, timeframe, range.startTime, range.endTime);
     } else {
-      // Idle mode — reload preview bars at the new display interval.
+      // Idle mode — reload preview at the new display interval.
       void fetchBars(strategyIdRef.current, timeframe);
+      void fetchIndicators(strategyIdRef.current, timeframe);
     }
-  }, [fetchBars]);
+  }, [fetchBars, fetchIndicators]);
 
   const handleRunComplete = useCallback(
     (run: BacktestRun, rid: string) => {
@@ -366,6 +478,7 @@ export function BacktestPanel({
         endTime: run.endTime ?? null,
       };
       void fetchBars(sid, tf, run.startTime, run.endTime);
+      void fetchIndicators(sid, tf, run.startTime, run.endTime);
 
       const initialCapital = getInitialCapital(run);
       fetchTrades(rid).then(() => {
@@ -380,7 +493,7 @@ export function BacktestPanel({
         }
       });
     },
-    [fetchTrades, fetchBars]
+    [fetchTrades, fetchBars, fetchIndicators]
   );
 
   const pollRun = useCallback(
@@ -438,13 +551,15 @@ export function BacktestPanel({
     setEquityCurve([]);
     setTrades([]);
     // Don't clear bars — keep the idle preview visible while the backtest runs.
-    // Cancel any in-flight idle bar fetch so it can't land after the run starts.
+    // Cancel any in-flight idle bar/indicator fetch so it can't land after the run starts.
     setBarsLoading(false);
     barsRequestRef.current += 1;
+    indicatorsRequestRef.current += 1;
     completedRangeRef.current = null;
     setDataSourceLabel(null);
     setTradesExpanded(false);
     setStatus("running");
+    setIndicators(null);
 
     try {
       const body: Record<string, string> = {};
@@ -508,6 +623,25 @@ export function BacktestPanel({
     }
   };
 
+  const toggleIndicator = (nodeId: string) => {
+    setActiveIndicatorIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      saveActiveIds(strategyId, next);
+      return next;
+    });
+  };
+
+  // Derive chart props from indicator data. Memoized so the arrays keep a
+  // stable identity across unrelated re-renders — otherwise the (non-streaming)
+  // MultiPaneChart effect, which lists priceOverlays/indicatorPanes in its deps,
+  // would recreate the entire chart on every render and drop zoom/crosshair.
+  const { priceOverlays, indicatorPanes } = useMemo(
+    () => deriveChartProps(indicators, activeIndicatorIds),
+    [indicators, activeIndicatorIds],
+  );
+
   const totalReturn = metrics?.totalReturnPct as number | undefined;
   const netPnl = metrics?.netPnl as number | undefined;
   const sharpe = metrics?.sharpe as number | undefined;
@@ -554,12 +688,51 @@ export function BacktestPanel({
             </div>
           )}
         </div>
-        <ChartIntervalSelector
-          value={chartTimeframe}
-          onChange={handleChartTimeframeChange}
-          loading={barsLoading}
-          compact
-        />
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Indicators toggle dropdown */}
+          {indicators && indicators.indicators.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIndicatorDropdownOpen((o) => !o)}
+                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
+              >
+                Indicators
+                <svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={indicatorDropdownOpen ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
+                </svg>
+              </button>
+              {indicatorDropdownOpen && (
+                <div className="absolute right-0 top-full z-10 mt-1 min-w-[180px] rounded-lg border border-line bg-surface shadow-card">
+                  <div className="py-1">
+                    {indicators.indicators.map((group) => (
+                      <label
+                        key={group.nodeId}
+                        className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-alt"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={activeIndicatorIds.has(group.nodeId)}
+                          onChange={() => toggleIndicator(group.nodeId)}
+                          className="h-3 w-3 accent-accent"
+                        />
+                        <span className="truncate">{group.name}</span>
+                        <span className="ml-auto text-[10px] text-ink-3">
+                          {group.pane === "overlay" ? "overlay" : "pane"}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <ChartIntervalSelector
+            value={chartTimeframe}
+            onChange={handleChartTimeframeChange}
+            loading={barsLoading}
+          />
+        </div>
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -572,13 +745,15 @@ export function BacktestPanel({
                   : "No market bars available for the selected interval."}
               </p>
             )}
-            {bars !== undefined && <TwoPaneChart
+            {bars !== undefined && <MultiPaneChart
               mode="backtest"
               bars={bars}
               equity={toChartEquity(equityCurve)}
               fitHeight
               heightTop={420}
               heightBottom={150}
+              priceOverlays={priceOverlays}
+              indicatorPanes={indicatorPanes}
               trades={trades.map((t) => ({
                 side:
                   t.side.toLowerCase() === "buy" || t.side.toLowerCase() === "long"

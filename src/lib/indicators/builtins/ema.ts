@@ -23,6 +23,7 @@ export const EmaDefinition: IndicatorDefinition = {
     hasLegacyDualPeriods(p)
       ? Math.max(Number(p.fast), Number(p.slow))
       : Number(p.period),
+  display: { pane: "overlay" },
   createState: (p) =>
     hasLegacyDualPeriods(p)
       ? { fast: createEmaAccState(), slow: createEmaAccState() }

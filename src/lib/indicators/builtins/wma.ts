@@ -24,6 +24,7 @@ export const WmaDefinition: IndicatorDefinition = {
   ],
   outputs: [{ name: "value", label: "WMA", type: "number" }],
   warmupBars: (p) => Number(p.period),
+  display: { pane: "overlay" },
   createState: () => ({ window: [] } satisfies WmaState),
   step({ bar, params, state }) {
     const period = Number(params.period);

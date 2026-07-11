@@ -43,6 +43,8 @@ export type SessionSnapshot = {
     low: number;
     close: number;
     equity?: number;
+    /** Indicator values at this bar. Keyed by seriesId (`"${nodeId}:${fieldName}"`). */
+    indicators?: Record<string, number | null>;
   };
   bars?: Array<{
     time: number;
@@ -51,6 +53,8 @@ export type SessionSnapshot = {
     low: number;
     close: number;
     equity?: number;
+    /** Indicator values at this bar. Keyed by seriesId (`"${nodeId}:${fieldName}"`). */
+    indicators?: Record<string, number | null>;
   }>;
 };
 

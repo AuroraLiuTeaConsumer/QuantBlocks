@@ -20,6 +20,7 @@ export const SmaDefinition: IndicatorDefinition = {
   ],
   outputs: [{ name: "value", label: "SMA", type: "number" }],
   warmupBars: (p) => Number(p.period),
+  display: { pane: "overlay" },
   createState: () => ({ window: [] as number[] }),
   step({ bar, params, state }) {
     const period = Number(params.period);

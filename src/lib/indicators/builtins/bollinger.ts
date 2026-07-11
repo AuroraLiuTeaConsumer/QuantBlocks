@@ -17,6 +17,7 @@ export const BollingerDefinition: IndicatorDefinition = {
     { name: "lower",  label: "Lower",  type: "number" },
   ],
   warmupBars: (p) => Number(p.period),
+  display: { pane: "overlay" },
   createState: () => ({ window: [] as number[] }),
   step({ bar, params, state }) {
     const period = Number(params.period);

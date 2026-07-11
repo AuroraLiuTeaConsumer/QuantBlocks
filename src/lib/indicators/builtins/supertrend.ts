@@ -40,6 +40,7 @@ export const SupertrendDefinition: IndicatorDefinition = {
     { name: "direction",  label: "Dir", type: "number" },
   ],
   warmupBars: (p) => Number(p.period) + 1,
+  display: { pane: "overlay" },
   createState: (p) => ({
     atrState:       AtrDefinition.createState({ period: p.period ?? 10 }),
     prevFinalUpper: null,

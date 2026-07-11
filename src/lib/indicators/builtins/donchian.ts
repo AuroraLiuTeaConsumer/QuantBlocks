@@ -21,6 +21,7 @@ export const DonchianDefinition: IndicatorDefinition = {
     { name: "lower",  label: "Lower",  type: "number" },
   ],
   warmupBars: (p) => Number(p.period),
+  display: { pane: "overlay" },
   createState: () => ({ highWindow: [], lowWindow: [] } satisfies DonchianState),
   step({ bar, params, state }) {
     const period = Number(params.period);

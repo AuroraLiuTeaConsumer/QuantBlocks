@@ -35,11 +35,24 @@ export interface Candle {
 export interface BacktestConfig {
   initialCapital: number;
   feeBps: number;          // taker fee in basis points (e.g. 5 = 0.05%)
-  slippageBps: number;     // 0 for MVP
+  /**
+   * One-way slippage in basis points, applied by the engine to every fill
+   * (entries, signal exits, SL/TP exits) so reported prices, PnL and SL/TP
+   * levels all agree. 0 assumes you always trade at the reference price.
+   */
+  slippageBps: number;
   /** Funding rate events for the instrument. Applied per-bar when a position is open. */
   fundingRates?: FundingRate[];
   /** Duration of one candle in milliseconds — improves Sharpe/Sortino annualization. */
   timeframeMs?: number;
+  /**
+   * Leading bars used only to prime indicator, cross and edge-trigger state.
+   * No trades are recorded and no equity points are emitted for them, so the
+   * scored window starts with warmed-up indicators instead of nulls. Used by
+   * the train/test split so the out-of-sample segment is not penalised for
+   * starting mid-series.
+   */
+  warmupBars?: number;
 }
 
 export const DEFAULT_CONFIG: BacktestConfig = {
@@ -80,6 +93,15 @@ export interface BacktestResult {
 // Run backtest (shared strategy engine)
 // ---------------------------------------------------------------------------
 
+/**
+ * Run a strategy graph over a candle series.
+ *
+ * Orders are decided on a bar's close and filled at the NEXT bar's open (see
+ * `step` in the engine runtime), so no result depends on knowing a price
+ * before it could have been traded. Metrics, equity curve and the
+ * buy-and-hold benchmark all cover the scored window only — i.e. the candles
+ * after `config.warmupBars`.
+ */
 export function runBacktest(
   graph: StrategyGraph,
   candles: Candle[],
@@ -90,7 +112,31 @@ export function runBacktest(
     throw new Error(compiled.errors.map((e) => e.message).join("; "));
   }
 
+  const stepOpts = { slippageBps: config.slippageBps };
+  const warmupBars = Math.max(0, Math.min(config.warmupBars ?? 0, candles.length));
+
   let state = createInitialState(config.initialCapital);
+
+  // ── Warmup: prime indicator state without scoring anything ──────────────
+  for (let i = 0; i < warmupBars; i++) {
+    state = step(compiled.value, candleToBar(candles[i]), state, stepOpts).state;
+  }
+  if (warmupBars > 0) {
+    // Drop trading state accumulated during warmup, but keep indicator,
+    // series and edge-trigger history — that is the whole point of warming
+    // up. `risk` is kept too: SET_RISK is edge-triggered, so a stop armed
+    // during warmup may never re-arm inside the scored window.
+    state = {
+      ...state,
+      position: null,
+      pendingActions: [],
+      realizedPnl: 0,
+      equity: config.initialCapital,
+    };
+  }
+
+  const scored = warmupBars > 0 ? candles.slice(warmupBars) : candles;
+
   const trades: TradeRecord[] = [];
   const equityCurve: EquityPoint[] = [];
   const debugEvents: string[] = [];
@@ -105,10 +151,10 @@ export function runBacktest(
   const hasFunding =
     Array.isArray(config.fundingRates) && config.fundingRates.length > 0;
 
-  for (let i = 0; i < candles.length; i++) {
-    const candle = candles[i];
+  for (let i = 0; i < scored.length; i++) {
+    const candle = scored[i];
     const bar = candleToBar(candle);
-    const result = step(compiled.value, bar, state);
+    const result = step(compiled.value, bar, state, stepOpts);
     state = result.state;
 
     for (const evt of result.events) {
@@ -131,14 +177,16 @@ export function runBacktest(
     equityCurve.push({ time: candle.time, equity: reportEquity() });
   }
 
-  if (state.position && candles.length > 0) {
-    const lastBar = candleToBar(candles[candles.length - 1]);
-    const { state: closed, event } = forceClose(state, lastBar);
+  // Any order still queued when the series ends never fills — there is no
+  // next bar to fill it at. An open position is marked out at the last close.
+  if (state.position && scored.length > 0) {
+    const lastBar = candleToBar(scored[scored.length - 1]);
+    const { state: closed, event } = forceClose(state, lastBar, config.slippageBps);
     state = closed;
-    if (event) processEvent(event, candles.length - 1);
+    if (event) processEvent(event, scored.length - 1);
     if (equityCurve.length > 0) {
       equityCurve[equityCurve.length - 1] = {
-        time: candles[candles.length - 1].time,
+        time: scored[scored.length - 1].time,
         equity: reportEquity(),
       };
     }
@@ -148,7 +196,7 @@ export function runBacktest(
     trades,
     config.initialCapital,
     equityCurve,
-    candles,
+    scored,
     cumulativeFundingCost,
     config.timeframeMs,
   );
@@ -156,7 +204,9 @@ export function runBacktest(
 
   function processEvent(evt: TradeEvent, barIndex: number) {
     if (evt.kind === "OPENED") {
-      const entryPrice = applySlippage(evt.entryPrice, evt.side, config.slippageBps);
+      // The engine already applied slippage when it filled this order, so the
+      // event price is the real fill price — the one PnL is computed from.
+      const entryPrice = evt.entryPrice;
       cumulativeFees += entryPrice * evt.qty * (config.feeBps / 10_000);
       const reasonOpen = `open_position(${evt.sourceNodeId})`;
       lastOpenReason = reasonOpen;
@@ -175,11 +225,7 @@ export function runBacktest(
       return;
     }
 
-    const exitPrice = applySlippage(
-      evt.exitPrice,
-      evt.side === "long" ? "short" : "long",
-      config.slippageBps,
-    );
+    const exitPrice = evt.exitPrice;
     const exitFee = exitPrice * evt.qty * (config.feeBps / 10_000);
     cumulativeFees += exitFee;
     const netPnl = round(evt.pnl - exitFee);
@@ -245,11 +291,6 @@ function mapCloseReason(evt: Extract<TradeEvent, { kind: "CLOSED" }>): string {
     default:
       return evt.reason;
   }
-}
-
-function applySlippage(price: number, side: string, slippageBps: number): number {
-  const slip = price * (slippageBps / 10_000);
-  return side === "long" ? price + slip : price - slip;
 }
 
 function round(n: number): number {

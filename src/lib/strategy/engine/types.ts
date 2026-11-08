@@ -104,6 +104,12 @@ export interface EngineState {
   equity: number;
   initialEquity: number;
   realizedPnl: number;
+  /**
+   * Orders decided on the last evaluated bar's close, awaiting a fill at the
+   * next bar's open. Optional so paper sessions persisted before deferred
+   * fills existed still deserialize; treat a missing value as an empty queue.
+   */
+  pendingActions?: Action[];
   /** Compact running statistics used by persistent paper-trading metrics. */
   performance?: PerformanceAccumulator;
 }
@@ -146,7 +152,9 @@ export interface RsiState {
 
 export interface StepResult {
   state: EngineState;
+  /** Orders queued by this bar, to be filled at the NEXT bar's open. */
   actions: Action[];
+  /** Fills that happened on this bar (from orders queued on the previous one). */
   events: TradeEvent[];
   /** Node outputs for this bar (only when trace=true) */
   trace?: Record<string, { kind: "number" | "boolean" | "null"; value: unknown }>;

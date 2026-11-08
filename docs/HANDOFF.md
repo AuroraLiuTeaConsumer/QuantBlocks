@@ -50,7 +50,10 @@ The project is in a clean, passing state. `npx tsc --noEmit` is clean. All 25 te
 - SL/TP intra-bar checking; edge-triggered open/close; no pyramiding
 
 ### Backtest (`src/lib/backtest/`)
-- `backtest.ts` — simulation loop; fills at bar open; accumulates `cumulativeFees` + `cumulativeFundingCost`
+- `backtest.ts` — simulation loop; orders fill at the next bar's open (phasing lives in the
+  engine runtime, shared with paper); accumulates `cumulativeFees` + `cumulativeFundingCost`;
+  `warmupBars` primes indicators without scoring
+- `split.ts` — train/test (in-sample / out-of-sample) runs over one candle series
 - `metrics.ts` — `computeMetrics()` producing 13 fields: totalReturnPct, netPnl, maxDrawdownPct, winRate, numberOfTrades, avgWin, avgLoss, profitFactor, sharpe, sortino, calmar, benchmarkReturnPct, fundingCostPaid
 - `funding.ts` — `barFundingCost()` applies per-bar funding deductions when position open
 - `data-loader.ts` — `BacktestDataLoader` queries TimescaleDB; falls back to SAMPLE_CANDLES at <80% coverage

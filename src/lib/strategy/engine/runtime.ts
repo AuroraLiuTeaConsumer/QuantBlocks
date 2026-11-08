@@ -31,16 +31,37 @@ export function createInitialState(initialEquity: number = 10_000): EngineState 
     equity: initialEquity,
     initialEquity,
     realizedPnl: 0,
+    pendingActions: [],
   };
 }
 
 export interface StepOptions {
   trace?: boolean;
+  /**
+   * One-way slippage in basis points applied to every fill, including
+   * stop-loss and take-profit exits. Buys fill above the reference price,
+   * sells below it.
+   */
+  slippageBps?: number;
 }
 
 /**
- * Evaluate one bar. Returns actions + updated state.
- * Does NOT apply actions to position/equity — call applyActions() for that.
+ * Evaluate one bar.
+ *
+ * Execution model (no lookahead):
+ *
+ *   1. Fill orders that were decided on the PREVIOUS bar's close, at THIS
+ *      bar's open. A decision made from a bar's close can only be acted on
+ *      once the next bar starts trading.
+ *   2. Check intrabar SL/TP against this bar's high/low. Any position checked
+ *      here was entered at this bar's open or earlier, so the whole range
+ *      occurs at or after entry.
+ *   3. Evaluate the graph on this bar's values and queue edge-triggered orders
+ *      in `state.pendingActions` for the next bar's open.
+ *   4. Mark the open position to market at this bar's close.
+ *
+ * Orders still pending when the series ends never fill — there is no next bar.
+ * Callers that need a flat book at the end should call `forceClose`.
  */
 export function step(
   exec: ExecutableGraph,
@@ -60,11 +81,27 @@ export function step(
     },
     position: state.position ? { ...state.position } : null,
     risk: { ...state.risk },
+    pendingActions: [],
   };
 
+  const slippageBps = opts.slippageBps ?? 0;
+  const events: TradeEvent[] = [];
+
+  // ── 1. Fill last bar's decisions at this bar's open ──────────────────────
+  // `pendingActions` is optional on persisted state: sessions written before
+  // deferred fills existed resume with an empty queue.
+  const pending = state.pendingActions ?? [];
+  if (pending.length > 0) {
+    events.push(...fillActions(s, pending, bar, slippageBps));
+  }
+
+  // ── 2. Intrabar risk exit ────────────────────────────────────────────────
+  const riskEvent = checkRisk(s, bar, slippageBps);
+  if (riskEvent) events.push(riskEvent);
+
+  // ── 3. Evaluate the graph; queue orders for the next bar ─────────────────
   const trace: Record<string, { kind: "number" | "boolean" | "null"; value: unknown }> = {};
 
-  // Evaluate every node in topo order
   for (const nodeId of exec.order) {
     const node = exec.nodes[nodeId];
     const val = evaluateNode(node, bar, s);
@@ -101,15 +138,15 @@ export function step(
     }
   }
 
-  // Sort actions deterministically: SET_RISK < CLOSE < OPEN
-  const ordered = sortActions(rawActions);
+  // Queue deterministically: SET_RISK < CLOSE < OPEN
+  s.pendingActions = sortActions(rawActions);
 
-  // Apply actions and risk management
-  const { state: appliedState, events } = applyActions(s, ordered, bar);
+  // ── 4. Mark to market at this bar's close ────────────────────────────────
+  markToMarket(s, bar.close);
 
   return {
-    state: appliedState,
-    actions: ordered,
+    state: s,
+    actions: s.pendingActions,
     events,
     ...(opts.trace ? { trace } : {}),
   };
@@ -282,12 +319,18 @@ function sortActions(actions: Action[]): Action[] {
 
 import type { TradeEvent } from "./types";
 
-function applyActions(
-  state: EngineState,
+/**
+ * Fill a batch of queued orders at `bar.open`.
+ *
+ * Called at the start of the bar AFTER the one that produced the orders, so a
+ * decision derived from a bar's close is never filled at that same close.
+ */
+function fillActions(
+  s: EngineState,
   actions: Action[],
   bar: Bar,
-): { state: EngineState; events: TradeEvent[] } {
-  const s = { ...state };
+  slippageBps: number,
+): TradeEvent[] {
   const events: TradeEvent[] = [];
 
   for (const action of actions) {
@@ -311,7 +354,11 @@ function applyActions(
       }
       case "CLOSE": {
         if (s.position) {
-          const exitPrice = bar.close;
+          const exitPrice = applySlippage(
+            bar.open,
+            s.position.side === "long" ? "sell" : "buy",
+            slippageBps,
+          );
           const evt = closePosition(s, exitPrice, bar.timeSec, "signal", action.sourceNodeId);
           events.push(evt);
         }
@@ -319,7 +366,11 @@ function applyActions(
       }
       case "OPEN": {
         if (!s.position) {
-          const entryPrice = bar.close;
+          const entryPrice = applySlippage(
+            bar.open,
+            action.side === "long" ? "buy" : "sell",
+            slippageBps,
+          );
           s.position = {
             side: action.side,
             qty: action.qty,
@@ -342,39 +393,52 @@ function applyActions(
     }
   }
 
-  // Risk auto-close: check SL/TP after signal actions
-  if (s.position) {
-    const pos = s.position;
-    const slHit = pos.slPrice !== null && (
-      pos.side === "long" ? bar.low <= pos.slPrice : bar.high >= pos.slPrice
-    );
-    const tpHit = pos.tpPrice !== null && (
-      pos.side === "long" ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice
-    );
+  return events;
+}
 
-    if (slHit && tpHit) {
-      // Both hit: SL wins (worst-case assumption)
-      const evt = closePosition(s, pos.slPrice!, bar.timeSec, "stopLoss");
-      events.push(evt);
-    } else if (slHit) {
-      const evt = closePosition(s, pos.slPrice!, bar.timeSec, "stopLoss");
-      events.push(evt);
-    } else if (tpHit) {
-      const evt = closePosition(s, pos.tpPrice!, bar.timeSec, "takeProfit");
-      events.push(evt);
-    }
-  }
+/**
+ * Intrabar stop-loss / take-profit check against this bar's high and low.
+ *
+ * Safe to run on the entry bar: entries fill at `bar.open`, so the bar's whole
+ * range happens at or after entry. When both levels are touched in one bar we
+ * cannot know the order from OHLC alone, so the stop wins (worst case).
+ */
+function checkRisk(s: EngineState, bar: Bar, slippageBps: number): TradeEvent | null {
+  const pos = s.position;
+  if (!pos) return null;
 
-  // Update unrealized PnL
+  const slHit =
+    pos.slPrice !== null &&
+    (pos.side === "long" ? bar.low <= pos.slPrice : bar.high >= pos.slPrice);
+  const tpHit =
+    pos.tpPrice !== null &&
+    (pos.side === "long" ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice);
+
+  if (!slHit && !tpHit) return null;
+
+  const level = slHit ? pos.slPrice! : pos.tpPrice!;
+  const reason: "stopLoss" | "takeProfit" = slHit ? "stopLoss" : "takeProfit";
+  const exitPrice = applySlippage(level, pos.side === "long" ? "sell" : "buy", slippageBps);
+
+  return closePosition(s, exitPrice, bar.timeSec, reason);
+}
+
+/** Revalue equity at a bar's close (realized PnL + open-position mark). */
+function markToMarket(s: EngineState, close: number): void {
   if (s.position) {
-    const diff = bar.close - s.position.entryPrice;
     const dir = s.position.side === "long" ? 1 : -1;
+    const diff = close - s.position.entryPrice;
     s.equity = s.initialEquity + s.realizedPnl + diff * dir * s.position.qty;
   } else {
     s.equity = s.initialEquity + s.realizedPnl;
   }
+}
 
-  return { state: s, events };
+/** Buys fill above the reference price, sells below it. */
+function applySlippage(price: number, direction: "buy" | "sell", bps: number): number {
+  if (!bps) return price;
+  const slip = price * (bps / 10_000);
+  return direction === "buy" ? price + slip : price - slip;
 }
 
 function closePosition(
@@ -485,10 +549,17 @@ function compareOp(op: string, left: number, right: number): boolean {
 export function forceClose(
   state: EngineState,
   bar: Bar,
+  slippageBps: number = 0,
 ): { state: EngineState; event: TradeEvent | null } {
   if (!state.position) return { state, event: null };
   const s = { ...state };
-  const evt = closePosition(s, bar.close, bar.timeSec, "endOfRun");
+  const exitPrice = applySlippage(
+    bar.close,
+    state.position.side === "long" ? "sell" : "buy",
+    slippageBps,
+  );
+  const evt = closePosition(s, exitPrice, bar.timeSec, "endOfRun");
+  s.pendingActions = [];
   s.equity = s.initialEquity + s.realizedPnl;
   return { state: s, event: evt };
 }

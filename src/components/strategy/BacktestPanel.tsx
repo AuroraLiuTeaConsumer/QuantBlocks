@@ -20,6 +20,22 @@ type DataQuality = {
   spikeWarnings: number;
 };
 
+type SegmentLog = {
+  startTime: string;
+  endTime: string;
+  barCount: number;
+  warmupBars: number;
+  tradeCount: number;
+  metrics: Record<string, unknown> | null;
+};
+
+type SplitLog = {
+  trainFraction: number;
+  splitTime: string;
+  train: SegmentLog;
+  test: SegmentLog;
+};
+
 type BacktestRun = {
   id: string;
   status: string;
@@ -31,6 +47,8 @@ type BacktestRun = {
     dataSource?: "real" | "sample";
     dataSourceLabel?: string;
     dataQuality?: DataQuality | null;
+    split?: SplitLog | null;
+    splitUnavailable?: string | null;
   } | null;
   startTime?: string | null;
   endTime?: string | null;
@@ -77,6 +95,131 @@ function compactDataSourceLabel(label: string | null): string {
   return [source, timeframe, coverage ? `${coverage}% cov` : bars ? `${bars} bars` : ""]
     .filter(Boolean)
     .join(" · ");
+}
+
+/**
+ * In-sample vs out-of-sample comparison.
+ *
+ * The train column is the stretch you tune against; the test column is data
+ * the parameters never saw. A strategy that only works in the left column is
+ * a strategy fitted to the past, so the gap between the two is the number
+ * worth reading — not the headline return above.
+ */
+function SplitPanel({ split }: { split: SplitLog }) {
+  const rows: Array<{
+    label: string;
+    key: string;
+    format: (v: unknown) => string;
+    higherIsBetter: boolean | null;
+  }> = [
+    { label: "Return", key: "totalReturnPct", format: (v) => formatPct(v as number), higherIsBetter: true },
+    { label: "Sharpe", key: "sharpe", format: (v) => formatNum(v as number), higherIsBetter: true },
+    { label: "Max DD", key: "maxDrawdownPct", format: (v) => formatPct(v as number), higherIsBetter: false },
+    {
+      label: "Win Rate",
+      key: "winRate",
+      format: (v) => formatPct(typeof v === "number" ? v * 100 : (v as number)),
+      higherIsBetter: true,
+    },
+    {
+      label: "Profit Factor",
+      key: "profitFactor",
+      // null = no losing trades (unbounded); undefined = no metrics at all
+      format: (v) => (v === null ? "∞" : formatNum(v as number)),
+      higherIsBetter: true,
+    },
+    { label: "Trades", key: "numberOfTrades", format: (v) => formatNum(v as number, 0), higherIsBetter: null },
+    {
+      label: "vs Buy & Hold",
+      key: "benchmarkReturnPct",
+      format: (v) => formatPct(v as number),
+      higherIsBetter: null,
+    },
+  ];
+
+  const trainMetrics = split.train.metrics ?? {};
+  const testMetrics = split.test.metrics ?? {};
+
+  const trainPct = Math.round(split.trainFraction * 100);
+
+  const segmentRange = (s: SegmentLog) =>
+    `${formatTime(s.startTime)} → ${formatTime(s.endTime)} · ${s.barCount} bars`;
+
+  return (
+    <div className="border-t border-line px-4 py-3">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-3">
+          In-sample vs out-of-sample
+        </span>
+        <span className="text-[10px] text-ink-3">
+          {trainPct}/{100 - trainPct} split at {formatTime(split.splitTime)}
+          {split.test.warmupBars > 0
+            ? ` · test indicators primed on ${split.test.warmupBars} prior bars`
+            : ""}
+        </span>
+      </div>
+
+      <div className="overflow-x-auto rounded-lg border border-line">
+        <table className="w-full min-w-[420px] text-left text-xs">
+          <thead>
+            <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
+              <th className="px-3 py-2 font-semibold">Metric</th>
+              <th className="px-3 py-2 text-right font-semibold">
+                Train
+                <span className="ml-1 font-normal normal-case text-ink-3">(tuned on)</span>
+              </th>
+              <th className="px-3 py-2 text-right font-semibold">
+                Test
+                <span className="ml-1 font-normal normal-case text-ink-3">(unseen)</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const trainVal = trainMetrics[row.key];
+              const testVal = testMetrics[row.key];
+              let tone: string | undefined;
+              if (
+                row.higherIsBetter !== null &&
+                typeof trainVal === "number" &&
+                typeof testVal === "number" &&
+                trainVal !== testVal
+              ) {
+                const testIsBetter =
+                  row.higherIsBetter ? testVal > trainVal : testVal < trainVal;
+                tone = testIsBetter ? "var(--green)" : "var(--red)";
+              }
+              return (
+                <tr key={row.key} className="border-b border-line last:border-0">
+                  <td className="px-3 py-1.5 text-ink-2">{row.label}</td>
+                  <td className="px-3 py-1.5 text-right font-mono tabular-nums">
+                    {row.format(trainVal)}
+                  </td>
+                  <td
+                    className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums"
+                    style={tone ? { color: tone } : undefined}
+                  >
+                    {row.format(testVal)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-2 grid gap-1 text-[10px] leading-relaxed text-ink-3 sm:grid-cols-2">
+        <span>Train: {segmentRange(split.train)}</span>
+        <span>Test: {segmentRange(split.test)}</span>
+      </div>
+      <p className="mt-2 text-[10px] leading-relaxed text-ink-3">
+        Both segments start flat with the full initial capital, so the columns
+        compare directly. Tune against the train column; read the test column
+        sparingly — every time you adjust a parameter after looking at it, it
+        becomes a little less out-of-sample.
+      </p>
+    </div>
+  );
 }
 
 function MetricCard({
@@ -265,6 +408,8 @@ export function BacktestPanel({
   const [status, setStatus] = useState<RunStatus>("idle");
   const [runId, setRunId] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<Record<string, unknown> | null>(null);
+  const [split, setSplit] = useState<SplitLog | null>(null);
+  const [splitUnavailable, setSplitUnavailable] = useState<string | null>(null);
   const [equityCurve, setEquityCurve] = useState<EquityPoint[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [bars, setBars] = useState<BarItem[] | undefined>(undefined);
@@ -462,6 +607,8 @@ export function BacktestPanel({
   const handleRunComplete = useCallback(
     (run: BacktestRun, rid: string) => {
       setMetrics(run.metrics ?? null);
+      setSplit(run.log?.split ?? null);
+      setSplitUnavailable(run.log?.splitUnavailable ?? null);
       setStatus("success");
       setDataSourceLabel(run.log?.dataSourceLabel ?? null);
 
@@ -560,6 +707,8 @@ export function BacktestPanel({
     setTradesExpanded(false);
     setStatus("running");
     setIndicators(null);
+    setSplit(null);
+    setSplitUnavailable(null);
 
     try {
       const body: Record<string, string> = {};
@@ -977,6 +1126,18 @@ export function BacktestPanel({
             }
             positive={typeof fundingCost === "number" ? fundingCost <= 0 : null}
           />
+        </div>
+      )}
+
+      {/* Train / test split */}
+      {status === "success" && split != null && <SplitPanel split={split} />}
+      {status === "success" && split == null && splitUnavailable != null && (
+        <div className="border-t border-line px-4 py-2 text-[10px] leading-relaxed text-ink-3">
+          <span className="font-semibold uppercase tracking-[0.08em]">
+            No out-of-sample segment
+          </span>
+          {" — "}
+          {splitUnavailable}
         </div>
       )}
 

@@ -7,7 +7,7 @@ Vision: **TradingView + Hyperliquid + AI Strategy Builder**.
 
 - **Visual Strategy Editor**: React Flow graph editor for drag-and-drop strategy design.
 - **AI Strategy Draft**: Natural-language prompt → strategy graph (stub; LLM integration planned).
-- **Backtesting**: Historical run against real market data from Binance via CCXT, stored in TimescaleDB. Falls back to a synthetic 60-bar dataset when no real data is ingested.
+- **Backtesting**: Historical run against real market data from Binance via CCXT, stored in TimescaleDB. Falls back to a synthetic 60-bar dataset when no real data is ingested. Orders fill at the next bar's open (no lookahead), and every run is also scored on a 70/30 train/test split so you can see how much of the result survives on unseen data.
 - **Paper Trading**: Poll-based replay of real TimescaleDB candles (requires ingestion).
 - **Future**: Hyperliquid native adapter, live WebSocket feed, Redis pub/sub.
 
@@ -86,6 +86,13 @@ Steps 4–5 are required for paper trading and recommended for backtests; backte
 | `/market-data` | Data coverage dashboard: candles, funding rates, open interest, ingestion jobs |
 
 ## Known Limitations
+
+- **Slippage defaults to 0**: fills assume the reference price. Set `slippageBps` on a backtest
+  request for a more honest number, especially on short timeframes.
+- **Fixed position sizing**: `open_position` takes a fixed coin quantity. No leverage, margin or
+  liquidation modelling — a perp position that would have been liquidated keeps running here.
+- **Train/test is a single split, not walk-forward**: tune on train, read test sparingly. Repeated
+  peeking at the test segment turns it back into in-sample data.
 
 - **AI strategy**: Requires `ANTHROPIC_API_KEY`; LLM output is non-deterministic (one validation retry).
 - **Paper execution on poll**: No background worker; engine advances only when the client tab is visible and polling. Replays TimescaleDB candles only — run `npm run ingest` first.

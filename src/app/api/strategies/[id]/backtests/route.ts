@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateGraph } from "@/lib/strategy/validator";
 import { runBacktest, DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import {
+  runSplitBacktest,
+  canSplit,
+  splitIndexFor,
+  MIN_SEGMENT_BARS,
+  DEFAULT_TRAIN_FRACTION,
+} from "@/lib/backtest/split";
+import type { SplitSegment } from "@/lib/backtest/split";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import {
   getBacktestDataLoader,
@@ -48,13 +56,28 @@ export async function POST(
   let config = DEFAULT_CONFIG;
   let bodyStartTime: Date | null = null;
   let bodyEndTime: Date | null = null;
+  // Out-of-sample scoring is on by default: a single scored window rewards
+  // tuning until the curve looks good. Pass `split: false` to skip it.
+  let wantSplit = true;
+  let trainFraction = DEFAULT_TRAIN_FRACTION;
 
   try {
     const body = await req.json();
     if (body.initialCapital) config = { ...config, initialCapital: body.initialCapital };
     if (body.feeBps != null) config = { ...config, feeBps: body.feeBps };
+    if (body.slippageBps != null) config = { ...config, slippageBps: body.slippageBps };
     if (body.startTime) bodyStartTime = new Date(body.startTime);
     if (body.endTime) bodyEndTime = new Date(body.endTime);
+    if (body.split === false) wantSplit = false;
+    if (typeof body.trainFraction === "number") {
+      if (body.trainFraction <= 0 || body.trainFraction >= 1) {
+        return NextResponse.json(
+          { error: "trainFraction must be between 0 and 1 (exclusive)" },
+          { status: 400 },
+        );
+      }
+      trainFraction = body.trainFraction;
+    }
   } catch {
     // No body / invalid JSON — use defaults
   }
@@ -175,7 +198,33 @@ export async function POST(
 
   try {
     // Run backtest (synchronous — fine for MVP dataset sizes)
-    const result = runBacktest(graph, candles, { ...config, fundingRates, timeframeMs });
+    const runConfig = { ...config, fundingRates, timeframeMs };
+    const result = runBacktest(graph, candles, runConfig);
+
+    // ── In-sample / out-of-sample segments ────────────────────────────────
+    // Scored independently of the full-period run above, which stays the
+    // primary result so the chart, trade list and CSV export are unchanged.
+    let splitLog: SplitLog | null = null;
+    let splitUnavailable: string | null = null;
+
+    if (wantSplit) {
+      if (canSplit(candles.length, trainFraction)) {
+        const split = runSplitBacktest(graph, candles, runConfig, trainFraction);
+        splitLog = {
+          trainFraction: split.trainFraction,
+          splitTime: split.splitTime,
+          train: segmentLog(split.train),
+          test: segmentLog(split.test),
+        };
+      } else {
+        const idx = splitIndexFor(candles.length, trainFraction);
+        splitUnavailable =
+          `Not enough bars for an out-of-sample segment: a ` +
+          `${Math.round(trainFraction * 100)}/${Math.round((1 - trainFraction) * 100)} split of ` +
+          `${candles.length} bars gives ${idx} train / ${candles.length - idx} test, and each ` +
+          `segment needs at least ${MIN_SEGMENT_BARS}. Widen the date range.`;
+      }
+    }
 
     // Persist trades
     for (const t of result.trades) {
@@ -210,6 +259,8 @@ export async function POST(
             dataSourceLabel,
             fundingRatesLoaded: fundingRates.length,
             dataQuality: dataQuality ?? null,
+            split: splitLog,
+            splitUnavailable,
           }),
         ),
       },
@@ -227,4 +278,36 @@ export async function POST(
     });
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Split logging
+// ---------------------------------------------------------------------------
+
+type SegmentLog = {
+  startTime: string;
+  endTime: string;
+  barCount: number;
+  warmupBars: number;
+  tradeCount: number;
+  metrics: unknown;
+};
+
+type SplitLog = {
+  trainFraction: number;
+  splitTime: string;
+  train: SegmentLog;
+  test: SegmentLog;
+};
+
+/** Segment metrics only — the equity curves would double the log for no gain. */
+function segmentLog(segment: SplitSegment): SegmentLog {
+  return {
+    startTime: segment.startTime,
+    endTime: segment.endTime,
+    barCount: segment.barCount,
+    warmupBars: segment.warmupBars,
+    tradeCount: segment.result.trades.filter((t) => t.exitPrice !== null).length,
+    metrics: segment.result.metrics,
+  };
 }

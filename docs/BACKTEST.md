@@ -33,7 +33,9 @@ The `dataSource` and `dataSourceLabel` fields are stored in `BacktestRun.log` an
 
 ## How Runs Are Created and Polled
 
-1. Client POSTs to backtests route with optional `{ initialCapital, feeBps, startTime, endTime }`
+1. Client POSTs to backtests route with optional `{ initialCapital, feeBps, slippageBps, startTime, endTime, split, trainFraction }`
+   - `split` defaults to **true** — the run is additionally scored on a train/test split. Pass `false` to skip it.
+   - `trainFraction` defaults to `0.7`; both segments need at least 30 bars or the split is skipped with a reason in `log.splitUnavailable`.
 2. Server resolves candle data (real or sample, as above)
 3. Creates BacktestRun (status=running), runs `runBacktest` synchronously
 4. Trades persisted to Trade; run updated to completed with metrics and log
@@ -41,12 +43,24 @@ The `dataSource` and `dataSourceLabel` fields are stored in `BacktestRun.log` an
 
 ## How Trades and Equity Are Produced
 
-- **Engine compile**: `compileGraph(graph)` → `CompiledGraph`; `step(state, bar)` → `{ signals, newState }`
-- **Backtest loop** (`lib/backtest/backtest.ts`):
-  - Fill pending orders at bar open (with fee + slippage)
-  - Check stop-loss / take-profit
-  - Step engine to get signals for current bar
-  - Queue open/close for next bar
+- **Engine compile**: `compileGraph(graph)` → `CompiledGraph`; `step(exec, bar, state)` → `{ state, actions, events }`
+- **Bar loop** — lives in the engine (`lib/strategy/engine/runtime.ts`), so backtest and paper
+  share one execution model. Each `step` call, in order:
+  1. Fill orders queued on the **previous** bar at **this bar's open** (slippage applied here)
+  2. Check stop-loss / take-profit against this bar's high/low
+  3. Evaluate the graph on this bar's values
+  4. Queue edge-triggered open/close orders in `state.pendingActions` for the next bar
+  5. Mark the open position to market at this bar's close
+- **No lookahead**: a decision derived from a bar's close can only fill at the next bar's open.
+  Because entries fill at the open, the entry bar's own high/low are legitimately tradable —
+  a stop can be hit on the entry bar, but never by range that preceded the fill.
+- **Unfilled tail**: orders still queued when the series ends never fill (there is no next bar).
+  `runBacktest` marks any open position out at the last close via `forceClose`.
+- **Fees** are charged by `lib/backtest/backtest.ts` on the engine's fill price; **slippage** is
+  applied inside the engine so reported prices, realized PnL and SL/TP levels all agree.
+- **Warmup**: `config.warmupBars` replays leading bars to prime indicator, cross and
+  edge-trigger state without trading or scoring them. Used by the train/test split so the
+  out-of-sample segment is not penalised for starting mid-series.
 - **Equity**: Snapshot at each bar close including unrealized PnL
 - **Metrics**: totalReturnPct, netPnl, maxDrawdownPct, winRate, numberOfTrades, avgWin, avgLoss, profitFactor, sharpe (annualized), sortino (annualized), calmar (annualized return / max drawdown), benchmarkReturnPct (buy-and-hold over the same window), fundingCostPaid (total USD funding fees; positive = paid, negative = received)
 
@@ -170,7 +184,9 @@ The filename is `backtest-<runId[:8]>.csv` (first 8 chars of the UUID).
 
 1. **Walk-forward**: Support multiple non-overlapping windows for robustness testing (pending)
 2. ~~**Metrics**: Add Sharpe, Sortino, Calmar; benchmark vs buy-and-hold~~ — resolved in Phase 5; see `metrics.ts`
-3. **Slippage model**: Currently fixed; add configurable slippage (% of spread or fixed bps) (pending)
+3. **Slippage model**: Configurable one-way bps, applied by the engine to every fill including
+   SL/TP exits. Defaults to 0 — i.e. you always trade at the reference price, which is optimistic.
+   A spread-aware or volume-aware model is still pending.
 4. **Async runs**: For large datasets, queue run and poll (worker process or serverless)
 5. ~~**More instruments**: Run `npm run ingest -- --symbol "ETH/USDT:USDT"` and add to INSTRUMENT_MAP~~ — resolved; multi-exchange INSTRUMENT_MAP entries added in Phase 4
 6. ~~**CSV export**~~ — resolved in Phase 5; `GET /api/backtests/:runId/export`

@@ -97,7 +97,7 @@ describe("compileGraph", () => {
 // ── Runtime Tests ────────────────────────────────────────────
 
 describe("step", () => {
-  it("opens a position when condition met", () => {
+  it("opens a position at the next bar's open, not the signal bar's close", () => {
     const result = compileGraph(simpleLongGraph());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -111,14 +111,49 @@ describe("step", () => {
     expect(r1.events.length).toBe(0);
     expect(state.position).toBeNull();
 
-    // Bar 2: close=106, triggers open
+    // Bar 2: close=106 satisfies the entry rule. The order is QUEUED — that
+    // close is only known once the bar is over, so nothing fills yet.
     const r2 = step(exec, makeBar(2, 106), state);
     state = r2.state;
-    expect(r2.events.length).toBe(1);
-    expect(r2.events[0].kind).toBe("OPENED");
+    expect(r2.events.length).toBe(0);
+    expect(state.position).toBeNull();
+    expect(r2.actions.length).toBe(1);
+    expect(r2.actions[0].type).toBe("OPEN");
+
+    // Bar 3: the queued order fills at THIS bar's open (107), never at 106.
+    const r3 = step(exec, makeBar(3, 110, { open: 107 }), state);
+    state = r3.state;
+    expect(r3.events.length).toBe(1);
+    expect(r3.events[0].kind).toBe("OPENED");
     expect(state.position).not.toBeNull();
     expect(state.position!.side).toBe("long");
-    expect(state.position!.entryPrice).toBe(106);
+    expect(state.position!.entryPrice).toBe(107);
+    expect(r3.actions.length).toBe(0);
+  });
+
+  it("applies slippage to both fills and to realized PnL", () => {
+    const result = compileGraph(simpleLongGraph());
+    if (!result.ok) return;
+    const exec = result.value;
+    const opts = { slippageBps: 10 }; // 0.1% each way
+
+    let state = createInitialState(10_000);
+    state = step(exec, makeBar(1, 100), state, opts).state;   // nothing
+    state = step(exec, makeBar(2, 106), state, opts).state;   // queue OPEN
+    const fill = step(exec, makeBar(3, 110, { open: 100 }), state, opts);
+    state = fill.state;
+    // Buying slips up: 100 * 1.001
+    expect(state.position!.entryPrice).toBeCloseTo(100.1, 6);
+
+    state = step(exec, makeBar(4, 94), state, opts).state;    // queue CLOSE
+    const exit = step(exec, makeBar(5, 96, { open: 90 }), state, opts);
+    const closed = exit.events.find((e) => e.kind === "CLOSED");
+    expect(closed).toBeDefined();
+    if (closed!.kind === "CLOSED") {
+      // Selling slips down: 90 * 0.999
+      expect(closed!.exitPrice).toBeCloseTo(89.91, 6);
+      expect(closed!.pnl).toBeCloseTo(89.91 - 100.1, 4);
+    }
   });
 
   it("closes a position when condition met", () => {
@@ -128,16 +163,24 @@ describe("step", () => {
 
     let state = createInitialState(10_000);
 
-    // Open
+    // Open: signal on bar 2, fill at bar 3's open (106)
     state = step(exec, makeBar(1, 100), state).state;
     state = step(exec, makeBar(2, 106), state).state;
+    state = step(exec, makeBar(3, 110, { open: 106 }), state).state;
+    expect(state.position).not.toBeNull();
+    expect(state.position!.entryPrice).toBe(106);
+
+    // Bar 4: close=94 satisfies the exit rule — queued, not filled.
+    const r4 = step(exec, makeBar(4, 94), state);
+    state = r4.state;
+    expect(r4.events.length).toBe(0);
     expect(state.position).not.toBeNull();
 
-    // Close: price drops to 94
-    const r3 = step(exec, makeBar(3, 94), state);
-    state = r3.state;
+    // Bar 5: the exit fills at this bar's open (94)
+    const r5 = step(exec, makeBar(5, 96, { open: 94 }), state);
+    state = r5.state;
 
-    const closeEvt = r3.events.find((e) => e.kind === "CLOSED");
+    const closeEvt = r5.events.find((e) => e.kind === "CLOSED");
     expect(closeEvt).toBeDefined();
     expect(closeEvt!.kind).toBe("CLOSED");
     if (closeEvt!.kind === "CLOSED") {
@@ -155,14 +198,19 @@ describe("step", () => {
 
     let state = createInitialState(10_000);
     state = step(exec, makeBar(1, 100), state).state;
-    state = step(exec, makeBar(2, 106), state).state; // opens
-    expect(state.position).not.toBeNull();
-
-    // Bar 3: still > 105, should NOT re-open (edge trigger: already true)
-    const r3 = step(exec, makeBar(3, 110), state);
+    state = step(exec, makeBar(2, 106), state).state; // queues the open
+    const r3 = step(exec, makeBar(3, 110), state);    // fills it
     state = r3.state;
-    const opens = r3.events.filter((e) => e.kind === "OPENED");
-    expect(opens.length).toBe(0);
+    expect(state.position).not.toBeNull();
+    // Bar 3 is still > 105, but the condition was already true on bar 2, so
+    // no second order is queued.
+    expect(r3.actions.length).toBe(0);
+
+    // Bar 4: still > 105, should NOT re-open (edge trigger: already true)
+    const r4 = step(exec, makeBar(4, 112), state);
+    state = r4.state;
+    expect(r4.events.filter((e) => e.kind === "OPENED").length).toBe(0);
+    expect(r4.actions.length).toBe(0);
   });
 });
 
@@ -207,10 +255,15 @@ describe("registry indicator handles", () => {
     if (!compiled.ok) return;
 
     let state = createInitialState();
-    state = step(compiled.value, makeBar(1, 1), state).state;
-    const result = step(compiled.value, makeBar(2, 3), state);
+    const events = [];
+    // Third bar gives the order queued on bar 2 somewhere to fill.
+    for (let i = 0; i < 3; i++) {
+      const result = step(compiled.value, makeBar(i + 1, i === 0 ? 1 : 3), state);
+      state = result.state;
+      events.push(...result.events);
+    }
 
-    expect(result.events.some((event) => event.kind === "OPENED")).toBe(true);
+    expect(events.some((event) => event.kind === "OPENED")).toBe(true);
   });
 
   it("supports legacy fast and slow EMA output handles", () => {
@@ -254,7 +307,8 @@ describe("registry indicator handles", () => {
     if (!compiled.ok) return;
 
     let state = createInitialState();
-    const closes = [3, 2, 1, 2, 4];
+    // Trailing bar gives the order queued by the cross a bar to fill on.
+    const closes = [3, 2, 1, 2, 4, 5];
     const events = [];
     for (let i = 0; i < closes.length; i++) {
       const result = step(compiled.value, makeBar(i + 1, closes[i]), state);
@@ -360,16 +414,89 @@ describe("stop loss / take profit", () => {
     let state = createInitialState(10_000);
     // Bar 1: no trigger
     state = step(result.value, makeBar(1, 100), state).state;
-    // Bar 2: trigger open at 106, SL at 106 * 0.95 = 100.7
+    // Bar 2: entry rule satisfied — SET_RISK + OPEN are queued
     state = step(result.value, makeBar(2, 106), state).state;
+    // Bar 3: fills at this open (106), SL at 106 * 0.95 = 100.7
+    state = step(result.value, makeBar(3, 106, { open: 106, low: 105 }), state).state;
     expect(state.position).not.toBeNull();
     expect(state.position!.slPrice).toBeCloseTo(100.7, 1);
 
-    // Bar 3: low dips to 99 (below SL), should auto-close
-    const r3 = step(result.value, makeBar(3, 102, { low: 99 }), state);
-    state = r3.state;
-    const slClose = r3.events.find((e) => e.kind === "CLOSED" && e.reason === "stopLoss");
+    // Bar 4: low dips to 99 (below SL), should auto-close
+    const r4 = step(result.value, makeBar(4, 102, { low: 99 }), state);
+    state = r4.state;
+    const slClose = r4.events.find((e) => e.kind === "CLOSED" && e.reason === "stopLoss");
     expect(slClose).toBeDefined();
+    expect(state.position).toBeNull();
+  });
+
+  it("never stops out on range that happened before the entry filled", () => {
+    const graph: StrategyGraph = {
+      nodes: [
+        { id: "price1", type: "price", data: { field: "close" }, position: { x: 0, y: 0 } },
+        { id: "cmp", type: "compare", data: { op: ">", rightType: "number", rightValue: 105 }, position: { x: 100, y: 0 } },
+        { id: "risk1", type: "set_risk", data: { slPct: 5 }, position: { x: 200, y: 0 } },
+        { id: "open1", type: "open_position", data: { side: "long", qtyType: "fixed", qty: 1 }, position: { x: 300, y: 0 } },
+      ],
+      edges: [
+        { id: "e1", source: "price1", target: "cmp", targetHandle: "left" },
+        { id: "e2", source: "cmp", target: "risk1" },
+        { id: "e3", source: "cmp", target: "open1" },
+      ],
+    };
+
+    const result = compileGraph(graph);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    let state = createInitialState(10_000);
+    state = step(result.value, makeBar(1, 100), state).state;
+
+    // Bar 2 closes at 106 (entry rule met) but dipped to 90 earlier in the
+    // bar. Filling at that close would arm a 100.7 stop and then let the same
+    // bar's 90 low trigger it — a stop hit by a dip that predates the entry.
+    // Nothing is open during bar 2 at all now.
+    const r2 = step(result.value, makeBar(2, 106, { open: 104, low: 90 }), state);
+    state = r2.state;
+    expect(r2.events.length).toBe(0);
+    expect(state.position).toBeNull();
+
+    // Bar 3: fills at 106, stop at 100.7, and this bar's low (105) holds.
+    const r3 = step(result.value, makeBar(3, 107, { open: 106, low: 105 }), state);
+    state = r3.state;
+    expect(r3.events.length).toBe(1);
+    expect(r3.events[0].kind).toBe("OPENED");
+    expect(state.position).not.toBeNull();
+  });
+
+  it("still exits on a stop touched during the entry bar itself", () => {
+    // Entries fill at the open, so the entry bar's own range IS tradable.
+    const graph: StrategyGraph = {
+      nodes: [
+        { id: "price1", type: "price", data: { field: "close" }, position: { x: 0, y: 0 } },
+        { id: "cmp", type: "compare", data: { op: ">", rightType: "number", rightValue: 105 }, position: { x: 100, y: 0 } },
+        { id: "risk1", type: "set_risk", data: { slPct: 5 }, position: { x: 200, y: 0 } },
+        { id: "open1", type: "open_position", data: { side: "long", qtyType: "fixed", qty: 1 }, position: { x: 300, y: 0 } },
+      ],
+      edges: [
+        { id: "e1", source: "price1", target: "cmp", targetHandle: "left" },
+        { id: "e2", source: "cmp", target: "risk1" },
+        { id: "e3", source: "cmp", target: "open1" },
+      ],
+    };
+
+    const result = compileGraph(graph);
+    if (!result.ok) return;
+
+    let state = createInitialState(10_000);
+    state = step(result.value, makeBar(1, 100), state).state;
+    state = step(result.value, makeBar(2, 106), state).state; // queue
+
+    // Fills at 106 → stop 100.7; the bar then collapses to 95.
+    const r3 = step(result.value, makeBar(3, 96, { open: 106, high: 106, low: 95 }), state);
+    state = r3.state;
+    expect(r3.events.some((e) => e.kind === "OPENED")).toBe(true);
+    const sl = r3.events.find((e) => e.kind === "CLOSED" && e.reason === "stopLoss");
+    expect(sl).toBeDefined();
     expect(state.position).toBeNull();
   });
 });
@@ -383,17 +510,18 @@ describe("forceClose", () => {
 
     let state = createInitialState(10_000);
     state = step(result.value, makeBar(1, 100), state).state;
-    state = step(result.value, makeBar(2, 106), state).state;
+    state = step(result.value, makeBar(2, 106), state).state;                // queue
+    state = step(result.value, makeBar(3, 108, { open: 107 }), state).state; // fill @107
     expect(state.position).not.toBeNull();
 
-    const { state: closed, event } = forceClose(state, makeBar(3, 110));
+    const { state: closed, event } = forceClose(state, makeBar(4, 110));
     expect(event).not.toBeNull();
     expect(event!.kind).toBe("CLOSED");
     if (event!.kind === "CLOSED") {
       expect(event!.reason).toBe("endOfRun");
-      expect(event!.pnl).toBe(4); // 110 - 106
+      expect(event!.pnl).toBe(3); // 110 - 107
     }
     expect(closed.position).toBeNull();
-    expect(closed.realizedPnl).toBe(4);
+    expect(closed.realizedPnl).toBe(3);
   });
 });

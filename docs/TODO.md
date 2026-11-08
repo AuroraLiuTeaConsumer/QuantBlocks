@@ -33,6 +33,15 @@
 
 **Phase 5 summary**: extracted `computeMetrics` into `lib/backtest/metrics.ts`; added risk-adjusted ratios (Sharpe, Sortino, Calmar) and benchmark return; added per-bar funding cost via `lib/backtest/funding.ts` with best-effort DB load; added CSV export endpoint; expanded BacktestPanel metrics grid from 6 to 10 cards; no DB/Prisma schema changes required.
 
+## Recent Fixes — Execution Realism
+
+| # | Issue | Resolution |
+|---|-------|------------|
+| 39 | Fills happened at the signal bar's own close | ✅ `step` now queues edge-triggered orders in `state.pendingActions` and fills them at the NEXT bar's open, matching SPEC §8.2 and the loop already described in `docs/BACKTEST.md`. Backtest and paper both inherit it (one engine). |
+| 40 | SL/TP could trigger on the entry bar using range that preceded the fill | ✅ Fixed structurally by #39: entries fill at `bar.open`, so the entry bar's whole range occurs at or after entry. `checkRisk` is a distinct phase that runs after fills, before graph evaluation. Regression tests cover both the phantom stop and the legitimate entry-bar stop. |
+| 41 | Slippage was applied to reported prices but not to PnL | ✅ Moved into the engine (`StepOptions.slippageBps`), so fill prices, realized PnL and SL/TP levels are all computed from the same slipped price. `backtest.ts` no longer double-applies it. |
+| 27 | Out-of-sample testing | ⚠️ Partial — `lib/backtest/split.ts` adds a train/test split (default 70/30, on by default for every run, with indicator warmup for the test segment) surfaced as a comparison table in `BacktestPanel`. Rolling walk-forward with multiple folds is still open. |
+
 ## Active / Known Limitations
 
 | # | Issue | Impact | Notes |
@@ -56,7 +65,8 @@ See `docs/ROADMAP.md` for the full architecture, risks, and implementation detai
 
 | # | Item |
 |---|------|
-| 27 | Walk-forward / robustness testing |
+| 27 | Rolling walk-forward (multiple folds) — single train/test split is done, see above |
+| 39 | Parameter sweeps with multiple-testing correction (a sweep over one split overfits the split) |
 | 28 | Order simulation (limit orders, partial fills) |
 | 31 | Async backtest runs (queue + poll for large datasets) |
 | 33 | Dark/light theme toggle |

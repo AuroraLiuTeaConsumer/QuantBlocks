@@ -15,3 +15,4 @@
 - [lightweight-charts crosshair null](project_lightweight-charts-crosshair-null.md) — setCrosshairPosition throws "Value is null" internally (empty series firstValue / time off scale); wrap in try/finally.
 - [Replay pump live-edge](project_replay-pump-liveedge.md) — accelerated replay pump; replayUntil frozen at session start, catch-up nulls replay fields then hands off to live WS bars.
 - [Bars route ranged truncation](project_bars-route-ranged-truncation.md) — queryCandles ASC+LIMIT drops NEWEST candles; ranged chart queries must use in-DB time_bucket aggregation.
+- [MultiPaneChart memo contract](project_multipanechart-memo-contract.md) — effects key on priceOverlays/indicatorPanes identity; consumers MUST useMemo derived chart props or the chart rebuilds every render.

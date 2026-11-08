@@ -46,6 +46,12 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "strategies.create.cancel": "Cancel",
     "strategies.create.create": "Create",
     "strategies.create.title": "New Strategy",
+    "strategies.delete": "Delete",
+    "strategies.delete.aria": "Delete strategy",
+    "strategies.delete.confirmTitle": "Delete this strategy?",
+    "strategies.delete.confirmBody":
+      "Its backtest runs, trades and paper sessions are deleted too. This cannot be undone.",
+    "strategies.delete.deleting": "Deleting…",
     // Markets
     "markets.title": "Markets",
     "markets.subtitle": "Binance Perpetuals · live",
@@ -109,6 +115,12 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "strategies.create.cancel": "Annuler",
     "strategies.create.create": "Créer",
     "strategies.create.title": "Nouvelle stratégie",
+    "strategies.delete": "Supprimer",
+    "strategies.delete.aria": "Supprimer la stratégie",
+    "strategies.delete.confirmTitle": "Supprimer cette stratégie ?",
+    "strategies.delete.confirmBody":
+      "Ses backtests, transactions et sessions de paper trading seront également supprimés. Cette action est irréversible.",
+    "strategies.delete.deleting": "Suppression…",
     "markets.title": "Marchés",
     "markets.subtitle": "Perpétuels Binance · en direct",
     "markets.intro":
@@ -171,6 +183,12 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "strategies.create.cancel": "取消",
     "strategies.create.create": "创建",
     "strategies.create.title": "新建策略",
+    "strategies.delete": "删除",
+    "strategies.delete.aria": "删除策略",
+    "strategies.delete.confirmTitle": "确定删除此策略？",
+    "strategies.delete.confirmBody":
+      "其回测记录、交易和模拟交易会话也将一并删除。此操作无法撤销。",
+    "strategies.delete.deleting": "删除中…",
     "markets.title": "市场",
     "markets.subtitle": "币安永续合约 · 实时",
     "markets.intro":

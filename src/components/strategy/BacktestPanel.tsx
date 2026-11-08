@@ -49,6 +49,8 @@ type BacktestRun = {
     dataQuality?: DataQuality | null;
     split?: SplitLog | null;
     splitUnavailable?: string | null;
+    feeBps?: number;
+    slippageBps?: number;
   } | null;
   startTime?: string | null;
   endTime?: string | null;
@@ -78,6 +80,15 @@ function formatTime(iso: string | null | undefined): string {
 function formatPct(value: unknown): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
+}
+
+/**
+ * For magnitudes that have no direction — max drawdown, win rate. Signing
+ * them reads as "+39.16% drawdown", which is the opposite of what it means.
+ */
+function formatPctPlain(value: unknown): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(2)}%`;
 }
 
 function formatNum(value: unknown, digits = 2): string {
@@ -114,11 +125,11 @@ function SplitPanel({ split }: { split: SplitLog }) {
   }> = [
     { label: "Return", key: "totalReturnPct", format: (v) => formatPct(v as number), higherIsBetter: true },
     { label: "Sharpe", key: "sharpe", format: (v) => formatNum(v as number), higherIsBetter: true },
-    { label: "Max DD", key: "maxDrawdownPct", format: (v) => formatPct(v as number), higherIsBetter: false },
+    { label: "Max DD", key: "maxDrawdownPct", format: (v) => formatPctPlain(v as number), higherIsBetter: false },
     {
       label: "Win Rate",
       key: "winRate",
-      format: (v) => formatPct(typeof v === "number" ? v * 100 : (v as number)),
+      format: (v) => formatPctPlain(typeof v === "number" ? v * 100 : (v as number)),
       higherIsBetter: true,
     },
     {
@@ -322,6 +333,41 @@ function daysAgoStr(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+// ── Slippage helpers ─────────────────────────────────────────────────────────
+
+/**
+ * Defaults to 0, which assumes every order fills at the reference price. That
+ * is optimistic — real market orders cross the spread — so the control is kept
+ * visible rather than buried in a settings panel.
+ */
+const DEFAULT_SLIPPAGE_BPS = 0;
+const MAX_SLIPPAGE_BPS = 1000;
+
+function slippageKey(strategyId: string): string {
+  return `qb:slippageBps:${strategyId}`;
+}
+
+function loadSlippage(strategyId: string): string {
+  try {
+    const raw = localStorage.getItem(slippageKey(strategyId));
+    if (raw != null && raw !== "" && Number.isFinite(Number(raw))) return raw;
+  } catch { /* ignore */ }
+  return String(DEFAULT_SLIPPAGE_BPS);
+}
+
+function saveSlippage(strategyId: string, value: string): void {
+  try {
+    localStorage.setItem(slippageKey(strategyId), value);
+  } catch { /* ignore */ }
+}
+
+/** Blank or junk reads as 0; out-of-range values are clamped. */
+function parseSlippage(raw: string): number {
+  const n = Number.parseFloat(raw);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(n, MAX_SLIPPAGE_BPS);
+}
+
 // ── Indicator toggle helpers ──────────────────────────────────────────────────
 
 function loadActiveIds(strategyId: string, allNodeIds: string[]): Set<string> {
@@ -421,6 +467,11 @@ export function BacktestPanel({
   const [tradesExpanded, setTradesExpanded] = useState(false);
   const [fromDate, setFromDate] = useState(() => daysAgoStr(90));
   const [toDate, setToDate] = useState(() => todayStr());
+  // String-backed so the field can be cleared while typing; parsed on submit.
+  const [slippageBps, setSlippageBps] = useState(String(DEFAULT_SLIPPAGE_BPS));
+  const [runCosts, setRunCosts] = useState<{ feeBps?: number; slippageBps?: number } | null>(
+    null,
+  );
 
   // Indicator state
   const [indicators, setIndicators] = useState<IndicatorsResponse | null>(null);
@@ -476,7 +527,15 @@ export function BacktestPanel({
     setTradesExpanded(false);
     setStatus("idle");
     setIndicators(null);
+    setSplit(null);
+    setSplitUnavailable(null);
+    setRunCosts(null);
   }, [strategyTimeframe, stopPolling]);
+
+  // Slippage is a per-strategy preference, read on the client only.
+  useEffect(() => {
+    setSlippageBps(loadSlippage(strategyId));
+  }, [strategyId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -609,6 +668,11 @@ export function BacktestPanel({
       setMetrics(run.metrics ?? null);
       setSplit(run.log?.split ?? null);
       setSplitUnavailable(run.log?.splitUnavailable ?? null);
+      setRunCosts(
+        run.log?.feeBps != null || run.log?.slippageBps != null
+          ? { feeBps: run.log?.feeBps, slippageBps: run.log?.slippageBps }
+          : null,
+      );
       setStatus("success");
       setDataSourceLabel(run.log?.dataSourceLabel ?? null);
 
@@ -709,9 +773,12 @@ export function BacktestPanel({
     setIndicators(null);
     setSplit(null);
     setSplitUnavailable(null);
+    setRunCosts(null);
 
     try {
-      const body: Record<string, string> = {};
+      const body: Record<string, string | number> = {
+        slippageBps: parseSlippage(slippageBps),
+      };
       if (fromDate) body.startTime = new Date(fromDate).toISOString();
       if (toDate) {
         // include the full end day by moving to end-of-day
@@ -1033,6 +1100,43 @@ export function BacktestPanel({
               min={fromDate || undefined}
               className="w-[132px] rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
             />
+            <label
+              className="flex shrink-0 items-center gap-1.5"
+              title={
+                "One-way slippage in basis points, applied to every fill including " +
+                "stop-loss and take-profit exits. 0 assumes you always trade at the " +
+                "reference price, which is optimistic — market orders cross the spread. " +
+                "100 bps = 1%."
+              }
+            >
+              <span className="text-[11px] font-medium text-ink-3">Slippage</span>
+              <span className="relative inline-flex items-center">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={MAX_SLIPPAGE_BPS}
+                  step={0.5}
+                  value={slippageBps}
+                  onChange={(e) => {
+                    setSlippageBps(e.target.value);
+                    saveSlippage(strategyId, e.target.value);
+                  }}
+                  onBlur={(e) => {
+                    // Normalize on the way out so the field never shows junk.
+                    const normalized = String(parseSlippage(e.target.value));
+                    setSlippageBps(normalized);
+                    saveSlippage(strategyId, normalized);
+                  }}
+                  disabled={status === "running"}
+                  aria-label="Slippage in basis points"
+                  className="w-[74px] rounded-md border border-line bg-surface-alt py-1.5 pl-2 pr-7 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+                />
+                <span className="pointer-events-none absolute right-2 text-[10px] font-medium text-ink-3">
+                  bps
+                </span>
+              </span>
+            </label>
             {status === "success" && runId && (
               <a
                 href={`/api/backtests/${runId}/export`}
@@ -1105,10 +1209,10 @@ export function BacktestPanel({
             positive={typeof calmar === "number" ? calmar >= 0 : null}
           />
           {/* Row 2 */}
-          <MetricCard label="Max DD" value={formatPct(maxDD)} positive={false} />
+          <MetricCard label="Max DD" value={formatPctPlain(maxDD)} positive={false} />
           <MetricCard
             label="Win Rate"
-            value={formatPct(typeof winRate === "number" ? winRate * 100 : winRate)}
+            value={formatPctPlain(typeof winRate === "number" ? winRate * 100 : winRate)}
             positive={typeof winRate === "number" ? winRate >= 0.5 : null}
           />
           <MetricCard label="Trades" value={formatNum(numTrades, 0)} />
@@ -1126,6 +1230,19 @@ export function BacktestPanel({
             }
             positive={typeof fundingCost === "number" ? fundingCost <= 0 : null}
           />
+        </div>
+      )}
+
+      {/* Cost model actually used by this run */}
+      {status === "success" && runCosts != null && (
+        <div className="border-t border-line px-4 py-1.5 text-[10px] text-ink-3">
+          <span className="font-semibold uppercase tracking-[0.08em]">Costs applied</span>
+          {" — "}
+          {formatNum(runCosts.feeBps, 2)} bps fee per side ·{" "}
+          {formatNum(runCosts.slippageBps, 2)} bps slippage per side
+          {runCosts.slippageBps === 0
+            ? " (fills assume the reference price — optimistic)"
+            : ""}
         </div>
       )}
 

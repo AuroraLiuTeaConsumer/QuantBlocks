@@ -261,6 +261,11 @@ export async function POST(
             dataQuality: dataQuality ?? null,
             split: splitLog,
             splitUnavailable,
+            // Cost model this run actually used, so a saved run documents its
+            // own assumptions rather than inheriting whatever the defaults
+            // happen to be when it is read back.
+            feeBps: config.feeBps,
+            slippageBps: config.slippageBps,
           }),
         ),
       },

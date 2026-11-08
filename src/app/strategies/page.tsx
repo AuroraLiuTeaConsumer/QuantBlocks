@@ -32,51 +32,140 @@ function StrategyIcon() {
   );
 }
 
+/**
+ * Trash affordance overlaid on a card. Hidden until the card is hovered or the
+ * button itself is focused, so the list stays calm but stays keyboard-reachable.
+ * A sibling of the card button, never a child — nested buttons are invalid HTML
+ * and the click would bubble into "open this strategy".
+ */
+function DeleteIconButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 opacity-0 transition hover:bg-loss-bg hover:text-loss focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-loss group-hover:opacity-100"
+    >
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M2 3.5h10M5.5 3.5V2.5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1M3.5 3.5l.55 8.05a1 1 0 0 0 1 .95h3.9a1 1 0 0 0 1-.95L10.5 3.5M5.75 6v4M8.25 6v4" />
+      </svg>
+    </button>
+  );
+}
+
+/**
+ * Replaces the card in place while the user confirms. Deliberately not a modal:
+ * the row stays where it was, so it is obvious which strategy is about to go.
+ */
+function DeleteConfirmCard({
+  name,
+  busy,
+  t,
+  onCancel,
+  onConfirm,
+}: {
+  name: string;
+  busy: boolean;
+  t: (key: string) => string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label={t("strategies.delete.confirmTitle")}
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border-[1.5px] border-loss/50 bg-loss-bg p-[14px_16px] shadow-card"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-semibold text-ink-1">
+          {t("strategies.delete.confirmTitle")}
+        </div>
+        <div className="mt-0.5 truncate text-[12px] font-semibold text-loss">{name}</div>
+        <div className="mt-0.5 text-[11px] text-ink-2">{t("strategies.delete.confirmBody")}</div>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <button
+          type="button"
+          autoFocus
+          onClick={onCancel}
+          disabled={busy}
+          className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {t("strategies.create.cancel")}
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={busy}
+          className="rounded-md bg-loss px-3.5 py-1.5 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? t("strategies.delete.deleting") : t("strategies.delete")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Card for a launched strategy — solid border, green dot, shows live metrics. */
 function LaunchedCard({
   s,
   onClick,
+  onDelete,
+  deleteLabel,
 }: {
   s: EnrichedStrategy;
   onClick: () => void;
+  onDelete: () => void;
+  deleteLabel: string;
 }) {
   const pnlPos = (s.pnlAbs ?? 0) >= 0;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-center justify-between w-full text-left border-[1.5px] border-[var(--green)] rounded-[11px] p-[14px_16px] shadow-card hover:shadow-card-hover hover:border-accent-border transition-all bg-surface"
-    >
-      <StrategyIcon />
-      <div className="min-w-0 flex-1 ml-3">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[var(--green)] animate-soft-pulse shrink-0" />
-          <span className="text-[13px] font-semibold text-ink-1">{s.name}</span>
-          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--green)]/10 text-[var(--green)]">
-            live
-          </span>
-        </div>
-        <div className="text-[11px] text-ink-3 mt-0.5">
-          {s.instrument} · {s.timeframe} · {s.nodes} nodes ·{" "}
-          {timeAgo(s.updatedAt)}
-        </div>
-        {(s.pnlAbs != null || s.roi != null) && (
-          <div className="mt-1 flex gap-3 text-[11px] font-mono">
-            {s.pnlAbs != null && (
-              <span className={pnlPos ? "text-profit" : "text-loss"}>
-                {fmtSigned(s.pnlAbs)}
-              </span>
-            )}
-            {s.roi != null && (
-              <span className={pnlPos ? "text-profit" : "text-loss"}>
-                {fmtPct(s.roi)} ROI
-              </span>
-            )}
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex items-center justify-between w-full text-left border-[1.5px] border-[var(--green)] rounded-[11px] p-[14px_16px] shadow-card hover:shadow-card-hover hover:border-accent-border transition-all bg-surface"
+      >
+        <StrategyIcon />
+        <div className="min-w-0 flex-1 ml-3">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[var(--green)] animate-soft-pulse shrink-0" />
+            <span className="text-[13px] font-semibold text-ink-1">{s.name}</span>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--green)]/10 text-[var(--green)]">
+              live
+            </span>
           </div>
-        )}
-      </div>
-      <span className="shrink-0 text-ink-3 text-[15px] ml-3">›</span>
-    </button>
+          <div className="text-[11px] text-ink-3 mt-0.5">
+            {s.instrument} · {s.timeframe} · {s.nodes} nodes · {timeAgo(s.updatedAt)}
+          </div>
+          {(s.pnlAbs != null || s.roi != null) && (
+            <div className="mt-1 flex gap-3 text-[11px] font-mono">
+              {s.pnlAbs != null && (
+                <span className={pnlPos ? "text-profit" : "text-loss"}>{fmtSigned(s.pnlAbs)}</span>
+              )}
+              {s.roi != null && (
+                <span className={pnlPos ? "text-profit" : "text-loss"}>{fmtPct(s.roi)} ROI</span>
+              )}
+            </div>
+          )}
+        </div>
+        <span className="shrink-0 text-ink-3 text-[15px] ml-3 transition-opacity group-hover:opacity-0">
+          ›
+        </span>
+      </button>
+      <DeleteIconButton label={deleteLabel} onClick={onDelete} />
+    </div>
   );
 }
 
@@ -84,33 +173,40 @@ function LaunchedCard({
 function TestingCard({
   s,
   onClick,
+  onDelete,
+  deleteLabel,
 }: {
   s: EnrichedStrategy;
   onClick: () => void;
+  onDelete: () => void;
+  deleteLabel: string;
 }) {
-  const badge =
-    s.status === "draft" ? "draft" : (s.source ?? "testing");
+  const badge = s.status === "draft" ? "draft" : (s.source ?? "testing");
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-center justify-between w-full text-left border-[1.5px] border-dashed border-line-strong rounded-[11px] p-[14px_16px] shadow-card hover:shadow-card-hover hover:border-accent-border transition-all bg-surface"
-    >
-      <StrategyIcon />
-      <div className="min-w-0 flex-1 ml-3">
-        <div className="flex items-center gap-2">
-          <span className="text-[13px] font-semibold text-ink-1">{s.name}</span>
-          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-surface-alt text-ink-2">
-            {badge}
-          </span>
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex items-center justify-between w-full text-left border-[1.5px] border-dashed border-line-strong rounded-[11px] p-[14px_16px] shadow-card hover:shadow-card-hover hover:border-accent-border transition-all bg-surface"
+      >
+        <StrategyIcon />
+        <div className="min-w-0 flex-1 ml-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-semibold text-ink-1">{s.name}</span>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-surface-alt text-ink-2">
+              {badge}
+            </span>
+          </div>
+          <div className="text-[11px] text-ink-3 mt-0.5">
+            {s.instrument} · {s.timeframe} · {s.nodes} nodes · {timeAgo(s.updatedAt)}
+          </div>
         </div>
-        <div className="text-[11px] text-ink-3 mt-0.5">
-          {s.instrument} · {s.timeframe} · {s.nodes} nodes ·{" "}
-          {timeAgo(s.updatedAt)}
-        </div>
-      </div>
-      <span className="shrink-0 text-ink-3 text-[15px] ml-3">›</span>
-    </button>
+        <span className="shrink-0 text-ink-3 text-[15px] ml-3 transition-opacity group-hover:opacity-0">
+          ›
+        </span>
+      </button>
+      <DeleteIconButton label={deleteLabel} onClick={onDelete} />
+    </div>
   );
 }
 
@@ -125,6 +221,8 @@ export default function StrategiesPage() {
   const [newInstrument, setNewInstrument] = useState("BTC-PERP");
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<"launched" | "testing">("testing");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Auto-open create form when ?create=1 is in URL; pre-fill instrument if provided
   useEffect(() => {
@@ -154,6 +252,39 @@ export default function StrategiesPage() {
       cancel = true;
     };
   }, []);
+
+  // Escape backs out of a pending confirm — but not mid-request, where the
+  // delete is already on its way to the server.
+  useEffect(() => {
+    if (confirmDeleteId == null || deletingId != null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmDeleteId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmDeleteId, deletingId]);
+
+  const handleDelete = async (id: string) => {
+    if (deletingId != null) return;
+    setDeletingId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/strategies/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? `Failed to delete (${res.status})`);
+        return;
+      }
+      // Drop it locally rather than refetching — the server has already
+      // cascaded its runs, trades and paper sessions away.
+      setStrategies((prev) => (prev ?? []).filter((s) => s.id !== id));
+      setConfirmDeleteId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Network error");
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const resetCreateForm = () => {
     setCreating(false);
@@ -194,9 +325,7 @@ export default function StrategiesPage() {
 
   // Real classification
   const launched = (strategies ?? []).filter((s) => s.status === "launched");
-  const testing = (strategies ?? []).filter(
-    (s) => s.status === "testing" || s.status === "draft",
-  );
+  const testing = (strategies ?? []).filter((s) => s.status === "testing" || s.status === "draft");
 
   return (
     <>
@@ -341,13 +470,26 @@ export default function StrategiesPage() {
                 </div>
               ) : (
                 <div className="flex flex-col gap-1.5">
-                  {launched.map((s) => (
-                    <LaunchedCard
-                      key={s.id}
-                      s={s}
-                      onClick={() => router.push(`/strategies/${s.id}`)}
-                    />
-                  ))}
+                  {launched.map((s) =>
+                    confirmDeleteId === s.id ? (
+                      <DeleteConfirmCard
+                        key={s.id}
+                        name={s.name}
+                        busy={deletingId === s.id}
+                        t={t}
+                        onCancel={() => setConfirmDeleteId(null)}
+                        onConfirm={() => handleDelete(s.id)}
+                      />
+                    ) : (
+                      <LaunchedCard
+                        key={s.id}
+                        s={s}
+                        onClick={() => router.push(`/strategies/${s.id}`)}
+                        onDelete={() => setConfirmDeleteId(s.id)}
+                        deleteLabel={t("strategies.delete.aria")}
+                      />
+                    ),
+                  )}
                 </div>
               )}
             </>
@@ -376,28 +518,36 @@ export default function StrategiesPage() {
                       <rect x="14" y="14" width="7" height="7" rx="1" />
                     </svg>
                   </div>
-                  <div className="text-sm font-semibold text-ink-1">
-                    No strategies yet
-                  </div>
+                  <div className="text-sm font-semibold text-ink-1">No strategies yet</div>
                   <div className="mt-1 text-xs text-ink-2">
-                    Click{" "}
-                    <span className="font-semibold">
-                      {t("strategies.newStrategy")}
-                    </span>{" "}
-                    to create your first one.
+                    Click <span className="font-semibold">{t("strategies.newStrategy")}</span> to
+                    create your first one.
                   </div>
                 </div>
               )}
 
               {/* Strategy cards */}
               <div className="flex flex-col gap-1.5">
-                {testing.map((s) => (
-                  <TestingCard
-                    key={s.id}
-                    s={s}
-                    onClick={() => router.push(`/strategies/${s.id}`)}
-                  />
-                ))}
+                {testing.map((s) =>
+                  confirmDeleteId === s.id ? (
+                    <DeleteConfirmCard
+                      key={s.id}
+                      name={s.name}
+                      busy={deletingId === s.id}
+                      t={t}
+                      onCancel={() => setConfirmDeleteId(null)}
+                      onConfirm={() => handleDelete(s.id)}
+                    />
+                  ) : (
+                    <TestingCard
+                      key={s.id}
+                      s={s}
+                      onClick={() => router.push(`/strategies/${s.id}`)}
+                      onDelete={() => setConfirmDeleteId(s.id)}
+                      deleteLabel={t("strategies.delete.aria")}
+                    />
+                  ),
+                )}
               </div>
             </>
           )}

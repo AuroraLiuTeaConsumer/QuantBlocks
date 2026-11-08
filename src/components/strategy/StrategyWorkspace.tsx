@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AiBuilderPanel } from "./AiBuilderPanel";
 import { StrategyLogicPanel } from "./StrategyLogicPanel";
 import { GraphEditorOverlay } from "./GraphEditorOverlay";
@@ -131,7 +132,11 @@ function TimeframeStrip({
 }
 
 export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStrategy }) {
+  const router = useRouter();
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [draftGraph, setDraftGraph] = useState<StrategyGraph | null>(null);
   const [appliedGraph, setAppliedGraph] = useState<StrategyGraph | null>(null);
   const [saveRequestKey, setSaveRequestKey] = useState<number | undefined>(undefined);
@@ -252,6 +257,38 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     }
   };
 
+  // Escape backs out of a pending delete — but not mid-request, where it is
+  // already on its way to the server.
+  useEffect(() => {
+    if (!confirmDelete || deleting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmDelete(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmDelete, deleting]);
+
+  const handleDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/strategies/${strategy.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setDeleteError(data.error ?? `Failed to delete (${res.status})`);
+        setDeleting(false);
+        return;
+      }
+      // replace, not push: this URL now 404s, so it must not stay in history.
+      router.replace("/strategies");
+      router.refresh();
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Network error");
+      setDeleting(false);
+    }
+  };
+
   const onSaveSuccess = () => {
     setSaveError(null);
     prevGraphRef.current = null;
@@ -319,8 +356,71 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
             </svg>
             Save
           </button>
+          <button
+            type="button"
+            aria-label="Delete strategy"
+            title="Delete strategy"
+            onClick={() => setConfirmDelete(true)}
+            disabled={deleting}
+            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-md border border-line-strong bg-surface text-ink-3 transition hover:border-loss/40 hover:bg-loss-bg hover:text-loss disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 3.5h10M5.5 3.5V2.5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1M3.5 3.5l.55 8.05a1 1 0 0 0 1 .95h3.9a1 1 0 0 0 1-.95L10.5 3.5M5.75 6v4M8.25 6v4" />
+            </svg>
+          </button>
         </div>
       </header>
+
+      {/* Delete confirmation — same banner slot as the draft prompt below, so
+          the decision lands where the page already asks for decisions. */}
+      {confirmDelete && (
+        <div
+          role="alertdialog"
+          aria-label="Delete this strategy?"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs"
+        >
+          <div className="min-w-0">
+            <span className="font-semibold text-loss">
+              Delete “{strategy.name}”?
+            </span>
+            <span className="ml-2 text-ink-2">
+              Its backtest runs, trades and paper sessions are deleted too. This
+              cannot be undone.
+            </span>
+            {paperSessionBusy && (
+              <span className="ml-2 font-semibold text-warn">
+                A paper session is running — it will be stopped and removed.
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setConfirmDelete(false)}
+              disabled={deleting}
+              className="rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className="rounded-md bg-loss px-3 py-1 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Delete error banner */}
+      {deleteError && (
+        <div className="shrink-0 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
+          {deleteError}
+        </div>
+      )}
 
       {/* Apply-draft banner */}
       {draftGraph != null && (

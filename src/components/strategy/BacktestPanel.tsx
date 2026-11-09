@@ -51,6 +51,9 @@ type BacktestRun = {
     splitUnavailable?: string | null;
     feeBps?: number;
     slippageBps?: number;
+    language?: string;
+    pythonStdout?: string | null;
+    pythonWarnings?: string[] | null;
   } | null;
   startTime?: string | null;
   endTime?: string | null;
@@ -472,6 +475,8 @@ export function BacktestPanel({
   const [runCosts, setRunCosts] = useState<{ feeBps?: number; slippageBps?: number } | null>(
     null,
   );
+  const [pythonWarnings, setPythonWarnings] = useState<string[]>([]);
+  const [pythonStdout, setPythonStdout] = useState<string | null>(null);
 
   // Indicator state
   const [indicators, setIndicators] = useState<IndicatorsResponse | null>(null);
@@ -530,6 +535,8 @@ export function BacktestPanel({
     setSplit(null);
     setSplitUnavailable(null);
     setRunCosts(null);
+    setPythonWarnings([]);
+    setPythonStdout(null);
   }, [strategyTimeframe, stopPolling]);
 
   // Slippage is a per-strategy preference, read on the client only.
@@ -673,6 +680,8 @@ export function BacktestPanel({
           ? { feeBps: run.log?.feeBps, slippageBps: run.log?.slippageBps }
           : null,
       );
+      setPythonWarnings(run.log?.pythonWarnings ?? []);
+      setPythonStdout(run.log?.pythonStdout ?? null);
       setStatus("success");
       setDataSourceLabel(run.log?.dataSourceLabel ?? null);
 
@@ -774,6 +783,8 @@ export function BacktestPanel({
     setSplit(null);
     setSplitUnavailable(null);
     setRunCosts(null);
+    setPythonWarnings([]);
+    setPythonStdout(null);
 
     try {
       const body: Record<string, string | number> = {
@@ -1231,6 +1242,32 @@ export function BacktestPanel({
             positive={typeof fundingCost === "number" ? fundingCost <= 0 : null}
           />
         </div>
+      )}
+
+      {/* Lookahead and other advisories from a Python strategy. Loud on
+          purpose: a flagged run's numbers are not worth reading. */}
+      {status === "success" && pythonWarnings.length > 0 && (
+        <div className="border-t border-warn/30 bg-warn-bg px-4 py-2">
+          {pythonWarnings.map((w, i) => (
+            <div key={i} className="text-[11px] leading-relaxed text-warn">
+              <span className="font-bold uppercase tracking-[0.08em]">Warning</span>
+              {" \u2014 "}
+              {w}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* print() output from the strategy */}
+      {status === "success" && pythonStdout != null && pythonStdout.trim() !== "" && (
+        <details className="border-t border-line px-4 py-1.5">
+          <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+            Python output
+          </summary>
+          <pre className="mt-1.5 max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md border border-line bg-surface-alt p-2 font-mono text-[11px] leading-relaxed text-ink-2">
+            {pythonStdout}
+          </pre>
+        </details>
       )}
 
       {/* Cost model actually used by this run */}

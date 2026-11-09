@@ -19,7 +19,10 @@ export async function GET(
   const { id } = await params;
 
   const session = await prisma.paperSession.findFirst({
-    where: { strategyId: id, status: { in: ["running", "stopped"] } },
+    // "error" is included so a session that died on a bad Python script is
+    // still found on reload: the panel shows why it stopped instead of
+    // silently reverting to idle.
+    where: { strategyId: id, status: { in: ["running", "stopped", "error"] } },
     orderBy: { updatedAt: "desc" },
   });
 

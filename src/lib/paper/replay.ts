@@ -107,6 +107,14 @@ export async function runReplayPump(
         if (result.kind === "advanced") {
           onNotify(sessionId, "advanced", result.lastBar, result.bars, result.updatedAt);
         } else if (result.kind === "skipped") {
+          if (result.reason === "python-error") {
+            console.warn("[replay-pump] python-error for", sessionId, "—", result.message);
+            await prisma.paperSession.updateMany({
+              where: { id: sessionId, status: "running" },
+              data: { status: "error", replaySpeed: null, replayUntil: null },
+            });
+            return;
+          }
           if (result.reason === "compile-error") {
             // Strategy is permanently broken — can't make progress; clear replay
             // fields so the pump exits and the worker stops respawning it.

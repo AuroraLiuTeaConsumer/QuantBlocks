@@ -98,6 +98,16 @@ export async function GET(
 
   const result = await advanceSession(sessionId, realBars, MAX_RETRIES);
 
+  if (result.kind === "skipped" && result.reason === "python-error") {
+    // The script is broken or disabled: the user fixes it, so stop the
+    // session rather than failing this poll forever.
+    await prisma.paperSession.updateMany({
+      where: { id: sessionId, status: "running" },
+      data: { status: "error" },
+    });
+    return NextResponse.json({ error: result.message }, { status: 400 });
+  }
+
   if (result.kind === "noop" || (result.kind === "skipped" && result.reason !== "compile-error")) {
     const fresh = await prisma.paperSession.findUnique({ where: { id: sessionId } });
     if (!fresh) {

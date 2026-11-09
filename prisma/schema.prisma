@@ -15,10 +15,24 @@ model Strategy {
   timeframe   String        @default("1h")
   nodes       Json
   edges       Json
+  /// How this strategy is authored and executed.
+  /// "graph" (default) runs the React Flow node graph through the engine.
+  /// "python" runs `pythonCode` to produce per-bar signals, which are then
+  /// fed through the SAME fill/fee/metric pipeline as a graph strategy.
+  language    String        @default("graph")
+  /// User-authored Python source. Only meaningful when language = "python".
+  pythonCode  String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
+  /// Soft delete. Non-null means the strategy is in the trash: hidden
+  /// everywhere, restorable, and only removed for good by an explicit purge.
+  /// Its backtest runs and paper sessions are left intact so a restore brings
+  /// the whole history back with it.
+  deletedAt   DateTime?
   backtests      BacktestRun[]
   paperSessions  PaperSession[]
+
+  @@index([deletedAt])
 }
 
 model BacktestRun {

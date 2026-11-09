@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { GlobalNav } from "@/components/nav/GlobalNav";
 import { TIMEFRAMES, INSTRUMENT_MAP } from "@/lib/market-data/types";
@@ -68,31 +68,37 @@ function DeleteIconButton({ label, onClick }: { label: string; onClick: () => vo
  * Replaces the card in place while the user confirms. Deliberately not a modal:
  * the row stays where it was, so it is obvious which strategy is about to go.
  */
-function DeleteConfirmCard({
+function ConfirmCard({
+  title,
   name,
+  body,
+  confirmLabel,
+  busyLabel,
+  cancelLabel,
   busy,
-  t,
   onCancel,
   onConfirm,
 }: {
+  title: string;
   name: string;
+  body: string;
+  confirmLabel: string;
+  busyLabel: string;
+  cancelLabel: string;
   busy: boolean;
-  t: (key: string) => string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   return (
     <div
       role="alertdialog"
-      aria-label={t("strategies.delete.confirmTitle")}
+      aria-label={title}
       className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border-[1.5px] border-loss/50 bg-loss-bg p-[14px_16px] shadow-card"
     >
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-semibold text-ink-1">
-          {t("strategies.delete.confirmTitle")}
-        </div>
+        <div className="text-[13px] font-semibold text-ink-1">{title}</div>
         <div className="mt-0.5 truncate text-[12px] font-semibold text-loss">{name}</div>
-        <div className="mt-0.5 text-[11px] text-ink-2">{t("strategies.delete.confirmBody")}</div>
+        <div className="mt-0.5 text-[11px] text-ink-2">{body}</div>
       </div>
       <div className="flex shrink-0 gap-2">
         <button
@@ -102,7 +108,7 @@ function DeleteConfirmCard({
           disabled={busy}
           className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {t("strategies.create.cancel")}
+          {cancelLabel}
         </button>
         <button
           type="button"
@@ -110,7 +116,56 @@ function DeleteConfirmCard({
           disabled={busy}
           className="rounded-md bg-loss px-3.5 py-1.5 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? t("strategies.delete.deleting") : t("strategies.delete")}
+          {busy ? busyLabel : confirmLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A trashed strategy. Not clickable — its workspace 404s while it sits in the
+ * trash — so the only moves are putting it back or finishing the job.
+ */
+function TrashCard({
+  s,
+  busy,
+  t,
+  onRestore,
+  onPurge,
+}: {
+  s: EnrichedStrategy;
+  busy: "restore" | "purge" | null;
+  t: (key: string) => string;
+  onRestore: () => void;
+  onPurge: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-[11px] border-[1.5px] border-dashed border-line bg-surface p-[14px_16px] opacity-90">
+      <StrategyIcon />
+      <div className="ml-3 min-w-0 flex-1">
+        <div className="truncate text-[13px] font-semibold text-ink-2">{s.name}</div>
+        <div className="mt-0.5 text-[11px] text-ink-3">
+          {s.instrument} · {s.timeframe} · {s.nodes} nodes · {t("strategies.trash.deleted")}{" "}
+          {s.deletedAt ? timeAgo(s.deletedAt) : "—"}
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <button
+          type="button"
+          onClick={onRestore}
+          disabled={busy != null}
+          className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink-1 transition hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy === "restore" ? t("strategies.trash.restoring") : t("strategies.trash.restore")}
+        </button>
+        <button
+          type="button"
+          onClick={onPurge}
+          disabled={busy != null}
+          className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-3 transition hover:border-loss/40 hover:bg-loss-bg hover:text-loss disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {t("strategies.trash.purge")}
         </button>
       </div>
     </div>
@@ -220,9 +275,13 @@ export default function StrategiesPage() {
   const [newTimeframe, setNewTimeframe] = useState<string>("1h");
   const [newInstrument, setNewInstrument] = useState("BTC-PERP");
   const [submitting, setSubmitting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"launched" | "testing">("testing");
+  const [activeTab, setActiveTab] = useState<"launched" | "testing" | "trash">("testing");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [trashed, setTrashed] = useState<EnrichedStrategy[] | null>(null);
+  const [confirmPurgeId, setConfirmPurgeId] = useState<string | null>(null);
+  const [busyTrashId, setBusyTrashId] = useState<string | null>(null);
+  const [trashBusyKind, setTrashBusyKind] = useState<"restore" | "purge" | null>(null);
 
   // Auto-open create form when ?create=1 is in URL; pre-fill instrument if provided
   useEffect(() => {
@@ -237,13 +296,30 @@ export default function StrategiesPage() {
     }
   }, []);
 
+  // Live list and trash load together so the tab counts always agree.
+  const loadAll = useCallback(async () => {
+    const [live, deleted] = await Promise.all([
+      fetch("/api/strategies").then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(r.statusText)),
+      ),
+      fetch("/api/strategies?deleted=1").then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(r.statusText)),
+      ),
+    ]);
+    return {
+      live: Array.isArray(live) ? (live as EnrichedStrategy[]) : [],
+      deleted: Array.isArray(deleted) ? (deleted as EnrichedStrategy[]) : [],
+    };
+  }, []);
+
   // Initial fetch
   useEffect(() => {
     let cancel = false;
-    fetch("/api/strategies")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
-      .then((data) => {
-        if (!cancel) setStrategies(Array.isArray(data) ? data : []);
+    loadAll()
+      .then(({ live, deleted }) => {
+        if (cancel) return;
+        setStrategies(live);
+        setTrashed(deleted);
       })
       .catch((e) => {
         if (!cancel) setError(e instanceof Error ? e.message : "Failed to load");
@@ -251,18 +327,21 @@ export default function StrategiesPage() {
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [loadAll]);
 
   // Escape backs out of a pending confirm — but not mid-request, where the
   // delete is already on its way to the server.
   useEffect(() => {
-    if (confirmDeleteId == null || deletingId != null) return;
+    const pending = confirmDeleteId != null || confirmPurgeId != null;
+    if (!pending || deletingId != null || busyTrashId != null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setConfirmDeleteId(null);
+      if (e.key !== "Escape") return;
+      setConfirmDeleteId(null);
+      setConfirmPurgeId(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirmDeleteId, deletingId]);
+  }, [confirmDeleteId, confirmPurgeId, deletingId, busyTrashId]);
 
   const handleDelete = async (id: string) => {
     if (deletingId != null) return;
@@ -275,14 +354,64 @@ export default function StrategiesPage() {
         setError(data.error ?? `Failed to delete (${res.status})`);
         return;
       }
-      // Drop it locally rather than refetching — the server has already
-      // cascaded its runs, trades and paper sessions away.
+      // Drop it from the live list straight away, then refresh both so it
+      // shows up under Recently deleted with its timestamp.
       setStrategies((prev) => (prev ?? []).filter((s) => s.id !== id));
       setConfirmDeleteId(null);
+      const { live, deleted } = await loadAll();
+      setStrategies(live);
+      setTrashed(deleted);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Network error");
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleRestore = async (id: string) => {
+    if (busyTrashId != null) return;
+    setBusyTrashId(id);
+    setTrashBusyKind("restore");
+    setError(null);
+    try {
+      const res = await fetch(`/api/strategies/${id}/restore`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? `Failed to restore (${res.status})`);
+        return;
+      }
+      const { live, deleted } = await loadAll();
+      setStrategies(live);
+      setTrashed(deleted);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Network error");
+    } finally {
+      setBusyTrashId(null);
+      setTrashBusyKind(null);
+    }
+  };
+
+  const handlePurge = async (id: string) => {
+    if (busyTrashId != null) return;
+    setBusyTrashId(id);
+    setTrashBusyKind("purge");
+    setError(null);
+    try {
+      const res = await fetch(`/api/strategies/${id}?permanent=1`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? `Failed to delete (${res.status})`);
+        return;
+      }
+      setTrashed((prev) => (prev ?? []).filter((s) => s.id !== id));
+      setConfirmPurgeId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Network error");
+    } finally {
+      setBusyTrashId(null);
+      setTrashBusyKind(null);
     }
   };
 
@@ -439,6 +568,11 @@ export default function StrategiesPage() {
               [
                 { key: "launched", label: t("strategies.launched"), count: launched.length },
                 { key: "testing", label: t("strategies.testing"), count: testing.length },
+                {
+                  key: "trash",
+                  label: t("strategies.trash"),
+                  count: trashed?.length ?? 0,
+                },
               ] as const
             ).map((tab) => (
               <button
@@ -472,11 +606,15 @@ export default function StrategiesPage() {
                 <div className="flex flex-col gap-1.5">
                   {launched.map((s) =>
                     confirmDeleteId === s.id ? (
-                      <DeleteConfirmCard
+                      <ConfirmCard
                         key={s.id}
+                        title={t("strategies.delete.confirmTitle")}
                         name={s.name}
+                        body={t("strategies.delete.confirmBody")}
+                        confirmLabel={t("strategies.delete")}
+                        busyLabel={t("strategies.delete.deleting")}
+                        cancelLabel={t("strategies.create.cancel")}
                         busy={deletingId === s.id}
-                        t={t}
                         onCancel={() => setConfirmDeleteId(null)}
                         onConfirm={() => handleDelete(s.id)}
                       />
@@ -530,11 +668,15 @@ export default function StrategiesPage() {
               <div className="flex flex-col gap-1.5">
                 {testing.map((s) =>
                   confirmDeleteId === s.id ? (
-                    <DeleteConfirmCard
+                    <ConfirmCard
                       key={s.id}
+                      title={t("strategies.delete.confirmTitle")}
                       name={s.name}
+                      body={t("strategies.delete.confirmBody")}
+                      confirmLabel={t("strategies.delete")}
+                      busyLabel={t("strategies.delete.deleting")}
+                      cancelLabel={t("strategies.create.cancel")}
                       busy={deletingId === s.id}
-                      t={t}
                       onCancel={() => setConfirmDeleteId(null)}
                       onConfirm={() => handleDelete(s.id)}
                     />
@@ -545,6 +687,47 @@ export default function StrategiesPage() {
                       onClick={() => router.push(`/strategies/${s.id}`)}
                       onDelete={() => setConfirmDeleteId(s.id)}
                       deleteLabel={t("strategies.delete.aria")}
+                    />
+                  ),
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Recently deleted */}
+          {activeTab === "trash" && (
+            <>
+              {trashed != null && trashed.length === 0 && (
+                <div className="rounded-[11px] border border-line bg-surface px-6 py-10 text-center">
+                  <div className="text-sm font-semibold text-ink-1">
+                    {t("strategies.trash.empty")}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1.5">
+                {(trashed ?? []).map((s) =>
+                  confirmPurgeId === s.id ? (
+                    <ConfirmCard
+                      key={s.id}
+                      title={t("strategies.trash.purgeTitle")}
+                      name={s.name}
+                      body={t("strategies.trash.purgeBody")}
+                      confirmLabel={t("strategies.trash.purge")}
+                      busyLabel={t("strategies.trash.purging")}
+                      cancelLabel={t("strategies.create.cancel")}
+                      busy={busyTrashId === s.id}
+                      onCancel={() => setConfirmPurgeId(null)}
+                      onConfirm={() => handlePurge(s.id)}
+                    />
+                  ) : (
+                    <TrashCard
+                      key={s.id}
+                      s={s}
+                      t={t}
+                      busy={busyTrashId === s.id ? trashBusyKind : null}
+                      onRestore={() => handleRestore(s.id)}
+                      onPurge={() => setConfirmPurgeId(s.id)}
                     />
                   ),
                 )}

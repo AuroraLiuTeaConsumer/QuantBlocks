@@ -63,11 +63,23 @@ export interface StepOptions {
  * Orders still pending when the series ends never fill — there is no next bar.
  * Callers that need a flat book at the end should call `forceClose`.
  */
-export function step(
-  exec: ExecutableGraph,
+/**
+ * Shared bar pipeline. Both the graph engine and externally generated signals
+ * (e.g. a Python strategy) run through this, so fills, intrabar risk exits and
+ * mark-to-market have exactly one implementation and cannot drift apart.
+ *
+ * `decide` is called in phase 3 with the in-progress state, after this bar's
+ * fills have been applied — the graph needs that ordering because indicator
+ * state advances during evaluation.
+ */
+function runBarPhases(
   bar: Bar,
   state: EngineState,
-  opts: StepOptions = {},
+  opts: StepOptions,
+  decide: (s: EngineState) => {
+    actions: Action[];
+    trace?: Record<string, { kind: "number" | "boolean" | "null"; value: unknown }>;
+  },
 ): StepResult {
   // We operate on a shallow copy to avoid mutating the caller's state
   const s: EngineState = {
@@ -99,47 +111,11 @@ export function step(
   const riskEvent = checkRisk(s, bar, slippageBps);
   if (riskEvent) events.push(riskEvent);
 
-  // ── 3. Evaluate the graph; queue orders for the next bar ─────────────────
-  const trace: Record<string, { kind: "number" | "boolean" | "null"; value: unknown }> = {};
-
-  for (const nodeId of exec.order) {
-    const node = exec.nodes[nodeId];
-    const val = evaluateNode(node, bar, s);
-    s.nodeValues[nodeId] = val;
-
-    if (opts.trace) {
-      trace[nodeId] = {
-        kind: val === null ? "null" : typeof val === "boolean" ? "boolean" : "number",
-        value: val,
-      };
-    }
-  }
-
-  // Collect triggered actions (edge-trigger: false→true for action nodes)
-  const rawActions: Action[] = [];
-
-  for (const nodeId of exec.actionNodeIds) {
-    const node = exec.nodes[nodeId];
-    const val = s.nodeValues[nodeId];
-    if (typeof val !== "boolean" || !val) continue;
-
-    const prev = state.prevBooleans[nodeId] ?? false;
-    if (prev) continue; // already true last bar — not a new trigger
-
-    const action = buildAction(node);
-    if (action) rawActions.push(action);
-  }
-
-  // Snapshot booleans for next bar
-  for (const nodeId of exec.order) {
-    const v = s.nodeValues[nodeId];
-    if (typeof v === "boolean") {
-      s.prevBooleans[nodeId] = v;
-    }
-  }
+  // ── 3. Decide this bar's orders; they fill at the NEXT bar's open ────────
+  const { actions, trace } = decide(s);
 
   // Queue deterministically: SET_RISK < CLOSE < OPEN
-  s.pendingActions = sortActions(rawActions);
+  s.pendingActions = sortActions(actions);
 
   // ── 4. Mark to market at this bar's close ────────────────────────────────
   markToMarket(s, bar.close);
@@ -148,8 +124,75 @@ export function step(
     state: s,
     actions: s.pendingActions,
     events,
-    ...(opts.trace ? { trace } : {}),
+    ...(trace ? { trace } : {}),
   };
+}
+
+export function step(
+  exec: ExecutableGraph,
+  bar: Bar,
+  state: EngineState,
+  opts: StepOptions = {},
+): StepResult {
+  return runBarPhases(bar, state, opts, (s) => {
+    const trace: Record<string, { kind: "number" | "boolean" | "null"; value: unknown }> = {};
+
+    for (const nodeId of exec.order) {
+      const node = exec.nodes[nodeId];
+      const val = evaluateNode(node, bar, s);
+      s.nodeValues[nodeId] = val;
+
+      if (opts.trace) {
+        trace[nodeId] = {
+          kind: val === null ? "null" : typeof val === "boolean" ? "boolean" : "number",
+          value: val,
+        };
+      }
+    }
+
+    // Collect triggered actions (edge-trigger: false→true for action nodes)
+    const rawActions: Action[] = [];
+
+    for (const nodeId of exec.actionNodeIds) {
+      const node = exec.nodes[nodeId];
+      const val = s.nodeValues[nodeId];
+      if (typeof val !== "boolean" || !val) continue;
+
+      const prev = state.prevBooleans[nodeId] ?? false;
+      if (prev) continue; // already true last bar — not a new trigger
+
+      const action = buildAction(node);
+      if (action) rawActions.push(action);
+    }
+
+    // Snapshot booleans for next bar
+    for (const nodeId of exec.order) {
+      const v = s.nodeValues[nodeId];
+      if (typeof v === "boolean") {
+        s.prevBooleans[nodeId] = v;
+      }
+    }
+
+    return { actions: rawActions, ...(opts.trace ? { trace } : {}) };
+  });
+}
+
+/**
+ * Advance one bar from externally supplied orders instead of a graph.
+ *
+ * `actions` are the orders decided from THIS bar's data; like the graph path
+ * they fill at the next bar's open. Unlike the graph path there is no edge
+ * triggering — an OPEN while a position is already held, or a CLOSE while
+ * flat, is simply ignored by `fillActions`, so a caller may emit the same
+ * intent on every qualifying bar.
+ */
+export function stepSignals(
+  bar: Bar,
+  state: EngineState,
+  actions: Action[],
+  opts: StepOptions = {},
+): StepResult {
+  return runBarPhases(bar, state, opts, () => ({ actions }));
 }
 
 // ── Node evaluation ──────────────────────────────────────────

@@ -36,7 +36,13 @@ export async function POST(
   }
 
   try {
-    const strategy = await prisma.strategy.findUnique({ where: { id } });
+    const strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
+    if (strategy && strategy.language === "python" && !strategy.pythonCode?.trim()) {
+      return NextResponse.json(
+        { error: "This strategy has no Python code yet." },
+        { status: 400 },
+      );
+    }
     if (!strategy) {
       return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
     }

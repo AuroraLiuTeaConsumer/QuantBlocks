@@ -50,8 +50,18 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "strategies.delete.aria": "Delete strategy",
     "strategies.delete.confirmTitle": "Delete this strategy?",
     "strategies.delete.confirmBody":
-      "Its backtest runs, trades and paper sessions are deleted too. This cannot be undone.",
+      "It moves to Recently deleted, keeping its backtest runs and paper sessions. You can restore it from there.",
     "strategies.delete.deleting": "Deleting…",
+    "strategies.trash": "Recently deleted",
+    "strategies.trash.empty": "Nothing deleted recently.",
+    "strategies.trash.deleted": "Deleted",
+    "strategies.trash.restore": "Restore",
+    "strategies.trash.restoring": "Restoring…",
+    "strategies.trash.purge": "Delete forever",
+    "strategies.trash.purgeTitle": "Delete forever?",
+    "strategies.trash.purgeBody":
+      "The strategy and all its backtest runs, trades and paper sessions are removed. This cannot be undone.",
+    "strategies.trash.purging": "Deleting…",
     // Markets
     "markets.title": "Markets",
     "markets.subtitle": "Binance Perpetuals · live",
@@ -119,8 +129,18 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "strategies.delete.aria": "Supprimer la stratégie",
     "strategies.delete.confirmTitle": "Supprimer cette stratégie ?",
     "strategies.delete.confirmBody":
-      "Ses backtests, transactions et sessions de paper trading seront également supprimés. Cette action est irréversible.",
+      "Elle est déplacée vers Supprimées récemment, avec ses backtests et sessions de paper trading. Vous pourrez la restaurer.",
     "strategies.delete.deleting": "Suppression…",
+    "strategies.trash": "Supprimées récemment",
+    "strategies.trash.empty": "Aucune suppression récente.",
+    "strategies.trash.deleted": "Supprimée",
+    "strategies.trash.restore": "Restaurer",
+    "strategies.trash.restoring": "Restauration…",
+    "strategies.trash.purge": "Supprimer définitivement",
+    "strategies.trash.purgeTitle": "Supprimer définitivement ?",
+    "strategies.trash.purgeBody":
+      "La stratégie et tous ses backtests, transactions et sessions de paper trading seront supprimés. Cette action est irréversible.",
+    "strategies.trash.purging": "Suppression…",
     "markets.title": "Marchés",
     "markets.subtitle": "Perpétuels Binance · en direct",
     "markets.intro":
@@ -187,8 +207,18 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "strategies.delete.aria": "删除策略",
     "strategies.delete.confirmTitle": "确定删除此策略？",
     "strategies.delete.confirmBody":
-      "其回测记录、交易和模拟交易会话也将一并删除。此操作无法撤销。",
+      "它将移至最近删除，并保留其回测记录和模拟交易会话。你可以从那里恢复。",
     "strategies.delete.deleting": "删除中…",
+    "strategies.trash": "最近删除",
+    "strategies.trash.empty": "最近没有删除任何策略。",
+    "strategies.trash.deleted": "已删除",
+    "strategies.trash.restore": "恢复",
+    "strategies.trash.restoring": "恢复中…",
+    "strategies.trash.purge": "永久删除",
+    "strategies.trash.purgeTitle": "确定永久删除？",
+    "strategies.trash.purgeBody":
+      "该策略及其所有回测记录、交易和模拟交易会话都将被删除。此操作无法撤销。",
+    "strategies.trash.purging": "删除中…",
     "markets.title": "市场",
     "markets.subtitle": "币安永续合约 · 实时",
     "markets.intro":

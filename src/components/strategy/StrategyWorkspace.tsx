@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AiBuilderPanel } from "./AiBuilderPanel";
 import { StrategyLogicPanel } from "./StrategyLogicPanel";
 import { GraphEditorOverlay } from "./GraphEditorOverlay";
+import { PythonEditorOverlay, PYTHON_TEMPLATE } from "./PythonEditorOverlay";
 import { BacktestPanel } from "./BacktestPanel";
 import { PaperTradingPanel } from "./PaperTradingPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -23,6 +24,8 @@ export type StrategyWorkspaceStrategy = {
   timeframe: string;
   nodes: unknown;
   edges: unknown;
+  language: string;
+  pythonCode: string | null;
 };
 
 const emptyGraph: StrategyGraph = { nodes: [], edges: [] };
@@ -144,6 +147,11 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const [hasPendingApply, setHasPendingApply] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>("backtest");
   const [graphEditorOpen, setGraphEditorOpen] = useState(false);
+  const [language, setLanguage] = useState(strategy.language ?? "graph");
+  const [pythonCode, setPythonCode] = useState(strategy.pythonCode ?? "");
+  const [pythonEditorOpen, setPythonEditorOpen] = useState(false);
+  const [pythonSaving, setPythonSaving] = useState(false);
+  const [pythonError, setPythonError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   // Editable timeframe — synced from strategy prop on mount/strategy change
@@ -214,6 +222,64 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   }, [graphEditorOpen]);
 
   const handleCancelDraft = () => setDraftGraph(null);
+
+  const persistStrategy = async (patch: Record<string, unknown>) => {
+    const res = await fetch(`/api/strategies/${strategy.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? `Save failed (${res.status})`);
+    }
+  };
+
+  const handleSavePython = async () => {
+    if (pythonSaving) return;
+    setPythonSaving(true);
+    setPythonError(null);
+    setSaveStatus("saving");
+    try {
+      await persistStrategy({ language: "python", pythonCode });
+      setLanguage("python");
+      setSaveStatus("saved");
+      setTimeout(() => setSaveStatus("idle"), 2500);
+    } catch (e) {
+      setPythonError(e instanceof Error ? e.message : "Save failed");
+      setSaveStatus("error");
+    } finally {
+      setPythonSaving(false);
+    }
+  };
+
+  /**
+   * Switching language only changes which authoring surface is live. The
+   * node graph and the Python source are stored side by side, so flipping
+   * back and forth never discards either one.
+   */
+  const handleLanguageChange = async (next: "graph" | "python") => {
+    if (next === language) return;
+    const previous = language;
+    setLanguage(next);
+    setSaveError(null);
+    setSaveStatus("saving");
+    try {
+      const seeded = next === "python" && !pythonCode.trim();
+      if (seeded) setPythonCode(PYTHON_TEMPLATE);
+      await persistStrategy({
+        language: next,
+        ...(seeded ? { pythonCode: PYTHON_TEMPLATE } : {}),
+      });
+      setSaveStatus("saved");
+      setTimeout(() => setSaveStatus("idle"), 2500);
+      if (next === "python") setPythonEditorOpen(true);
+    } catch (e) {
+      setLanguage(previous);
+      setSaveError(e instanceof Error ? e.message : "Failed to switch language");
+      setSaveStatus("error");
+    }
+  };
 
   const handleTimeframeChange = async (newTf: string) => {
     if (timeframeSavingRef.current || newTf === currentTimeframe) return;
@@ -334,6 +400,27 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           />
         </div>
         <div className="shrink-0 flex items-center gap-3">
+          <div
+            className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt p-0.5"
+            role="group"
+            aria-label="Strategy language"
+          >
+            {(["graph", "python"] as const).map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                onClick={() => handleLanguageChange(lang)}
+                aria-pressed={language === lang}
+                className={`rounded-[5px] px-2.5 py-1 text-[11px] font-semibold transition ${
+                  language === lang
+                    ? "bg-surface text-ink-1 shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                    : "text-ink-3 hover:text-ink-2"
+                }`}
+              >
+                {lang === "graph" ? "Graph" : "Python"}
+              </button>
+            ))}
+          </div>
           <SaveStatus status={saveStatus} />
           <button
             type="button"
@@ -384,12 +471,12 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               Delete “{strategy.name}”?
             </span>
             <span className="ml-2 text-ink-2">
-              Its backtest runs, trades and paper sessions are deleted too. This
-              cannot be undone.
+              It moves to Recently deleted, keeping its backtest runs and paper
+              sessions. You can restore it from the strategies list.
             </span>
             {paperSessionBusy && (
               <span className="ml-2 font-semibold text-warn">
-                A paper session is running — it will be stopped and removed.
+                A paper session is running — it will be stopped.
               </span>
             )}
           </div>
@@ -506,7 +593,11 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           {/* Strategy Logic Panel — collapsible, at bottom */}
           <StrategyLogicPanel
             graph={displayGraph}
-            onEdit={() => setGraphEditorOpen(true)}
+            onEdit={() =>
+              language === "python"
+                ? setPythonEditorOpen(true)
+                : setGraphEditorOpen(true)
+            }
           />
         </div>
       </div>
@@ -522,6 +613,18 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           onSaveError={onSaveError}
           onSavingChange={setIsCanvasSaving}
           onClose={() => setGraphEditorOpen(false)}
+        />
+      )}
+
+      {/* Python editor overlay */}
+      {pythonEditorOpen && (
+        <PythonEditorOverlay
+          code={pythonCode}
+          saving={pythonSaving}
+          error={pythonError}
+          onChange={setPythonCode}
+          onSave={handleSavePython}
+          onClose={() => setPythonEditorOpen(false)}
         />
       )}
     </div>

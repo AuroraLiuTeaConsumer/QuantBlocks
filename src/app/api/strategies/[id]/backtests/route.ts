@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateGraph } from "@/lib/strategy/validator";
-import { runBacktest, DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import { runBacktest, runSignalBacktest, DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import {
+  runPythonStrategy,
+  PythonDisabledError,
+  PythonStrategyError,
+} from "@/lib/python/run-strategy";
+import type { Action } from "@/lib/strategy/engine";
 import {
   runSplitBacktest,
+  runSignalSplitBacktest,
   canSplit,
   splitIndexFor,
   MIN_SEGMENT_BARS,
@@ -33,7 +40,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const strategy = await prisma.strategy.findUnique({ where: { id } });
+  const strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
   if (!strategy) {
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
@@ -43,12 +50,23 @@ export async function POST(
     edges: strategy.edges as StrategyGraph["edges"],
   };
 
-  const validation = validateGraph(graph);
-  if (!validation.valid) {
-    return NextResponse.json(
-      { error: "Invalid strategy graph", details: validation.errors },
-      { status: 400 },
-    );
+  const isPython = strategy.language === "python";
+
+  if (isPython) {
+    if (!strategy.pythonCode || !strategy.pythonCode.trim()) {
+      return NextResponse.json(
+        { error: "This strategy has no Python code yet." },
+        { status: 400 },
+      );
+    }
+  } else {
+    const validation = validateGraph(graph);
+    if (!validation.valid) {
+      return NextResponse.json(
+        { error: "Invalid strategy graph", details: validation.errors },
+        { status: 400 },
+      );
+    }
   }
 
   // ── Parse request body ──────────────────────────────────────────────────
@@ -199,7 +217,22 @@ export async function POST(
   try {
     // Run backtest (synchronous — fine for MVP dataset sizes)
     const runConfig = { ...config, fundingRates, timeframeMs };
-    const result = runBacktest(graph, candles, runConfig);
+
+    // A Python strategy decides orders in one pass over the series; the
+    // engine then fills and scores them exactly as it does a graph's.
+    let pythonSignals: Action[][] | null = null;
+    let pythonStdout = "";
+    let pythonWarnings: string[] = [];
+    if (isPython) {
+      const py = await runPythonStrategy(strategy.pythonCode as string, candles);
+      pythonSignals = py.actions;
+      pythonStdout = py.stdout;
+      pythonWarnings = py.warnings;
+    }
+
+    const result = pythonSignals
+      ? runSignalBacktest(pythonSignals, candles, runConfig)
+      : runBacktest(graph, candles, runConfig);
 
     // ── In-sample / out-of-sample segments ────────────────────────────────
     // Scored independently of the full-period run above, which stays the
@@ -209,7 +242,9 @@ export async function POST(
 
     if (wantSplit) {
       if (canSplit(candles.length, trainFraction)) {
-        const split = runSplitBacktest(graph, candles, runConfig, trainFraction);
+        const split = pythonSignals
+          ? runSignalSplitBacktest(pythonSignals, candles, runConfig, trainFraction)
+          : runSplitBacktest(graph, candles, runConfig, trainFraction);
         splitLog = {
           trainFraction: split.trainFraction,
           splitTime: split.splitTime,
@@ -266,6 +301,9 @@ export async function POST(
             // happen to be when it is read back.
             feeBps: config.feeBps,
             slippageBps: config.slippageBps,
+            language: strategy.language,
+            pythonStdout: pythonStdout || null,
+            pythonWarnings: pythonWarnings.length > 0 ? pythonWarnings : null,
           }),
         ),
       },
@@ -274,14 +312,27 @@ export async function POST(
     return NextResponse.json(updated, { status: 201 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
+    const isUserError =
+      err instanceof PythonStrategyError || err instanceof PythonDisabledError;
+    const traceback =
+      err instanceof PythonStrategyError ? (err.traceback ?? null) : null;
+    const stdout =
+      err instanceof PythonStrategyError ? (err.stdout ?? null) : null;
+
     await prisma.backtestRun.update({
       where: { id: run.id },
       data: {
         status: "failed",
-        log: JSON.parse(JSON.stringify({ error: message })),
+        log: JSON.parse(
+          JSON.stringify({ error: message, pythonTraceback: traceback, pythonStdout: stdout }),
+        ),
       },
     });
-    return NextResponse.json({ error: message }, { status: 500 });
+    // A syntax error or a disabled flag is the caller's to fix, not a crash.
+    return NextResponse.json(
+      { error: message, traceback, stdout },
+      { status: isUserError ? 400 : 500 },
+    );
   }
 }
 

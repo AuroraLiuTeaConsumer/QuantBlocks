@@ -1,6 +1,29 @@
 import { prisma } from "@/lib/prisma";
-import { compileGraph, step, createInitialState } from "@/lib/strategy/engine";
-import type { EngineState, Bar } from "@/lib/strategy/engine";
+import { compileGraph, step, stepSignals, createInitialState } from "@/lib/strategy/engine";
+import type { Action, EngineState, Bar } from "@/lib/strategy/engine";
+import { runPythonStrategy } from "@/lib/python/run-strategy";
+import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
+import { resolveInstrument, isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
+import type { Timeframe } from "@/lib/market-data/types";
+
+/**
+ * How much history a Python strategy is re-shown on each advance.
+ *
+ * Paper feeds bars a few at a time, but `generate_signals(bars)` wants a
+ * series. Rather than keeping a Python process alive between requests, the
+ * script is re-run over a trailing window whenever new bars arrive, and only
+ * the signals for the new bars are used. For a causal strategy that is exactly
+ * equivalent — the signal on bar i does not depend on bars after i — which is
+ * what the backtest's lookahead probes are there to establish.
+ *
+ * The window bounds the cost. A strategy whose indicators need more than this
+ * much warmup will see a shorter series here than in a backtest; 1500 bars
+ * covers everything in the built-in registry several times over.
+ */
+const PYTHON_HISTORY_BARS = 1500;
+
+/** Shorter than the backtest budget: this runs inside a ~1s poll. */
+const PYTHON_PAPER_TIMEOUT_MS = 10_000;
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import type { Prisma } from "@prisma/client";
 import { recordPaperBar } from "./metrics";
@@ -31,7 +54,8 @@ export type AdvanceResult =
     }
   | { kind: "noop" }
   | { kind: "skipped"; reason: "not-running" | "lock-lost-all-retries" }
-  | { kind: "skipped"; reason: "compile-error"; errors: import("@/lib/strategy/engine/types").CompileError[] };
+  | { kind: "skipped"; reason: "compile-error"; errors: import("@/lib/strategy/engine/types").CompileError[] }
+  | { kind: "skipped"; reason: "python-error"; message: string };
 
 export type AdvanceBar = {
   openTime: Date;
@@ -85,6 +109,64 @@ async function persistTrades(
   }
 }
 
+/**
+ * Run the strategy's Python over a trailing window and return the orders for
+ * `bars` only, aligned one-to-one.
+ *
+ * Returns null when the window could not be loaded, which the caller treats as
+ * "no new bars processed" rather than an error — the next poll retries.
+ */
+async function pythonSignalsForBars(
+  code: string,
+  instrument: string,
+  timeframe: string,
+  bars: AdvanceBar[],
+): Promise<Action[][] | null> {
+  const mapping = resolveInstrument(instrument);
+  if (!mapping || !isTimeframe(timeframe)) return null;
+  const tf = timeframe as Timeframe;
+  const tfMs = TIMEFRAME_MS[tf];
+
+  const lastMs = bars[bars.length - 1].openTime.getTime();
+  const repo = getTimescaleRepo();
+  const candles = await repo.queryCandles({
+    exchange: mapping.exchange,
+    symbol: mapping.symbol,
+    timeframe: tf,
+    startTime: new Date(lastMs - PYTHON_HISTORY_BARS * tfMs),
+    // +1ms so the newest bar is inside the range whether the repo treats the
+    // bound as inclusive or exclusive.
+    endTime: new Date(lastMs + 1),
+    limit: PYTHON_HISTORY_BARS + bars.length + 10,
+  });
+  if (candles.length === 0) return null;
+
+  const py = await runPythonStrategy(
+    code,
+    candles.map((c) => ({
+      time: c.openTime.toISOString(),
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume ?? 0,
+    })),
+    // The probes cost extra passes and the backtest already runs them; paying
+    // for that on every poll would be wasteful.
+    { lookaheadCheck: false, timeoutMs: PYTHON_PAPER_TIMEOUT_MS },
+  );
+
+  const indexByTime = new Map<number, number>();
+  candles.forEach((c, i) => indexByTime.set(c.openTime.getTime(), i));
+
+  // A bar missing from the window (a gap in stored candles) gets no orders
+  // rather than borrowing another bar's.
+  return bars.map((b) => {
+    const idx = indexByTime.get(b.openTime.getTime());
+    return idx === undefined ? [] : (py.actions[idx] ?? []);
+  });
+}
+
 export async function advanceSession(
   sessionId: string,
   candidateBars: AdvanceBar[],
@@ -100,7 +182,9 @@ export async function advanceSession(
       include: { strategy: true },
     });
 
-    if (!session || session.status !== "running") {
+    // A soft-deleted strategy's session is stopped at delete time; this is
+    // the backstop for one that slipped through (e.g. started concurrently).
+    if (!session || session.status !== "running" || session.strategy.deletedAt != null) {
       return { kind: "skipped", reason: "not-running" };
     }
 
@@ -118,9 +202,39 @@ export async function advanceSession(
       nodes: session.strategy.nodes as StrategyGraph["nodes"],
       edges: session.strategy.edges as StrategyGraph["edges"],
     };
-    const compiled = compileGraph(graph);
-    if (!compiled.ok) {
-      return { kind: "skipped", reason: "compile-error", errors: compiled.errors };
+    const isPython = session.strategy.language === "python";
+
+    // Graph strategies compile up front; Python strategies produce their
+    // orders for this batch in one call before the bar loop.
+    let compiled: ReturnType<typeof compileGraph> | null = null;
+    let pySignals: Action[][] | null = null;
+
+    if (isPython) {
+      const code = session.strategy.pythonCode;
+      if (!code || !code.trim()) {
+        return { kind: "skipped", reason: "python-error", message: "This strategy has no Python code." };
+      }
+      try {
+        pySignals = await pythonSignalsForBars(
+          code,
+          session.instrument,
+          session.timeframe,
+          filteredBars,
+        );
+      } catch (err) {
+        return {
+          kind: "skipped",
+          reason: "python-error",
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
+      // No history window yet — leave the cursor alone and retry next poll.
+      if (!pySignals) return { kind: "noop" };
+    } else {
+      compiled = compileGraph(graph);
+      if (!compiled.ok) {
+        return { kind: "skipped", reason: "compile-error", errors: compiled.errors };
+      }
     }
 
     // Collect indicator node descriptors once per advance call so we can
@@ -147,7 +261,8 @@ export async function advanceSession(
     let lastBar: LastBar | null = null;
     let newBarCursor: Date | null = session.barCursor ?? null;
 
-    for (const rb of filteredBars) {
+    for (let barIdx = 0; barIdx < filteredBars.length; barIdx++) {
+      const rb = filteredBars[barIdx];
       const bar: Bar = {
         timeSec: Math.floor(rb.openTime.getTime() / 1000),
         open: rb.open,
@@ -158,7 +273,10 @@ export async function advanceSession(
       newBarCursor = rb.openTime;
 
       const previousEquity = engineState.equity;
-      const result = step(compiled.value, bar, engineState);
+      const result =
+        pySignals !== null
+          ? stepSignals(bar, engineState, pySignals[barIdx] ?? [])
+          : step((compiled as { ok: true; value: import("@/lib/strategy/engine").ExecutableGraph }).value, bar, engineState);
       engineState = result.state;
       engineState.performance = recordPaperBar(
         engineState.performance,

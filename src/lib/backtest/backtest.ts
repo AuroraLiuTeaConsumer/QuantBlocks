@@ -3,8 +3,12 @@ import {
   compileGraph,
   createInitialState,
   step,
+  stepSignals,
   forceClose,
+  type Action,
   type Bar,
+  type EngineState,
+  type StepResult,
   type TradeEvent,
 } from "../strategy/engine";
 import { computeMetrics } from "./metrics";
@@ -111,15 +115,58 @@ export function runBacktest(
   if (!compiled.ok) {
     throw new Error(compiled.errors.map((e) => e.message).join("; "));
   }
-
   const stepOpts = { slippageBps: config.slippageBps };
+  return simulate(
+    (bar, state) => step(compiled.value, bar, state, stepOpts),
+    candles,
+    config,
+  );
+}
+
+/**
+ * Advance one bar. The graph engine and an external signal source (a Python
+ * strategy) both plug in here, which is what keeps their results comparable:
+ * everything after the decision — fills, fees, slippage, SL/TP, funding,
+ * metrics — is this one code path.
+ */
+type BarAdvance = (bar: Bar, state: EngineState, absIndex: number) => StepResult;
+
+/**
+ * Run a backtest from per-bar orders decided outside the graph engine.
+ *
+ * `signals[i]` holds the orders decided on `candles[i]`; like the graph path
+ * they fill at the next bar's open.
+ */
+export function runSignalBacktest(
+  signals: Action[][],
+  candles: Candle[],
+  config: BacktestConfig = DEFAULT_CONFIG,
+): BacktestResult {
+  if (signals.length !== candles.length) {
+    throw new Error(
+      `Signal/candle length mismatch: ${signals.length} signals for ${candles.length} candles.`,
+    );
+  }
+  const stepOpts = { slippageBps: config.slippageBps };
+  return simulate(
+    (bar, state, i) => stepSignals(bar, state, signals[i] ?? [], stepOpts),
+    candles,
+    config,
+  );
+}
+
+function simulate(
+  advance: BarAdvance,
+  candles: Candle[],
+  config: BacktestConfig,
+): BacktestResult {
   const warmupBars = Math.max(0, Math.min(config.warmupBars ?? 0, candles.length));
 
   let state = createInitialState(config.initialCapital);
 
   // ── Warmup: prime indicator state without scoring anything ──────────────
   for (let i = 0; i < warmupBars; i++) {
-    state = step(compiled.value, candleToBar(candles[i]), state, stepOpts).state;
+    state = advance(candleToBar(candles[i]), state, i).state;
   }
   if (warmupBars > 0) {
     // Drop trading state accumulated during warmup, but keep indicator,
@@ -154,7 +201,7 @@ export function runBacktest(
   for (let i = 0; i < scored.length; i++) {
     const candle = scored[i];
     const bar = candleToBar(candle);
-    const result = step(compiled.value, bar, state, stepOpts);
+    const result = advance(bar, state, warmupBars + i);
     state = result.state;
 
     for (const evt of result.events) {

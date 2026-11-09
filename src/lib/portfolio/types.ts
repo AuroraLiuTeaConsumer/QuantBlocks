@@ -21,6 +21,8 @@ export type EnrichedStrategy = {
   nodes: number;
   createdAt: string;
   updatedAt: string;
+  /** ISO timestamp when the strategy was moved to the trash; null when live. */
+  deletedAt: string | null;
   status: StrategyStatus;
   /** Where the metrics were sourced from (paper session or backtest run). */
   source: MetricSource;

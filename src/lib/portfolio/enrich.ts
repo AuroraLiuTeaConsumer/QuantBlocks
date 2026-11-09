@@ -26,6 +26,7 @@ type StrategyRow = {
   nodes: unknown;
   createdAt: Date;
   updatedAt: Date;
+  deletedAt?: Date | null;
 };
 
 /**
@@ -148,6 +149,7 @@ export function enrichStrategies(input: {
       nodes,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
+      deletedAt: s.deletedAt ? s.deletedAt.toISOString() : null,
     };
 
     const session = bestSession.get(s.id);

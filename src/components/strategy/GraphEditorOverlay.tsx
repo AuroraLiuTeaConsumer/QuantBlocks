@@ -39,7 +39,8 @@ export function GraphEditorOverlay({
           Edit Strategy Logic
         </span>
         <span className="text-[11.5px] text-ink-3 ml-1">
-          Drag nodes from the palette · connect ports · changes autosave
+          Drag nodes from the palette · connect ports · ✕ or Delete removes a
+          node · changes autosave
         </span>
         <div className="flex-1" />
         <button

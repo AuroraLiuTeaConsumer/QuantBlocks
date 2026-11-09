@@ -10,7 +10,11 @@ export default async function StrategyDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const strategy = await prisma.strategy.findUnique({ where: { id } });
+  // A trashed strategy is a 404 here: it is restorable from /strategies,
+  // not editable in place.
+  const strategy = await prisma.strategy.findFirst({
+    where: { id, deletedAt: null },
+  });
 
   if (!strategy) notFound();
 
@@ -24,6 +28,8 @@ export default async function StrategyDetailPage({
         timeframe: strategy.timeframe,
         nodes: strategy.nodes,
         edges: strategy.edges,
+        language: strategy.language,
+        pythonCode: strategy.pythonCode,
       }}
     />
   );

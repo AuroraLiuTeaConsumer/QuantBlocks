@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES } from "@/lib/market-data/types";
 
+const LANGUAGES = ["graph", "python"] as const;
+function isLanguage(v: unknown): v is (typeof LANGUAGES)[number] {
+  return typeof v === "string" && (LANGUAGES as readonly string[]).includes(v);
+}
+
 // GET /api/strategies/:id
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const strategy = await prisma.strategy.findUnique({ where: { id } });
+  const strategy = await prisma.strategy.findFirst({
+    where: { id, deletedAt: null },
+  });
   if (!strategy) {
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
@@ -16,7 +23,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
-  const { name, description, timeframe, nodes, edges } = body;
+  const { name, description, timeframe, nodes, edges, language, pythonCode } = body;
+
+  if (language !== undefined && !isLanguage(language)) {
+    return NextResponse.json(
+      { error: "Invalid language. Must be one of: " + LANGUAGES.join(", ") },
+      { status: 400 },
+    );
+  }
 
   if (timeframe !== undefined && !isTimeframe(timeframe)) {
     return NextResponse.json(
@@ -25,7 +39,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     );
   }
 
-  const existing = await prisma.strategy.findUnique({ where: { id } });
+  const existing = await prisma.strategy.findFirst({
+    where: { id, deletedAt: null },
+  });
   if (!existing) {
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
@@ -54,22 +70,56 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       ...(timeframe !== undefined && { timeframe }),
       ...(nodes !== undefined && { nodes }),
       ...(edges !== undefined && { edges }),
+      ...(language !== undefined && { language }),
+      ...(pythonCode !== undefined && { pythonCode }),
     },
   });
 
   return NextResponse.json(strategy);
 }
 
-// DELETE /api/strategies/:id
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+/**
+ * DELETE /api/strategies/:id
+ *
+ * Moves the strategy to the trash by stamping `deletedAt`. It disappears from
+ * the app but its backtest runs, trades and paper sessions are left untouched,
+ * so a restore brings the whole history back.
+ *
+ * `?permanent=1` removes it and all of that for good — the cascade in the
+ * schema does the rest. Only reachable from the trash list in the UI.
+ */
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const permanent = req.nextUrl.searchParams.get("permanent") === "1";
+
   const existing = await prisma.strategy.findUnique({ where: { id } });
   if (!existing) {
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
-  await prisma.strategy.delete({ where: { id } });
-  return NextResponse.json({ deleted: true });
+
+  if (permanent) {
+    await prisma.strategy.delete({ where: { id } });
+    return NextResponse.json({ deleted: true, permanent: true });
+  }
+
+  if (existing.deletedAt != null) {
+    // Already in the trash — nothing to do, and reporting success keeps a
+    // double-click from surfacing a spurious error.
+    return NextResponse.json({ deleted: true, deletedAt: existing.deletedAt });
+  }
+
+  // Stop any live paper session first. The strategy row survives a soft
+  // delete, so without this the session would keep advancing bars for a
+  // strategy the user believes is gone. Restoring does not restart it.
+  const [, updated] = await prisma.$transaction([
+    prisma.paperSession.updateMany({
+      where: { strategyId: id, status: "running" },
+      data: { status: "stopped" },
+    }),
+    prisma.strategy.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    }),
+  ]);
+  return NextResponse.json({ deleted: true, deletedAt: updated.deletedAt });
 }

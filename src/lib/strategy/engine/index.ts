@@ -14,7 +14,7 @@
  */
 
 export { compileGraph } from "./compile";
-export { createInitialState, step, forceClose } from "./runtime";
+export { createInitialState, step, stepSignals, forceClose } from "./runtime";
 export type {
   Bar,
   ExecutableGraph,

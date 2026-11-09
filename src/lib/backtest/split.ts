@@ -13,9 +13,10 @@
  * at the first scored bar; those bars are neither traded nor scored.
  */
 
-import { runBacktest, DEFAULT_CONFIG } from "./backtest";
+import { runBacktest, runSignalBacktest, DEFAULT_CONFIG } from "./backtest";
 import type { BacktestConfig, BacktestResult, Candle } from "./backtest";
 import type { StrategyGraph } from "../strategy/graphTypes";
+import type { Action } from "../strategy/engine";
 
 /** Fraction of the series used for the in-sample (train) segment. */
 export const DEFAULT_TRAIN_FRACTION = 0.7;
@@ -109,6 +110,71 @@ export function runSplitBacktest(
 
   const train = runBacktest(graph, trainCandles, { ...config, warmupBars: 0 });
   const test = runBacktest(graph, testCandles, { ...config, warmupBars });
+
+  return {
+    trainFraction,
+    splitIndex,
+    splitTime: candles[splitIndex].time,
+    train: {
+      label: "train",
+      startTime: trainCandles[0].time,
+      endTime: trainCandles[trainCandles.length - 1].time,
+      barCount: trainCandles.length,
+      warmupBars: 0,
+      result: train,
+    },
+    test: {
+      label: "test",
+      startTime: candles[splitIndex].time,
+      endTime: candles[candles.length - 1].time,
+      barCount: candles.length - splitIndex,
+      warmupBars,
+      result: test,
+    },
+  };
+}
+
+/**
+ * Train/test split for a strategy whose orders were decided outside the graph
+ * engine — currently a Python strategy.
+ *
+ * The signals are computed once over the whole series and then sliced per
+ * segment, rather than re-running the script per segment. For a causal
+ * strategy those are the same thing by definition: a signal that only looks
+ * backwards does not care whether later bars were passed in. For a strategy
+ * that is NOT causal they would differ, but such a strategy's out-of-sample
+ * numbers are meaningless anyway — which is why the runner's lookahead probes
+ * run before this is ever reached.
+ */
+export function runSignalSplitBacktest(
+  signals: Action[][],
+  candles: Candle[],
+  config: BacktestConfig = DEFAULT_CONFIG,
+  trainFraction: number = DEFAULT_TRAIN_FRACTION,
+): SplitBacktestResult {
+  if (signals.length !== candles.length) {
+    throw new Error(
+      `Signal/candle length mismatch: ${signals.length} signals for ${candles.length} candles.`,
+    );
+  }
+  if (!canSplit(candles.length, trainFraction)) {
+    throw new InsufficientSplitDataError(candles.length, trainFraction);
+  }
+
+  const splitIndex = splitIndexFor(candles.length, trainFraction);
+  const warmupBars = Math.min(DEFAULT_WARMUP_BARS, splitIndex);
+
+  const trainCandles = candles.slice(0, splitIndex);
+  const testCandles = candles.slice(splitIndex - warmupBars);
+
+  const train = runSignalBacktest(signals.slice(0, splitIndex), trainCandles, {
+    ...config,
+    warmupBars: 0,
+  });
+  const test = runSignalBacktest(signals.slice(splitIndex - warmupBars), testCandles, {
+    ...config,
+    warmupBars,
+  });
 
   return {
     trainFraction,

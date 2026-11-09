@@ -58,7 +58,7 @@ export async function GET(
 ) {
   const { id } = await params;
 
-  const strategy = await prisma.strategy.findUnique({ where: { id } });
+  const strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
   if (!strategy) {
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }

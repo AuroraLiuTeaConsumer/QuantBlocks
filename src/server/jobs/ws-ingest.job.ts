@@ -185,6 +185,7 @@ function connect(symbols: string[], timeframes: string[]) {
             high: candle.high,
             low: candle.low,
             close: candle.close,
+            volume: candle.volume,
           }),
         )
         .catch((err: unknown) => {

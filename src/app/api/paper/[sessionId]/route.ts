@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { toSnapshot } from "@/lib/paper/engine";
 import type { SessionRow } from "@/lib/paper/engine";
-import { advanceSession } from "@/lib/paper/advance";
+import { advanceSession, type AdvanceBar } from "@/lib/paper/advance";
 import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
 import { resolveInstrument, isTimeframe } from "@/lib/market-data/types";
 import type { Timeframe } from "@/lib/market-data/types";
@@ -40,9 +40,7 @@ export async function GET(
 
   // ── Fetch the next batch of real candles ──────────────────────────────────
 
-  type RealBar = { openTime: Date; open: number; high: number; low: number; close: number };
-
-  let realBars: RealBar[] = [];
+  let realBars: AdvanceBar[] = [];
   let dbError = false;
 
   try {
@@ -64,6 +62,7 @@ export async function GET(
       high: c.high,
       low: c.low,
       close: c.close,
+      volume: c.volume,
     }));
   } catch {
     dbError = true;

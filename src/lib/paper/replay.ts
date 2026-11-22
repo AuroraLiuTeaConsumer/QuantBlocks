@@ -102,6 +102,7 @@ export async function runReplayPump(
           high: c.high,
           low: c.low,
           close: c.close,
+          volume: c.volume,
         }));
         const result = await advanceSession(sessionId, bars);
         if (result.kind === "advanced") {

@@ -275,7 +275,8 @@ function simulate(
     const exitPrice = evt.exitPrice;
     const exitFee = exitPrice * evt.qty * (config.feeBps / 10_000);
     cumulativeFees += exitFee;
-    const netPnl = round(evt.pnl - exitFee);
+    const entryFee = evt.entryPrice * evt.qty * (config.feeBps / 10_000);
+    const netPnl = round(evt.pnl - entryFee - exitFee);
     const exitTime = new Date(evt.timeSec * 1000).toISOString();
     const reasonClose = mapCloseReason(evt);
 

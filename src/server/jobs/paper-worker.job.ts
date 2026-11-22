@@ -117,6 +117,7 @@ subscriber.on("message", async (_channel: string, raw: string) => {
       high: msg.high,
       low: msg.low,
       close: msg.close,
+      volume: msg.volume,
     };
 
     for (const sessionId of sessionIds) {
@@ -183,6 +184,7 @@ async function catchUpSweep(): Promise<void> {
         high: c.high,
         low: c.low,
         close: c.close,
+        volume: c.volume,
       }));
 
       trackStart();

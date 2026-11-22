@@ -49,9 +49,9 @@ export async function POST(
     }
   }
 
-  // Delete all trades for this session and reset fields
-  const [, updated] = await prisma.$transaction([
-    prisma.paperTrade.deleteMany({ where: { sessionId } }),
+  // Lock/update the session before touching trades, matching advance and stop.
+  // Otherwise an in-flight advance can insert a trade after our delete.
+  const [updated] = await prisma.$transaction([
     prisma.paperSession.update({
       where: { id: sessionId },
       data: {
@@ -69,6 +69,7 @@ export async function POST(
         startedAt: null,
       },
     }),
+    prisma.paperTrade.deleteMany({ where: { sessionId } }),
   ]);
 
   return NextResponse.json(toSnapshot(updated as unknown as SessionRow));

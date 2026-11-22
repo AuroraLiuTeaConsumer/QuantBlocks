@@ -16,6 +16,7 @@ export type CandleMsg = {
   high: number;
   low: number;
   close: number;
+  volume: number;
 };
 
 export function encodeCandleMsg(c: {
@@ -27,6 +28,7 @@ export function encodeCandleMsg(c: {
   high: number;
   low: number;
   close: number;
+  volume: number;
 }): string {
   return JSON.stringify({ v: 1, ...c });
 }
@@ -45,7 +47,10 @@ export function decodeCandleMsg(raw: string): CandleMsg | null {
       typeof obj["open"] !== "number" ||
       typeof obj["high"] !== "number" ||
       typeof obj["low"] !== "number" ||
-      typeof obj["close"] !== "number"
+      typeof obj["close"] !== "number" ||
+      typeof obj["volume"] !== "number" ||
+      !Number.isFinite(obj["volume"]) ||
+      obj["volume"] < 0
     ) {
       return null;
     }

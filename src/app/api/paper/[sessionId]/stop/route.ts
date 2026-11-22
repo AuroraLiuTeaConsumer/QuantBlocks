@@ -13,81 +13,87 @@ export async function POST(
 ) {
   const { sessionId } = await params;
 
-  const session = await prisma.paperSession.findUnique({
-    where: { id: sessionId },
-  });
+  return prisma.$transaction(async (tx) => {
+    // Use the same session-first lock order as advanceSession. Read only after
+    // acquiring the lock so a concurrent advance cannot be overwritten by a
+    // stop computed from stale position/equity state.
+    await tx.$queryRaw`SELECT "id" FROM "PaperSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+    const session = await tx.paperSession.findUnique({
+      where: { id: sessionId },
+    });
 
-  if (!session) {
-    return NextResponse.json({ error: "Session not found" }, { status: 404 });
-  }
+    if (!session) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
 
-  if (session.status !== "running") {
-    return NextResponse.json(
-      { error: `Cannot stop session with status "${session.status}"` },
-      { status: 400 },
-    );
-  }
-
-  // Force-close any open position via the engine
-  const engineState = session.engineState as unknown as EngineState | null;
-  let updateData: Record<string, unknown> = { status: "stopped" };
-
-  if (engineState?.position) {
-    const bar: Bar = {
-      timeSec: Math.floor(Date.now() / 1000),
-      open: session.lastPrice,
-      high: session.lastPrice,
-      low: session.lastPrice,
-      close: session.lastPrice,
-    };
-    const previousEquity = engineState.equity;
-    const { state: closedState, event } = forceClose(engineState, bar);
-    if (event?.kind === "CLOSED") {
-      // recordPaperBar (not recordPaperClose) so the equity swing from the
-      // forced position close is captured in returnSum/maxDrawdownPct for
-      // Sharpe, Sortino, and Calmar — not just the trade win/loss counters.
-      closedState.performance = recordPaperBar(
-        closedState.performance,
-        closedState.initialEquity,
-        previousEquity,
-        closedState.equity,
-        session.lastPrice,
-        [event.pnl],
+    if (session.status !== "running") {
+      return NextResponse.json(
+        { error: `Cannot stop session with status "${session.status}"` },
+        { status: 400 },
       );
     }
 
-    updateData = {
-      status: "stopped",
-      equity: closedState.equity,
-      realizedPnl: closedState.realizedPnl,
-      unrealizedPnl: 0,
-      positionSide: null,
-      positionQty: 0,
-      positionEntryPrice: null,
-      positionOpenedAt: null,
-      engineState: JSON.parse(JSON.stringify(closedState)) as Prisma.InputJsonValue,
-    };
+    // Force-close any open position via the engine
+    const engineState = session.engineState as unknown as EngineState | null;
+    let updateData: Record<string, unknown> = { status: "stopped" };
 
-    // Update the existing open PaperTrade record with exit data.
-    // forceClose always closes a position that was opened in a previous poll,
-    // so the open record already exists in DB (exitTime IS NULL). We update it
-    // in place rather than creating a duplicate closed record.
-    if (event && event.kind === "CLOSED") {
-      await prisma.paperTrade.updateMany({
-        where: { sessionId, exitTime: null },
-        data: {
-          exitTime: new Date(event.timeSec * 1000),
-          exitPrice: event.exitPrice,
-          pnl: event.pnl,
-        },
-      });
+    if (engineState?.position) {
+      const bar: Bar = {
+        timeSec: Math.floor(Date.now() / 1000),
+        open: session.lastPrice,
+        high: session.lastPrice,
+        low: session.lastPrice,
+        close: session.lastPrice,
+      };
+      const previousEquity = engineState.equity;
+      const { state: closedState, event } = forceClose(engineState, bar);
+      if (event?.kind === "CLOSED") {
+        // recordPaperBar (not recordPaperClose) so the equity swing from the
+        // forced position close is captured in returnSum/maxDrawdownPct for
+        // Sharpe, Sortino, and Calmar — not just the trade win/loss counters.
+        closedState.performance = recordPaperBar(
+          closedState.performance,
+          closedState.initialEquity,
+          previousEquity,
+          closedState.equity,
+          session.lastPrice,
+          [event.pnl],
+        );
+      }
+
+      updateData = {
+        status: "stopped",
+        equity: closedState.equity,
+        realizedPnl: closedState.realizedPnl,
+        unrealizedPnl: 0,
+        positionSide: null,
+        positionQty: 0,
+        positionEntryPrice: null,
+        positionOpenedAt: null,
+        engineState: JSON.parse(JSON.stringify(closedState)) as Prisma.InputJsonValue,
+      };
+
+      // Update the existing open PaperTrade record with exit data.
+      // forceClose always closes a position that was opened in a previous poll,
+      // so the open record already exists in DB (exitTime IS NULL). We update it
+      // in place rather than creating a duplicate closed record.
+      if (event && event.kind === "CLOSED") {
+        await tx.paperTrade.updateMany({
+          where: { sessionId, exitTime: null },
+          data: {
+            exitTime: new Date(event.timeSec * 1000),
+            exitPrice: event.exitPrice,
+            pnl: event.pnl,
+          },
+        });
+      }
     }
-  }
 
-  const updated = await prisma.paperSession.update({
-    where: { id: sessionId },
-    data: { ...updateData, replaySpeed: null, replayUntil: null },
+    const updated = await tx.paperSession.update({
+      where: { id: sessionId },
+      data: { ...updateData, replaySpeed: null, replayUntil: null },
+    });
+
+    return NextResponse.json(toSnapshot(updated as unknown as SessionRow));
   });
-
-  return NextResponse.json(toSnapshot(updated as unknown as SessionRow));
 }

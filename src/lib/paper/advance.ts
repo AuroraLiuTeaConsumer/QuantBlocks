@@ -58,6 +58,7 @@ export type AdvanceResult =
   | { kind: "skipped"; reason: "python-error"; message: string };
 
 export type AdvanceBar = {
+  volume: number;
   openTime: Date;
   open: number;
   high: number;
@@ -77,35 +78,24 @@ type TradeData = {
 };
 
 async function persistTrades(
+  tx: Prisma.TransactionClient,
   sessionId: string,
   tradesToCreate: TradeData[],
   prevPollCloses: Array<{ exitTime: Date; exitPrice: number; pnl: number }>,
 ): Promise<void> {
-  let prevOpenTradeId: string | null = null;
   if (prevPollCloses.length > 0) {
-    const open = await prisma.paperTrade.findFirst({
+    const open = await tx.paperTrade.findFirst({
       where: { sessionId, exitTime: null },
       select: { id: true },
     });
-    prevOpenTradeId = open?.id ?? null;
+    if (!open) throw new Error(`Missing open trade for paper session ${sessionId}`);
+    await tx.paperTrade.update({
+      where: { id: open.id },
+      data: prevPollCloses[0],
+    });
   }
-
-  if (tradesToCreate.length > 0 || (prevPollCloses.length > 0 && prevOpenTradeId != null)) {
-    await prisma.$transaction([
-      ...(prevPollCloses.length > 0 && prevOpenTradeId != null
-        ? [
-            prisma.paperTrade.update({
-              where: { id: prevOpenTradeId },
-              data: {
-                exitTime: prevPollCloses[0].exitTime,
-                exitPrice: prevPollCloses[0].exitPrice,
-                pnl: prevPollCloses[0].pnl,
-              },
-            }),
-          ]
-        : []),
-      ...tradesToCreate.map((t) => prisma.paperTrade.create({ data: t })),
-    ]);
+  if (tradesToCreate.length > 0) {
+    await tx.paperTrade.createMany({ data: tradesToCreate });
   }
 }
 
@@ -269,6 +259,7 @@ export async function advanceSession(
         high: rb.high,
         low: rb.low,
         close: rb.close,
+        volume: rb.volume,
       };
       newBarCursor = rb.openTime;
 
@@ -377,17 +368,18 @@ export async function advanceSession(
       engineState: JSON.parse(JSON.stringify(engineState)) as Prisma.InputJsonValue,
     };
 
-    // Guard B — optimistic lock with status guard
-    const updatedCount = await prisma.paperSession.updateMany({
-      where: { id: sessionId, updatedAt: session.updatedAt, status: "running" },
-      data: { ...updates, updatedAt: now },
+    // The conditional update locks the session row until commit. Trades and
+    // cursor advance together; a failed write rolls back both for safe retry.
+    const committed = await prisma.$transaction(async (tx) => {
+      const updatedCount = await tx.paperSession.updateMany({
+        where: { id: sessionId, updatedAt: session.updatedAt, barCursor: session.barCursor, status: "running" },
+        data: { ...updates, updatedAt: now },
+      });
+      if (updatedCount.count === 0) return false;
+      await persistTrades(tx, sessionId, tradesToCreate, prevPollCloses);
+      return true;
     });
-
-    if (updatedCount.count === 0) {
-      continue;
-    }
-
-    await persistTrades(sessionId, tradesToCreate, prevPollCloses);
+    if (!committed) continue;
 
     return {
       kind: "advanced",

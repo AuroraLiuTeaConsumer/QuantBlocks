@@ -150,6 +150,18 @@ export function step(
       }
     }
 
+    // All cross nodes must see the same previous-bar snapshot, including
+    // when multiple crosses share one or both source series.
+    for (const nodeId of exec.order) {
+      const node = exec.nodes[nodeId];
+      if (node.type !== "cross") continue;
+      for (const input of node.inputs) {
+        const key = sourceValueKey(input);
+        const value = s.nodeValues[key];
+        s.prevSeries[key] = typeof value === "number" ? value : null;
+      }
+    }
+
     // Collect triggered actions (edge-trigger: false→true for action nodes)
     const rawActions: Action[] = [];
 
@@ -283,10 +295,6 @@ function evaluateNode(
 
       const aPrev = aSourceId ? (state.prevSeries[aSourceId] ?? null) : null;
       const bPrev = bSourceId ? (state.prevSeries[bSourceId] ?? null) : null;
-
-      // Store current for next bar
-      if (aSourceId) state.prevSeries[aSourceId] = aCur;
-      if (bSourceId) state.prevSeries[bSourceId] = bCur;
 
       if (aCur === null || bCur === null || aPrev === null || bPrev === null) return false;
 
@@ -461,7 +469,12 @@ function checkRisk(s: EngineState, bar: Bar, slippageBps: number): TradeEvent | 
 
   const level = slHit ? pos.slPrice! : pos.tpPrice!;
   const reason: "stopLoss" | "takeProfit" = slHit ? "stopLoss" : "takeProfit";
-  const exitPrice = applySlippage(level, pos.side === "long" ? "sell" : "buy", slippageBps);
+  // A stop becomes a market exit: a gap through it fills at the worse
+  // opening price, never at a level the market has already skipped.
+  const referencePrice = slHit
+    ? (pos.side === "long" ? Math.min(level, bar.open) : Math.max(level, bar.open))
+    : level;
+  const exitPrice = applySlippage(referencePrice, pos.side === "long" ? "sell" : "buy", slippageBps);
 
   return closePosition(s, exitPrice, bar.timeSec, reason);
 }

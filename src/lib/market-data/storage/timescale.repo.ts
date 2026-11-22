@@ -208,6 +208,41 @@ export class TimescaleRepository {
   }
 
   /**
+   * Fetch candles for many symbols in one round trip, ordered by symbol then
+   * open_time ascending.
+   *
+   * A cross-market backtest needs several hundred series at once; issuing one
+   * query per symbol turns a single scan into hundreds of round trips. The
+   * rows come back grouped by symbol so the caller can slice them without
+   * sorting again.
+   */
+  async queryCandlesMulti(query: {
+    exchange: Exchange;
+    symbols: string[];
+    timeframe: Timeframe;
+    startTime: Date;
+    endTime: Date;
+  }): Promise<Candle[]> {
+    const { exchange, symbols, timeframe, startTime, endTime } = query;
+    if (symbols.length === 0) return [];
+
+    const result = await this.pool.query<CandleRow>(
+      `SELECT open_time, exchange, symbol, timeframe,
+              open, high, low, close, volume, quote_volume, trade_count
+       FROM   candles
+       WHERE  exchange  = $1
+         AND  symbol    = ANY($2::text[])
+         AND  timeframe = $3
+         AND  open_time >= $4
+         AND  open_time <  $5
+       ORDER  BY symbol ASC, open_time ASC`,
+      [exchange, symbols, timeframe, startTime, endTime],
+    );
+
+    return result.rows.map(rowToCandle);
+  }
+
+  /**
    * Fetch OHLC candles aggregated into fixed-width time buckets across
    * [startTime, endTime), ordered ascending.
    *
@@ -397,6 +432,36 @@ export class TimescaleRepository {
     }
 
     const result = await this.pool.query<FundingRateRow>(sql, params);
+    return result.rows.map(rowToFundingRate);
+  }
+
+  /**
+   * Fetch funding events for many symbols in one round trip.
+   *
+   * The same reason as `queryCandlesMulti`, only sharper: funding_rates is
+   * partitioned finely, so every query plans across a large number of chunks.
+   * Asking once for 500 symbols pays that cost once instead of 500 times.
+   */
+  async queryFundingRatesMulti(query: {
+    exchange: Exchange;
+    symbols: string[];
+    startTime: Date;
+    endTime: Date;
+  }): Promise<FundingRate[]> {
+    const { exchange, symbols, startTime, endTime } = query;
+    if (symbols.length === 0) return [];
+
+    const result = await this.pool.query<FundingRateRow>(
+      `SELECT funding_time, exchange, symbol, funding_rate, mark_price
+       FROM   funding_rates
+       WHERE  exchange     = $1
+         AND  symbol       = ANY($2::text[])
+         AND  funding_time >= $3
+         AND  funding_time <  $4
+       ORDER  BY symbol ASC, funding_time ASC`,
+      [exchange, symbols, startTime, endTime],
+    );
+
     return result.rows.map(rowToFundingRate);
   }
 

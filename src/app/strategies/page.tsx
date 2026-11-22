@@ -146,7 +146,7 @@ function TrashCard({
       <div className="ml-3 min-w-0 flex-1">
         <div className="truncate text-[13px] font-semibold text-ink-2">{s.name}</div>
         <div className="mt-0.5 text-[11px] text-ink-3">
-          {s.instrument} · {s.timeframe} · {s.nodes} nodes · {t("strategies.trash.deleted")}{" "}
+          {strategySubtitle(s)} · {t("strategies.trash.deleted")}{" "}
           {s.deletedAt ? timeAgo(s.deletedAt) : "—"}
         </div>
       </div>
@@ -202,7 +202,7 @@ function LaunchedCard({
             </span>
           </div>
           <div className="text-[11px] text-ink-3 mt-0.5">
-            {s.instrument} · {s.timeframe} · {s.nodes} nodes · {timeAgo(s.updatedAt)}
+            {strategySubtitle(s)} · {timeAgo(s.updatedAt)}
           </div>
           {(s.pnlAbs != null || s.roi != null) && (
             <div className="mt-1 flex gap-3 text-[11px] font-mono">
@@ -253,7 +253,7 @@ function TestingCard({
             </span>
           </div>
           <div className="text-[11px] text-ink-3 mt-0.5">
-            {s.instrument} · {s.timeframe} · {s.nodes} nodes · {timeAgo(s.updatedAt)}
+            {strategySubtitle(s)} · {timeAgo(s.updatedAt)}
           </div>
         </div>
         <span className="shrink-0 text-ink-3 text-[15px] ml-3 transition-opacity group-hover:opacity-0">
@@ -622,7 +622,7 @@ export default function StrategiesPage() {
                       <LaunchedCard
                         key={s.id}
                         s={s}
-                        onClick={() => router.push(`/strategies/${s.id}`)}
+                        onClick={() => router.push(strategyHref(s))}
                         onDelete={() => setConfirmDeleteId(s.id)}
                         deleteLabel={t("strategies.delete.aria")}
                       />
@@ -684,7 +684,7 @@ export default function StrategiesPage() {
                     <TestingCard
                       key={s.id}
                       s={s}
-                      onClick={() => router.push(`/strategies/${s.id}`)}
+                      onClick={() => router.push(strategyHref(s))}
                       onDelete={() => setConfirmDeleteId(s.id)}
                       deleteLabel={t("strategies.delete.aria")}
                     />
@@ -738,4 +738,23 @@ export default function StrategiesPage() {
       </main>
     </>
   );
+}
+
+/**
+ * Where a strategy opens.
+ *
+ * A cross-market strategy has no single instrument, chart or paper session, so
+ * the single-instrument workspace cannot render it — it opens on the
+ * cross-market research page instead.
+ */
+function strategyHref(s: EnrichedStrategy): string {
+  return s.language === "cross_market" ? "/cross-market" : `/strategies/${s.id}`;
+}
+
+/** Instrument line for most strategies; the universe for a cross-market one. */
+function strategySubtitle(s: EnrichedStrategy): string {
+  if (s.language === "cross_market") {
+    return s.universeLabel ?? "cross-market universe";
+  }
+  return `${s.instrument} · ${s.timeframe} · ${s.nodes} nodes`;
 }

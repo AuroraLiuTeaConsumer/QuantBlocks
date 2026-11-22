@@ -28,6 +28,14 @@ type LogFn = (msg: string) => void;
  * All inserts use ON CONFLICT DO NOTHING — re-running is safe.
  */
 export class HistoricalDataIngestionService {
+  /**
+   * @param sharedRateLimiter Reuse one limiter across many ingest() calls.
+   *   Without it each call gets its own, so backfilling 500 symbols in a row
+   *   would issue 500 independent bursts at the per-exchange cap and get the
+   *   IP rate-limited. A universe backfill passes one limiter for the whole run.
+   */
+  constructor(private readonly sharedRateLimiter?: RateLimiter) {}
+
   async ingest(
     spec: IngestionJobSpec,
     onProgress?: LogFn,
@@ -38,7 +46,8 @@ export class HistoricalDataIngestionService {
 
     const repo = getTimescaleRepo();
     const provider = getProvider(exchange as Exchange);
-    const rateLimiter = new RateLimiter(RATE_LIMITS[exchange] ?? 60);
+    const rateLimiter =
+      this.sharedRateLimiter ?? new RateLimiter(RATE_LIMITS[exchange] ?? 60);
     const tfMs = TIMEFRAME_MS[timeframe as Timeframe];
 
     // Accumulate quality metrics across all pages

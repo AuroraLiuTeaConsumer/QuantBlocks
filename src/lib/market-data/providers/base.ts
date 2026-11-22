@@ -1,4 +1,5 @@
 import type { Candle, FundingRate, OpenInterest, Timeframe } from "../types";
+import type { MarketInfo } from "../universe";
 
 /**
  * Common interface every market-data provider must implement.
@@ -53,4 +54,11 @@ export interface MarketDataProvider {
     since: Date,
     limit: number,
   ): Promise<OpenInterest[]>;
+
+  /**
+   * List the exchange's tradable instruments, with 24 h turnover where the
+   * exchange reports it. Optional: a provider that cannot enumerate its
+   * markets simply omits it, and universe discovery skips that exchange.
+   */
+  fetchMarkets?(): Promise<MarketInfo[]>;
 }

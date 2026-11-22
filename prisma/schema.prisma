@@ -19,9 +19,22 @@ model Strategy {
   /// "graph" (default) runs the React Flow node graph through the engine.
   /// "python" runs `pythonCode` to produce per-bar signals, which are then
   /// fed through the SAME fill/fee/metric pipeline as a graph strategy.
+  /// "cross_market" runs a code-defined portfolio strategy over a whole
+  /// universe through the cross-market engine. A cross-sectional strategy
+  /// holds many instruments at once, so it cannot run through the
+  /// single-instrument path the other two share.
   language    String        @default("graph")
   /// User-authored Python source. Only meaningful when language = "python".
   pythonCode  String?
+  /// Registry key of the portfolio strategy, e.g. "betting-against-beta".
+  /// Only meaningful when language = "cross_market".
+  crossMarketKind String?
+  /// Strategy parameters as JSON, validated against the registry's schema.
+  /// Only meaningful when language = "cross_market".
+  params      Json?
+  /// Universe selection rule as JSON: which exchange, timeframe and filters
+  /// pick the instruments. Only meaningful when language = "cross_market".
+  universe    Json?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   /// Soft delete. Non-null means the strategy is in the trash: hidden

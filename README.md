@@ -8,6 +8,7 @@ Vision: **TradingView + Hyperliquid + AI Strategy Builder**.
 - **Visual Strategy Editor**: React Flow graph editor for drag-and-drop strategy design.
 - **AI Strategy Draft**: Natural-language prompt → strategy graph (stub; LLM integration planned).
 - **Backtesting**: Historical run against real market data from Binance via CCXT, stored in TimescaleDB. Falls back to a synthetic 60-bar dataset when no real data is ingested. Orders fill at the next bar's open (no lookahead), and every run is also scored on a 70/30 train/test split so you can see how much of the result survives on unseen data.
+- **Cross-Market Backtesting**: Strategies that rank a whole universe of perps and hold many of them at once, long and short — betting-against-beta ships as the first one. See [docs/CROSS_MARKET.md](docs/CROSS_MARKET.md).
 - **Paper Trading**: Poll-based replay of real TimescaleDB candles (requires ingestion).
 - **Future**: Hyperliquid native adapter, live WebSocket feed, Redis pub/sub.
 
@@ -23,6 +24,7 @@ Vision: **TradingView + Hyperliquid + AI Strategy Builder**.
 | **M5 Real Market Data** | ✅ Done | TimescaleDB hypertable, CCXT ingestion, BacktestDataLoader |
 | **M6 Data Quality & Coverage** | ✅ Done | Funding rates, open interest, quality checker, coverage dashboard, multi-exchange |
 | **M7 Market Data Infra** | ✅ Done | Hyperliquid native provider, WebSocket live ingestion, CoinGlass derivatives |
+| **M8 Cross-Market Research** | ✅ Done | Universe discovery, aligned panels, portfolio engine, betting-against-beta |
 
 ## Stack
 
@@ -59,6 +61,13 @@ npm run setup:timescale
 # 5. Ingest real historical candles (Binance BTC/USDT:USDT 1h, 90 days)
 npm run ingest
 
+# 5b. Or backfill a whole universe for cross-market research
+#     (~520 Binance crypto perps, daily bars since 2020 — a few minutes)
+npm run ingest:universe -- --timeframe 1d --days 2500
+npm run ingest:universe -- --timeframe 1d --days 2500 --funding --skipCandles
+#     Add --includeDelisted to avoid a survivors-only universe
+npm run universe              # see what the exchange lists vs what is stored
+
 # 6. (Optional) Ingest funding rates and open interest
 npm run ingest -- --dataType funding_rate
 npm run ingest -- --dataType open_interest --timeframe 1h
@@ -76,6 +85,20 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Steps 4–5 are required for paper trading and recommended for backtests; backtest falls back to a synthetic 60-bar sample if no real data is available.
 
+## Database concurrency checks
+
+Run `npm run test:paper-db` against the PostgreSQL instance configured by
+`DATABASE_URL` (loaded from `.env.local` or `.env`). The database role must be
+able to create schemas. The script creates a uniquely named isolated schema,
+replays the application migrations there, and drops it in `finally`; existing
+application tables and market data are not modified.
+
+Checks cover concurrent and overlapping advances, database-triggered insert and
+update failures, rollback/retry, and stop/reset races. Failures are injected by
+PostgreSQL triggers, not mocked Prisma calls. A reset race uses explicit row locks
+to enforce the problematic ordering. If the process is forcibly killed before
+cleanup, its temporary schema starts with `paper_verify_`.
+
 ## Major Routes
 
 | Route | Purpose |
@@ -83,6 +106,7 @@ Steps 4–5 are required for paper trading and recommended for backtests; backte
 | `/` | Home |
 | `/strategies` | List strategies; create via **New Strategy** (name only) |
 | `/strategies/[id]` | Strategy workspace: canvas, AI panel, backtest + paper tabs |
+| `/cross-market` | Cross-market research: universe selection, betting-against-beta, portfolio results |
 | `/market-data` | Data coverage dashboard: candles, funding rates, open interest, ingestion jobs |
 
 ## Known Limitations
@@ -97,7 +121,16 @@ Steps 4–5 are required for paper trading and recommended for backtests; backte
 - **AI strategy**: Requires `ANTHROPIC_API_KEY`; LLM output is non-deterministic (one validation retry).
 - **Paper execution on poll**: No background worker; engine advances only when the client tab is visible and polling. Replays TimescaleDB candles only — run `npm run ingest` first.
 - **Replay speed**: At most 5 candles per poll (≈1 s interval) to keep the UI responsive.
-- **Single instrument ingested by default**: Run `npm run ingest -- --symbol "ETH/USDT:USDT"` to add more.
+- **Single instrument ingested by default**: Run `npm run ingest -- --symbol "ETH/USDT:USDT"` to add more,
+  or `npm run ingest:universe` for a whole exchange.
+- **Cross-market runs are survivors-only unless you say otherwise**: a universe backfilled without
+  `--includeDelisted` contains only instruments the exchange lists today, which flatters any
+  cross-sectional backtest. See [docs/CROSS_MARKET.md](docs/CROSS_MARKET.md).
+- **No margin or liquidation modelling in cross-market runs either**: betting-against-beta levers its
+  long leg above 1x by construction, and the engine reports the gross leverage it ran at rather than
+  simulating a margin call.
+- **No out-of-sample split for cross-market runs**: the train/test splitter cannot re-prime a panel's
+  warmup per segment yet, so those runs are scored on one window.
 
 ## Roadmap
 
@@ -108,3 +141,5 @@ Steps 4–5 are required for paper trading and recommended for backtests; backte
 | 3 | Native Hyperliquid adapter, WebSocket live ingestion, real-bar paper trading | ✅ Done |
 | 4 | CoinGlass derivatives data (liquidations, long/short ratios) | Planned |
 | 5 | Redis pub/sub for live session broadcast, multi-session UI | Planned |
+| 6 | Cross-market engine: universes, panels, portfolio backtests, betting-against-beta | ✅ Done |
+| 7 | Walk-forward / out-of-sample scoring for cross-market runs | Planned |

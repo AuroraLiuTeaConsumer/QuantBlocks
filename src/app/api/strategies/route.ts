@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP } from "@/lib/market-data/types";
 import { enrichStrategies } from "@/lib/portfolio/enrich";
+import {
+  parseCrossMarketConfig,
+  CrossMarketConfigError,
+} from "@/lib/strategy/cross-market/config";
 
 
-const LANGUAGES = ["graph", "python"] as const;
+const LANGUAGES = ["graph", "python", "cross_market"] as const;
 type StrategyLanguage = (typeof LANGUAGES)[number];
 function isLanguage(v: unknown): v is StrategyLanguage {
   return typeof v === "string" && (LANGUAGES as readonly string[]).includes(v);
@@ -13,8 +17,19 @@ function isLanguage(v: unknown): v is StrategyLanguage {
 // POST /api/strategies — create a new strategy
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { name, description, timeframe, nodes, edges, instrument, language, pythonCode } =
-    body;
+  const {
+    name,
+    description,
+    timeframe,
+    nodes,
+    edges,
+    instrument,
+    language,
+    pythonCode,
+    crossMarketKind,
+    params,
+    universe,
+  } = body;
 
   if (!name) {
     return NextResponse.json({ error: "name is required" }, { status: 400 });
@@ -27,7 +42,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (instrument != null && !(instrument in INSTRUMENT_MAP)) {
+  // A cross-market strategy trades a universe, not an instrument, so the
+  // instrument field is not meaningful for it and is left at its default.
+  if (language !== "cross_market" && instrument != null && !(instrument in INSTRUMENT_MAP)) {
     return NextResponse.json(
       {
         error: "Invalid instrument. Must be one of: " + Object.keys(INSTRUMENT_MAP).join(", "),
@@ -43,16 +60,40 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Validate the cross-market config before writing it: a saved strategy that
+  // cannot be run is worse than a rejected create.
+  let crossMarket: ReturnType<typeof parseCrossMarketConfig> | null = null;
+  if (language === "cross_market") {
+    try {
+      crossMarket = parseCrossMarketConfig({ crossMarketKind, params, universe });
+    } catch (err) {
+      const message =
+        err instanceof CrossMarketConfigError ? err.message : String(err);
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
+
   const strategy = await prisma.strategy.create({
     data: {
       name,
       description: description ?? null,
       instrument: instrument ?? "BTC-PERP",
-      timeframe: timeframe ?? "1h",
-      nodes,
-      edges,
+      // A cross-market strategy's bar size lives in its universe spec; the
+      // column is kept in step so lists and labels still read correctly.
+      timeframe: crossMarket ? crossMarket.universe.timeframe : (timeframe ?? "1h"),
+      nodes: nodes ?? [],
+      edges: edges ?? [],
       language: language ?? "graph",
       pythonCode: typeof pythonCode === "string" ? pythonCode : null,
+      crossMarketKind: crossMarket ? crossMarket.kind : null,
+      // Prisma's Json input type does not accept a bare Record, so the
+      // validated objects are passed through a JSON round-trip.
+      ...(crossMarket
+        ? {
+            params: JSON.parse(JSON.stringify(crossMarket.params)),
+            universe: JSON.parse(JSON.stringify(crossMarket.universe)),
+          }
+        : {}),
     },
   });
 

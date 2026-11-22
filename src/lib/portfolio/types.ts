@@ -17,6 +17,17 @@ export type EnrichedStrategy = {
   description: string | null;
   instrument: string;
   timeframe: string;
+  /**
+   * How the strategy is authored: "graph", "python" or "cross_market". The
+   * list needs it because a cross-market strategy opens on its own page and
+   * has no single instrument to label.
+   */
+  language: string;
+  /**
+   * One-line universe description for a cross-market strategy, shown where
+   * other strategies show their instrument. Null for the rest.
+   */
+  universeLabel: string | null;
   /** Number of graph nodes in the strategy flow. */
   nodes: number;
   createdAt: string;

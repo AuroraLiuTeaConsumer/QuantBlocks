@@ -33,6 +33,15 @@ import { checkCandleQuality } from "@/lib/market-data/ingestion/quality-checker"
 import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
 import type { Candle as BacktestCandle } from "@/lib/backtest/backtest";
 import type { FundingRate } from "@/lib/market-data/types";
+import { runCrossMarket } from "@/lib/backtest/cross-market-runner";
+import {
+  buildCrossMarketLog,
+  crossMarketDataSourceLabel,
+} from "@/lib/backtest/cross-market-log";
+import {
+  parseCrossMarketConfig,
+  CrossMarketConfigError,
+} from "@/lib/strategy/cross-market/config";
 
 // POST /api/strategies/:id/backtests — run a backtest
 export async function POST(
@@ -51,6 +60,14 @@ export async function POST(
   };
 
   const isPython = strategy.language === "python";
+  const isCrossMarket = strategy.language === "cross_market";
+
+  // A cross-sectional strategy holds a whole universe at once, so it runs
+  // through the cross-market engine instead of the single-instrument path
+  // below. It still lands in the same BacktestRun shape.
+  if (isCrossMarket) {
+    return runCrossMarketBacktest(req, strategy);
+  }
 
   if (isPython) {
     if (!strategy.pythonCode || !strategy.pythonCode.trim()) {
@@ -366,4 +383,184 @@ function segmentLog(segment: SplitSegment): SegmentLog {
     tradeCount: segment.result.trades.filter((t) => t.exitPrice !== null).length,
     metrics: segment.result.metrics,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Cross-market runs
+// ---------------------------------------------------------------------------
+
+type StrategyRow = {
+  id: string;
+  language: string;
+  crossMarketKind: string | null;
+  params: unknown;
+  universe: unknown;
+};
+
+/**
+ * Run a cross-market (cross-sectional) backtest and persist it as a
+ * BacktestRun.
+ *
+ * The record is written in the same shape as a single-instrument run —
+ * `metrics` plus `log.equityCurve` — so the existing panel renders it, with
+ * the cross-sectional detail added under `log.crossMarket`.
+ *
+ * Request body may override the window and cost model:
+ *   { startTime, endTime, initialCapital, feeBps, slippageBps,
+ *     includeFunding, params, universe }
+ * `params` / `universe` overrides are validated the same way the stored ones
+ * are, so tuning from the UI cannot write an invalid run.
+ */
+async function runCrossMarketBacktest(req: NextRequest, strategy: StrategyRow) {
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    /* no body — use the stored config and defaults */
+  }
+
+  let config;
+  try {
+    config = parseCrossMarketConfig({
+      crossMarketKind: strategy.crossMarketKind,
+      params: body.params ?? strategy.params,
+      universe: body.universe ?? strategy.universe,
+    });
+  } catch (err) {
+    const message =
+      err instanceof CrossMarketConfigError
+        ? err.message
+        : `Invalid cross-market configuration: ${err instanceof Error ? err.message : String(err)}`;
+    return NextResponse.json({ error: message }, { status: 422 });
+  }
+
+  const endTime = body.endTime ? new Date(String(body.endTime)) : new Date();
+  const startTime = body.startTime
+    ? new Date(String(body.startTime))
+    : // Beta needs a year of history before the first trade, so a default
+      // window short enough to leave nothing scored would be useless. Six
+      // years covers the warmup and still leaves most of the sample.
+      new Date(endTime.getTime() - 6 * 365 * 24 * 3600 * 1_000);
+
+  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+    return NextResponse.json({ error: "Invalid startTime or endTime." }, { status: 400 });
+  }
+  if (startTime >= endTime) {
+    return NextResponse.json({ error: "startTime must be before endTime." }, { status: 400 });
+  }
+
+  const initialCapital = numberOr(body.initialCapital, 100_000);
+  const feeBps = numberOr(body.feeBps, 5);
+  const slippageBps = numberOr(body.slippageBps, 10);
+  const includeFunding = body.includeFunding !== false;
+
+  const run = await prisma.backtestRun.create({
+    data: {
+      strategyId: strategy.id,
+      mode: "backtest",
+      status: "running",
+      startTime: startTime.toISOString(),
+      endTime: endTime.toISOString(),
+    },
+  });
+
+  try {
+    const outcome = await runCrossMarket({
+      exchange: config.universe.exchange,
+      timeframe: config.universe.timeframe,
+      startTime,
+      endTime,
+      strategy: config.kind,
+      params: config.params,
+      universe: {
+        symbols: config.universe.symbols,
+        maxSymbols: config.universe.maxSymbols,
+        minBars: config.universe.minBars,
+        minCoverage: config.universe.minCoverage,
+      },
+      initialCapital,
+      feeBps,
+      slippageBps,
+      includeFunding,
+    });
+
+    const { result, panelMeta, universeMeta } = outcome;
+
+    const crossMarket = buildCrossMarketLog({
+      result,
+      panelMeta,
+      universeMeta,
+      strategyKind: outcome.strategyKind,
+      params: outcome.params,
+    });
+
+    // Position episodes are this engine's trades: one row per symbol held from
+    // flat to flat, which is what the trade list and CSV export can show.
+    if (result.trades.length > 0) {
+      await prisma.trade.createMany({
+        data: result.trades.map((t) => ({
+          runId: run.id,
+          side: t.side,
+          entryTime: t.entryTime,
+          entryPrice: t.entryPrice,
+          exitTime: t.exitTime,
+          exitPrice: t.exitPrice,
+          qty: t.qty,
+          pnl: t.pnl,
+          reasonOpen: t.reasonOpen,
+          reasonClose: t.reasonClose ?? "N/A",
+        })),
+      });
+    }
+
+    const updated = await prisma.backtestRun.update({
+      where: { id: run.id },
+      data: {
+        status: "completed",
+        startTime: result.scoredFrom,
+        endTime: result.scoredTo,
+        metrics: JSON.parse(JSON.stringify(result.metrics)),
+        log: JSON.parse(
+          JSON.stringify({
+            equityCurve: result.equityCurve,
+            initialCapital,
+            dataSource: "real",
+            dataSourceLabel: crossMarketDataSourceLabel(panelMeta, universeMeta),
+            feeBps,
+            slippageBps,
+            language: "cross_market",
+            fundingRatesLoaded: panelMeta.fundingEvents,
+            // A cross-market run has no train/test split yet: splitting a
+            // panel needs the warmup to be re-primed per segment, which the
+            // single-instrument splitter does not model. Saying so beats
+            // leaving the panel's split section silently empty.
+            split: null,
+            splitUnavailable:
+              "Out-of-sample split is not implemented for cross-market runs yet.",
+            crossMarket,
+          }),
+        ),
+      },
+    });
+
+    return NextResponse.json(updated, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    await prisma.backtestRun.update({
+      where: { id: run.id },
+      data: {
+        status: "failed",
+        log: JSON.parse(JSON.stringify({ error: message, language: "cross_market" })),
+      },
+    });
+    // A universe with no usable data or a window shorter than the warmup is
+    // the caller's to fix, not a server fault.
+    const isUserError =
+      /no stored|every candidate|no scorable bars|widen the date range/i.test(message);
+    return NextResponse.json({ error: message }, { status: isUserError ? 422 : 500 });
+  }
+}
+
+function numberOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }

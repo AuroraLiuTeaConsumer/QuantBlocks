@@ -1,0 +1,159 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import {
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+  type Time,
+  ColorType,
+  LineSeries,
+  PriceScaleMode,
+} from "lightweight-charts";
+
+export type CurvePoint = { time: string; value: number };
+
+function toUTCTimestamp(iso: string): Time {
+  return Math.floor(new Date(iso).getTime() / 1000) as unknown as Time;
+}
+
+/**
+ * Strategy equity against the equal-weight universe, both rebased to 100.
+ *
+ * Two lines rather than one, because the headline number for a market-neutral
+ * strategy means little on its own: a book that returns 40% while the universe
+ * returns 300% was a bad way to own crypto, and one that returns 40% while the
+ * universe loses 76% is a different claim entirely. Rebasing both to 100 makes
+ * the comparison readable regardless of starting capital.
+ */
+export function CrossMarketEquityChart({
+  equityCurve,
+  benchmarkCurve,
+  height = 320,
+}: {
+  equityCurve: CurvePoint[];
+  benchmarkCurve: CurvePoint[];
+  height?: number;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const strategyRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const benchmarkRef = useRef<ISeriesApi<"Line"> | null>(null);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const chart = createChart(containerRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: "#0f1117" },
+        textColor: "#9ca3af",
+        fontSize: 12,
+      },
+      grid: {
+        vertLines: { color: "#1f2937" },
+        horzLines: { color: "#1f2937" },
+      },
+      crosshair: {
+        vertLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
+        horzLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
+      },
+      rightPriceScale: {
+        borderColor: "#1f2937",
+        // Logarithmic, because the universe index can move an order of
+        // magnitude over a few years while a market-neutral book moves tens of
+        // percent. On a linear scale the strategy is a flat line along the
+        // bottom and the comparison is unreadable.
+        mode: PriceScaleMode.Logarithmic,
+      },
+      timeScale: { borderColor: "#1f2937", timeVisible: false, secondsVisible: false },
+      width: containerRef.current.clientWidth,
+      height,
+    });
+
+    chartRef.current = chart;
+    strategyRef.current = chart.addSeries(LineSeries, {
+      color: "#10b981",
+      lineWidth: 2,
+      title: "Strategy",
+      priceFormat: { type: "price", precision: 1, minMove: 0.1 },
+    });
+    benchmarkRef.current = chart.addSeries(LineSeries, {
+      color: "#6b7280",
+      lineWidth: 1,
+      title: "Universe (EW)",
+      priceFormat: { type: "price", precision: 1, minMove: 0.1 },
+    });
+
+    const onResize = () => {
+      if (containerRef.current) {
+        chart.applyOptions({ width: containerRef.current.clientWidth });
+      }
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      window.removeEventListener("resize", onResize);
+      chart.remove();
+      chartRef.current = null;
+      strategyRef.current = null;
+      benchmarkRef.current = null;
+    };
+  }, [height]);
+
+  useEffect(() => {
+    const strategy = strategyRef.current;
+    const benchmark = benchmarkRef.current;
+    if (!strategy || !benchmark) return;
+
+    strategy.setData(rebase(equityCurve));
+    benchmark.setData(rebase(benchmarkCurve));
+    chartRef.current?.timeScale().fitContent();
+  }, [equityCurve, benchmarkCurve]);
+
+  return (
+    <div className="relative">
+      <div ref={containerRef} className="w-full" />
+      <div className="mt-2 flex items-center gap-4 text-[11px] text-ink-3">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-[2px] w-4 bg-[#10b981]" />
+          Strategy
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-[1px] w-4 bg-[#6b7280]" />
+          Equal-weight universe
+        </span>
+        <span>both rebased to 100</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Rebase a curve to 100 at its first point.
+ *
+ * Duplicate timestamps are dropped and non-finite values skipped: the chart
+ * library rejects an unsorted or non-monotonic series outright, which would
+ * blank the whole panel rather than skip one bad point.
+ */
+function rebase(points: CurvePoint[]): Array<{ time: Time; value: number }> {
+  if (points.length === 0) return [];
+  const base = points.find((p) => Number.isFinite(p.value) && p.value !== 0)?.value;
+  if (base == null) return [];
+
+  const out: Array<{ time: Time; value: number }> = [];
+  let lastTime: number | null = null;
+
+  for (const p of points) {
+    // Non-positive values have no place on a log scale, and an equity curve
+    // only reaches one if the account was wiped out — which the engine stops
+    // on and reports separately.
+    if (!Number.isFinite(p.value) || p.value <= 0) continue;
+    const t = Math.floor(new Date(p.time).getTime() / 1000);
+    if (!Number.isFinite(t)) continue;
+    if (lastTime != null && t <= lastTime) continue;
+    lastTime = t;
+    out.push({ time: toUTCTimestamp(p.time), value: (p.value / base) * 100 });
+  }
+
+  return out;
+}

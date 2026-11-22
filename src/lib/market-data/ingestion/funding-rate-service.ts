@@ -21,6 +21,13 @@ const MAX_RETRIES = 3;
 type LogFn = (msg: string) => void;
 
 export class FundingRateIngestionService {
+  /**
+   * @param sharedRateLimiter Reuse one limiter across many ingest() calls, so a
+   *   universe-wide backfill stays under a single per-IP request budget
+   *   instead of one budget per symbol.
+   */
+  constructor(private readonly sharedRateLimiter?: RateLimiter) {}
+
   async ingest(
     spec: Pick<IngestionJobSpec, "exchange" | "symbol" | "startTime" | "endTime">,
     onProgress?: LogFn,
@@ -31,7 +38,8 @@ export class FundingRateIngestionService {
 
     const repo = getTimescaleRepo();
     const provider = getProvider(exchange as Exchange);
-    const rateLimiter = new RateLimiter(RATE_LIMITS[exchange] ?? 60);
+    const rateLimiter =
+      this.sharedRateLimiter ?? new RateLimiter(RATE_LIMITS[exchange] ?? 60);
 
     // ── Determine start cursor ────────────────────────────────────────────
     // Resume from the last stored event to fill gaps incrementally.

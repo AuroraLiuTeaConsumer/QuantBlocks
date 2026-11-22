@@ -12,6 +12,7 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     // Nav
     "nav.portfolio": "Portfolio",
     "nav.strategies": "Strategies",
+    "nav.crossMarket": "Cross-Market",
     "nav.markets": "Markets",
     "nav.newStrategy": "New Strategy",
     // Portfolio home
@@ -93,6 +94,7 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
   fr: {
     "nav.portfolio": "Portefeuille",
     "nav.strategies": "Stratégies",
+    "nav.crossMarket": "Multi-marchés",
     "nav.markets": "Marchés",
     "nav.newStrategy": "Nouvelle stratégie",
     "portfolio.title": "Portefeuille",
@@ -171,6 +173,7 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
   zh: {
     "nav.portfolio": "投资组合",
     "nav.strategies": "策略",
+    "nav.crossMarket": "跨市场",
     "nav.markets": "市场",
     "nav.newStrategy": "新建策略",
     "portfolio.title": "投资组合",

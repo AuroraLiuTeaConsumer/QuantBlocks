@@ -1,5 +1,13 @@
 # Backtest
 
+Single-instrument backtesting: one strategy, one candle series, at most one
+open position. For strategies that rank a **universe** and hold many
+instruments at once — betting-against-beta and anything else cross-sectional —
+see [CROSS_MARKET.md](CROSS_MARKET.md). That engine is separate but reuses this
+one's execution assumptions (decide on close, fill at next open, slippage and
+fees on every fill) and its `computeMetrics`, so results from the two are
+comparable.
+
 ## Current Architecture
 
 - **Entry**: POST `/api/strategies/:id/backtests`

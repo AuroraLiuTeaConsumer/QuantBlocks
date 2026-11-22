@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useT, useLang } from "@/lib/i18n/I18nProvider";
 
 type Props = {
-  active: "home" | "strategies" | "markets";
+  active: "home" | "strategies" | "cross-market" | "markets";
 };
 
 export function GlobalNav({ active }: Props) {
@@ -14,6 +14,7 @@ export function GlobalNav({ active }: Props) {
   const navItems = [
     { id: "home" as const, label: t("nav.portfolio"), href: "/" },
     { id: "strategies" as const, label: t("nav.strategies"), href: "/strategies" },
+    { id: "cross-market" as const, label: t("nav.crossMarket"), href: "/cross-market" },
     { id: "markets" as const, label: t("nav.markets"), href: "/markets" },
   ];
 

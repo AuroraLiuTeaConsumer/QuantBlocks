@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { StrategyWorkspace } from "@/components/strategy/StrategyWorkspace";
 
@@ -17,6 +17,12 @@ export default async function StrategyDetailPage({
   });
 
   if (!strategy) notFound();
+
+  // This workspace is built around one instrument: one chart, one graph, one
+  // paper session. A cross-market strategy has none of those, so it belongs on
+  // its own page — a bookmark or an old link should land there rather than on
+  // an editor that cannot represent it.
+  if (strategy.language === "cross_market") redirect("/cross-market");
 
   return (
     <StrategyWorkspace

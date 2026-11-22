@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES } from "@/lib/market-data/types";
+import {
+  parseCrossMarketConfig,
+  CrossMarketConfigError,
+} from "@/lib/strategy/cross-market/config";
 
-const LANGUAGES = ["graph", "python"] as const;
+const LANGUAGES = ["graph", "python", "cross_market"] as const;
 function isLanguage(v: unknown): v is (typeof LANGUAGES)[number] {
   return typeof v === "string" && (LANGUAGES as readonly string[]).includes(v);
 }
@@ -23,7 +27,20 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
-  const { name, description, timeframe, nodes, edges, language, pythonCode } = body;
+  const {
+    name,
+    description,
+    timeframe,
+    nodes,
+    edges,
+    language,
+    pythonCode,
+    crossMarketKind,
+    // `params` is already the route's own path-params promise, so the body
+    // field is read under a distinct name.
+    params: strategyParams,
+    universe,
+  } = body;
 
   if (language !== undefined && !isLanguage(language)) {
     return NextResponse.json(
@@ -62,6 +79,28 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   }
 
+  // Re-validate whenever any part of the cross-market config is touched, or
+  // whenever the strategy is (or becomes) a cross-market one: the three fields
+  // only make sense together, so validating them in isolation would let an
+  // inconsistent trio be saved.
+  const effectiveLanguage = language ?? existing.language;
+  const touchesCrossMarket =
+    crossMarketKind !== undefined || strategyParams !== undefined || universe !== undefined;
+
+  let crossMarket: ReturnType<typeof parseCrossMarketConfig> | null = null;
+  if (effectiveLanguage === "cross_market" && (touchesCrossMarket || language !== undefined)) {
+    try {
+      crossMarket = parseCrossMarketConfig({
+        crossMarketKind: crossMarketKind ?? existing.crossMarketKind,
+        params: strategyParams ?? existing.params,
+        universe: universe ?? existing.universe,
+      });
+    } catch (err) {
+      const message = err instanceof CrossMarketConfigError ? err.message : String(err);
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
+
   const strategy = await prisma.strategy.update({
     where: { id },
     data: {
@@ -72,6 +111,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       ...(edges !== undefined && { edges }),
       ...(language !== undefined && { language }),
       ...(pythonCode !== undefined && { pythonCode }),
+      ...(crossMarket
+        ? {
+            crossMarketKind: crossMarket.kind,
+            params: JSON.parse(JSON.stringify(crossMarket.params)),
+            universe: JSON.parse(JSON.stringify(crossMarket.universe)),
+            // Keep the column in step with the universe's bar size.
+            timeframe: crossMarket.universe.timeframe,
+          }
+        : {}),
     },
   });
 

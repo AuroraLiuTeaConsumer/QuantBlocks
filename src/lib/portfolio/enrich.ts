@@ -27,6 +27,12 @@ type StrategyRow = {
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date | null;
+  /** "graph" | "python" | "cross_market". Older callers may omit it. */
+  language?: string | null;
+  /** Universe selection JSON for a cross-market strategy. */
+  universe?: unknown;
+  /** Registry key of the portfolio strategy, for cross-market rows. */
+  crossMarketKind?: string | null;
 };
 
 /**
@@ -140,12 +146,16 @@ export function enrichStrategies(input: {
   // ── Enrich each strategy ──────────────────────────────────────────────────
   return strategies.map((s): EnrichedStrategy => {
     const nodes = Array.isArray(s.nodes) ? s.nodes.length : 0;
+    const language = s.language ?? "graph";
     const base = {
       id: s.id,
       name: s.name,
       description: s.description,
       instrument: s.instrument,
       timeframe: s.timeframe,
+      language,
+      universeLabel:
+        language === "cross_market" ? describeStoredUniverse(s) : null,
       nodes,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
@@ -260,4 +270,25 @@ export function enrichStrategies(input: {
       spark: [],
     };
   });
+}
+
+/**
+ * Short label for a cross-market strategy's universe, e.g.
+ * "betting-against-beta · binance 1d · all stored".
+ *
+ * Read defensively: these are JSON columns written by the API, and a row saved
+ * by an older build may be missing fields.
+ */
+function describeStoredUniverse(s: StrategyRow): string {
+  const u = (s.universe ?? {}) as Record<string, unknown>;
+  const exchange = typeof u.exchange === "string" ? u.exchange : "binance";
+  const timeframe = typeof u.timeframe === "string" ? u.timeframe : s.timeframe;
+  const scope =
+    Array.isArray(u.symbols) && u.symbols.length > 0
+      ? `${u.symbols.length} symbols`
+      : typeof u.maxSymbols === "number"
+        ? `top ${u.maxSymbols}`
+        : "all stored";
+  const kind = s.crossMarketKind ?? "cross-market";
+  return `${kind} · ${exchange} ${timeframe} · ${scope}`;
 }

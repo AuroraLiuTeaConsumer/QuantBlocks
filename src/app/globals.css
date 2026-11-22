@@ -122,4 +122,13 @@ body {
     @apply text-[10px] font-medium uppercase tracking-wide;
     color: var(--text-3);
   }
+
+  /* ─── Form controls for research panels (cross-market config) ─── */
+  .field-input {
+    @apply h-[30px] w-full rounded-md border bg-surface-alt px-2 text-[12px] text-ink-1 outline-none transition-colors;
+    border-color: var(--border-2);
+  }
+  .field-input:focus {
+    border-color: var(--accent);
+  }
 }

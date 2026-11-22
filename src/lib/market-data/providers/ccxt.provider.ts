@@ -13,6 +13,8 @@
 import type { Exchange as ExchangeId, Timeframe, Candle, FundingRate, OpenInterest } from "../types";
 import { TIMEFRAME_MS } from "../types";
 import type { MarketDataProvider } from "./base";
+import type { AssetClass, MarketInfo } from "../universe";
+import { toRawSymbol } from "./binance-archive";
 
 // ─── Exchange constructor config ──────────────────────────────────────────────
 
@@ -96,6 +98,12 @@ export class CCXTProvider implements MarketDataProvider {
    * to stay well within any exchange's limit.
    *
    * The current in-progress candle (open_time + tfMs > now) is excluded.
+   *
+   * A symbol the exchange no longer lists is not in `loadMarkets`, so ccxt's
+   * unified call rejects it before any request goes out. Binance still serves
+   * its klines, and that history is exactly what a backtest needs if it is not
+   * to study survivors only — so for Binance those symbols fall through to the
+   * raw endpoint instead of failing.
    */
   async fetchCandles(
     symbol: string,
@@ -107,6 +115,17 @@ export class CCXTProvider implements MarketDataProvider {
     const tfMs = TIMEFRAME_MS[timeframe];
     const sinceMs = since.getTime();
     const safeLimit = Math.min(limit, 1_000);
+
+    await client.loadMarkets();
+    if (!client.markets?.[symbol]) {
+      if (this.exchangeId !== "binance") {
+        throw new Error(
+          `${this.exchangeId} does not list ${symbol}, and only Binance has a ` +
+            `delisted-history fallback.`,
+        );
+      }
+      return this.fetchDelistedBinanceCandles(symbol, timeframe, sinceMs, safeLimit);
+    }
 
     const raw = await client.fetchOHLCV(symbol, timeframe, sinceMs, safeLimit);
     const now = Date.now();
@@ -138,6 +157,64 @@ export class CCXTProvider implements MarketDataProvider {
   }
 
   /**
+   * Candles for a Binance symbol that is no longer listed.
+   *
+   * Calls the USD-M klines endpoint directly, since the unified path needs the
+   * symbol to be in `loadMarkets`. The raw payload also carries quote volume
+   * and trade count, which the unified OHLCV array drops, so delisted series
+   * are stored slightly richer than live ones rather than poorer.
+   */
+  private async fetchDelistedBinanceCandles(
+    symbol: string,
+    timeframe: Timeframe,
+    sinceMs: number,
+    limit: number,
+  ): Promise<Candle[]> {
+    const client = await this.getClient();
+    const tfMs = TIMEFRAME_MS[timeframe];
+    const rawSymbol = toRawSymbol(symbol);
+
+    type Kline = [number, string, string, string, string, string, number, string, number, ...unknown[]];
+
+    const rows = (await (
+      client as unknown as {
+        fapiPublicGetKlines: (p: Record<string, unknown>) => Promise<Kline[]>;
+      }
+    ).fapiPublicGetKlines({
+      symbol: rawSymbol,
+      interval: timeframe,
+      startTime: sinceMs,
+      limit,
+    })) as Kline[];
+
+    const now = Date.now();
+
+    return rows
+      .filter((r) => {
+        const ts = Number(r[0]);
+        return Number.isFinite(ts) && ts + tfMs <= now;
+      })
+      .map((r): Candle => {
+        const ts = Number(r[0]);
+        return {
+          exchange: this.exchangeId as ExchangeId,
+          symbol,
+          timeframe,
+          openTime: new Date(ts),
+          closeTime: new Date(ts + tfMs),
+          open: Number(r[1]),
+          high: Number(r[2]),
+          low: Number(r[3]),
+          close: Number(r[4]),
+          volume: Number(r[5]),
+          quoteVolume: Number(r[7]) || 0,
+          tradeCount: Number.isFinite(Number(r[8])) ? Number(r[8]) : null,
+          closed: true,
+        };
+      });
+  }
+
+  /**
    * Fetch historical funding rate events.
    *
    * CCXT returns: [{ symbol, fundingRate, timestamp, datetime, markPrice? }, ...]
@@ -156,6 +233,21 @@ export class CCXTProvider implements MarketDataProvider {
       throw new Error(
         `${this.exchangeId} does not support fetchFundingRateHistory`,
       );
+    }
+
+    // Same gap as in fetchCandles: a delisted symbol is not in loadMarkets, so
+    // the unified call rejects it. Binance still serves its funding history,
+    // and a short leg's carry on instruments that later died is exactly the
+    // part a survivorship-corrected backtest must not be missing.
+    await client.loadMarkets();
+    if (!client.markets?.[symbol]) {
+      if (this.exchangeId !== "binance") {
+        throw new Error(
+          `${this.exchangeId} does not list ${symbol}, and only Binance has a ` +
+            `delisted-history fallback.`,
+        );
+      }
+      return this.fetchDelistedBinanceFunding(symbol, since, safeLimit);
     }
 
     type FundingEvent = {
@@ -184,6 +276,48 @@ export class CCXTProvider implements MarketDataProvider {
         fundingRate: r.fundingRate,
         markPrice: r.markPrice ?? null,
       }));
+  }
+
+  /**
+   * Funding history for a Binance symbol that is no longer listed.
+   *
+   * Calls the USD-M funding-rate endpoint directly, for the same reason
+   * `fetchDelistedBinanceCandles` exists: the unified path needs the symbol in
+   * `loadMarkets`, and a delisted symbol never is.
+   */
+  private async fetchDelistedBinanceFunding(
+    symbol: string,
+    since: Date,
+    limit: number,
+  ): Promise<FundingRate[]> {
+    const client = await this.getClient();
+    const rawSymbol = toRawSymbol(symbol);
+
+    type RawFunding = { symbol: string; fundingRate: string; fundingTime: number | string };
+
+    const rows = (await (
+      client as unknown as {
+        fapiPublicGetFundingRate: (p: Record<string, unknown>) => Promise<RawFunding[]>;
+      }
+    ).fapiPublicGetFundingRate({
+      symbol: rawSymbol,
+      startTime: since.getTime(),
+      limit,
+    })) as RawFunding[];
+
+    return rows
+      .filter((r) => Number.isFinite(Number(r.fundingTime)) && Number.isFinite(Number(r.fundingRate)))
+      .map(
+        (r): FundingRate => ({
+          exchange: this.exchangeId as ExchangeId,
+          symbol,
+          fundingTime: new Date(Number(r.fundingTime)),
+          fundingRate: Number(r.fundingRate),
+          // The raw endpoint reports no mark price; the backtest falls back to
+          // the bar's close, which is what `barFundingCost` already does.
+          markPrice: null,
+        }),
+      );
   }
 
   /**
@@ -247,4 +381,106 @@ export class CCXTProvider implements MarketDataProvider {
         };
       });
   }
+
+  /**
+   * List every instrument the exchange currently publishes, annotated with
+   * 24 h turnover so a universe can be cut by liquidity.
+   *
+   * Turnover comes from bulk `fetchTickers()` calls, one per contract subtype:
+   * Binance rejects a request that mixes linear and inverse symbols. It is
+   * best-effort — when the exchange refuses a bulk call (some rate-limit it
+   * hard), those markets are still returned with `quoteVolume24h: null` rather
+   * than failing discovery outright.
+   */
+  async fetchMarkets(): Promise<MarketInfo[]> {
+    const client = await this.getClient();
+    const markets = await client.loadMarkets();
+
+    const entries = Object.values(markets).filter(
+      (m): m is NonNullable<typeof m> => m != null,
+    );
+
+    const tickers: Record<string, { quoteVolume?: number }> = {};
+    const subTypes: Array<{ label: string; linear: boolean }> = [
+      { label: "linear", linear: true },
+      { label: "inverse", linear: false },
+    ];
+
+    for (const sub of subTypes) {
+      const symbols = entries
+        .filter(
+          (m) =>
+            m.swap === true && m.active !== false && (m.linear === true) === sub.linear,
+        )
+        .map((m) => m.symbol);
+      if (symbols.length === 0) continue;
+
+      try {
+        Object.assign(tickers, await client.fetchTickers(symbols));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[ccxt:${this.exchangeId}] fetchTickers(${sub.label}) failed (${msg}); ` +
+            `those markets keep quoteVolume24h: null.`,
+        );
+      }
+    }
+
+    return entries.map((m): MarketInfo => {
+      const qv = tickers[m.symbol]?.quoteVolume;
+      const info = (m.info ?? {}) as Record<string, unknown>;
+      return {
+        exchange: this.exchangeId as ExchangeId,
+        symbol: m.symbol,
+        base: m.base ?? "",
+        quote: m.quote ?? "",
+        settle: m.settle ?? null,
+        swap: m.swap === true,
+        linear: m.linear === true,
+        active: m.active !== false,
+        quoteVolume24h: typeof qv === "number" && Number.isFinite(qv) ? qv : null,
+        contractSize: typeof m.contractSize === "number" ? m.contractSize : null,
+        assetClass: classifyAssetClass(info),
+        tags: readTags(info),
+        listedAt: readListedAt(info),
+      };
+    });
+  }
+}
+
+// ─── Market metadata normalisation ────────────────────────────────────────────
+//
+// Exchanges have started listing tokenized equity and commodity perps beside
+// crypto ones. Binance tags them in the raw market payload
+// (`underlyingType: 'EQUITY' | 'COMMODITY' | 'COIN'`, `underlyingSubType`
+// including 'TradFi'), so the distinction can be read rather than guessed from
+// ticker names. Exchanges that say nothing classify as 'unknown', which callers
+// treat as "no claim made" instead of "crypto".
+
+function classifyAssetClass(info: Record<string, unknown>): AssetClass {
+  const underlying = String(info.underlyingType ?? "").toUpperCase();
+  if (underlying === "COIN") return "crypto";
+  if (underlying === "EQUITY") return "equity";
+  if (underlying === "COMMODITY") return "commodity";
+  if (underlying === "FOREX" || underlying === "CURRENCY") return "forex";
+
+  const tags = readTags(info).map((t) => t.toLowerCase());
+  if (tags.includes("crypto")) return "crypto";
+  if (tags.includes("tradfi")) return "equity";
+  return "unknown";
+}
+
+function readTags(info: Record<string, unknown>): string[] {
+  const raw = info.underlyingSubType;
+  if (Array.isArray(raw)) return raw.filter((t): t is string => typeof t === "string");
+  if (typeof raw === "string" && raw.length > 0) return [raw];
+  return [];
+}
+
+function readListedAt(info: Record<string, unknown>): Date | null {
+  const raw = info.onboardDate ?? info.launchTime ?? info.listTime;
+  const ms = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : NaN;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
@@ -8,6 +9,7 @@ const OPS = [">", "<", ">=", "<=", "=="] as const;
 const RIGHT_TYPES = ["number", "series"] as const;
 
 export function CompareNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data } = props;
   const op = (OPS as readonly string[]).includes(data?.op as string)
     ? (data.op as string)
@@ -31,7 +33,7 @@ export function CompareNode(props: NodeProps) {
   return (
     <BaseNode
       {...props}
-      title="Compare"
+      title={tr("Compare")}
       inputHandles={[{ id: "left" }, { id: "right" }]}
       outputHandle
     >
@@ -54,8 +56,8 @@ export function CompareNode(props: NodeProps) {
             onChange={(e) => update({ rightType: e.target.value })}
             className="node-select"
           >
-            <option value="number">number</option>
-            <option value="series">series</option>
+            <option value="number">{tr("number")}</option>
+            <option value="series">{tr("series")}</option>
           </select>
           {rightType === "number" && (
             <input

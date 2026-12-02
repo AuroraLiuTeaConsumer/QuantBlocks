@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation, useLang } from "@/lib/i18n/I18nProvider";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { MultiPaneChart } from "./MultiPaneChart";
 import type { BarItem, PaneSeriesConfig, IndicatorPaneConfig } from "./MultiPaneChart";
@@ -70,11 +71,11 @@ type Trade = {
   pnl: number;
 };
 
-function formatTime(iso: string | null | undefined): string {
+function formatTime(iso: string | null | undefined, lang: string): string {
   if (iso == null || iso === "") return "—";
   try {
     const d = new Date(iso);
-    return d.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+    return d.toLocaleString(lang, { dateStyle: "short", timeStyle: "short" });
   } catch {
     return String(iso);
   }
@@ -100,13 +101,13 @@ function formatNum(value: unknown, digits = 2): string {
 }
 
 
-function compactDataSourceLabel(label: string | null): string {
+function compactDataSourceLabel(label: string | null, tr: ReturnType<typeof useUITranslation>): string {
   if (!label) return "";
   const source = label.match(/^([^\s]+)/)?.[1];
   const timeframe = label.match(/\b(1m|3m|5m|15m|30m|1h|4h|1d)\b/)?.[1];
   const coverage = label.match(/(\d+(?:\.\d+)?)%\s+coverage/i)?.[1];
   const bars = label.match(/(\d[\d,]*)\s+bars/i)?.[1];
-  return [source, timeframe, coverage ? `${coverage}% cov` : bars ? `${bars} bars` : ""]
+  return [source, timeframe, coverage ? tr("{count}% cov", { count: coverage }) : bars ? tr("{count} bars", { count: bars }) : ""]
     .filter(Boolean)
     .join(" · ");
 }
@@ -120,6 +121,8 @@ function compactDataSourceLabel(label: string | null): string {
  * worth reading — not the headline return above.
  */
 function SplitPanel({ split }: { split: SplitLog }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const rows: Array<{
     label: string;
     key: string;
@@ -157,18 +160,18 @@ function SplitPanel({ split }: { split: SplitLog }) {
   const trainPct = Math.round(split.trainFraction * 100);
 
   const segmentRange = (s: SegmentLog) =>
-    `${formatTime(s.startTime)} → ${formatTime(s.endTime)} · ${s.barCount} bars`;
+    `${formatTime(s.startTime, lang)} → ${formatTime(s.endTime, lang)} · ${tr("{count} bars", { count: s.barCount })}`;
 
   return (
     <div className="border-t border-line px-4 py-3">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-3">
-          In-sample vs out-of-sample
+          {tr("In-sample vs out-of-sample")}
         </span>
         <span className="text-[10px] text-ink-3">
-          {trainPct}/{100 - trainPct} split at {formatTime(split.splitTime)}
+          {trainPct}/{100 - trainPct} {tr("split at")} {formatTime(split.splitTime, lang)}
           {split.test.warmupBars > 0
-            ? ` · test indicators primed on ${split.test.warmupBars} prior bars`
+            ? ` · ${tr("test indicators primed on {count} prior bars", { count: split.test.warmupBars })}`
             : ""}
         </span>
       </div>
@@ -177,14 +180,14 @@ function SplitPanel({ split }: { split: SplitLog }) {
         <table className="w-full min-w-[420px] text-left text-xs">
           <thead>
             <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
-              <th className="px-3 py-2 font-semibold">Metric</th>
+              <th className="px-3 py-2 font-semibold">{tr("Metric")}</th>
               <th className="px-3 py-2 text-right font-semibold">
-                Train
-                <span className="ml-1 font-normal normal-case text-ink-3">(tuned on)</span>
+                {tr("Train")}
+                <span className="ml-1 font-normal normal-case text-ink-3">{tr("(tuned on)")}</span>
               </th>
               <th className="px-3 py-2 text-right font-semibold">
-                Test
-                <span className="ml-1 font-normal normal-case text-ink-3">(unseen)</span>
+                {tr("Test")}
+                <span className="ml-1 font-normal normal-case text-ink-3">{tr("(unseen)")}</span>
               </th>
             </tr>
           </thead>
@@ -205,7 +208,7 @@ function SplitPanel({ split }: { split: SplitLog }) {
               }
               return (
                 <tr key={row.key} className="border-b border-line last:border-0">
-                  <td className="px-3 py-1.5 text-ink-2">{row.label}</td>
+                  <td className="px-3 py-1.5 text-ink-2">{tr(row.label)}</td>
                   <td className="px-3 py-1.5 text-right font-mono tabular-nums">
                     {row.format(trainVal)}
                   </td>
@@ -223,14 +226,11 @@ function SplitPanel({ split }: { split: SplitLog }) {
       </div>
 
       <div className="mt-2 grid gap-1 text-[10px] leading-relaxed text-ink-3 sm:grid-cols-2">
-        <span>Train: {segmentRange(split.train)}</span>
-        <span>Test: {segmentRange(split.test)}</span>
+        <span>{tr("Train:")} {segmentRange(split.train)}</span>
+        <span>{tr("Test:")} {segmentRange(split.test)}</span>
       </div>
       <p className="mt-2 text-[10px] leading-relaxed text-ink-3">
-        Both segments start flat with the full initial capital, so the columns
-        compare directly. Tune against the train column; read the test column
-        sparingly — every time you adjust a parameter after looking at it, it
-        becomes a little less out-of-sample.
+        {tr("Both segments start flat with the full initial capital, so the columns compare directly. Tune against the train column; read the test column sparingly — every time you adjust a parameter after looking at it, it becomes a little less out-of-sample.")}
       </p>
     </div>
   );
@@ -245,6 +245,7 @@ function MetricCard({
   value: string;
   positive?: boolean | null;
 }) {
+  const tr = useUITranslation();
   const tone =
     positive === true
       ? { bg: "var(--green-bg)", color: "var(--green)" }
@@ -255,7 +256,7 @@ function MetricCard({
   return (
     <div className="flex min-w-[76px] flex-col">
       <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-ink-3">
-        {label}
+        {tr(label)}
       </span>
       <span
         className="mt-0.5 font-mono text-[15px] font-bold tabular-nums"
@@ -454,6 +455,8 @@ export function BacktestPanel({
   paperSessionBusy?: boolean;
   onTabChange?: (tab: "backtest" | "paper") => void;
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const [status, setStatus] = useState<RunStatus>("idle");
   const [runId, setRunId] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<Record<string, unknown> | null>(null);
@@ -888,7 +891,7 @@ export function BacktestPanel({
       ? (priceDelta! / previousBar.close) * 100
       : undefined;
   const instrumentLabel = formatInstrumentLabel(strategyInstrument);
-  const compactSource = compactDataSourceLabel(dataSourceLabel);
+  const compactSource = compactDataSourceLabel(dataSourceLabel, tr);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -898,13 +901,13 @@ export function BacktestPanel({
             B
           </span>
           <span className="shrink-0 text-[15px] font-bold text-ink-1">{instrumentLabel}</span>
-          <span className="text-xs text-ink-3">· {chartTimeframe} · Binance Perp</span>
+          <span className="text-xs text-ink-3">· {chartTimeframe} {tr("· Binance Perp")}</span>
           {latestBar && (
             <div className="hidden items-center gap-3 font-mono text-xs tabular-nums text-profit md:flex">
-              <span>O {formatNum(latestBar.open, 3)}</span>
-              <span>H {formatNum(latestBar.high, 3)}</span>
-              <span>L {formatNum(latestBar.low, 3)}</span>
-              <span>C {formatNum(latestBar.close, 3)}</span>
+              <span>{tr("O")} {formatNum(latestBar.open, 3)}</span>
+              <span>{tr("H")} {formatNum(latestBar.high, 3)}</span>
+              <span>{tr("L")} {formatNum(latestBar.low, 3)}</span>
+              <span>{tr("C")} {formatNum(latestBar.close, 3)}</span>
               {typeof priceDelta === "number" && typeof priceDeltaPct === "number" && (
                 <span className={priceDelta >= 0 ? "text-profit" : "text-loss"}>
                   {priceDelta >= 0 ? "+" : ""}
@@ -924,7 +927,7 @@ export function BacktestPanel({
                 onClick={() => setIndicatorDropdownOpen((o) => !o)}
                 className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
               >
-                Indicators
+                {tr("Indicators")}
                 <svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d={indicatorDropdownOpen ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
                 </svg>
@@ -945,7 +948,7 @@ export function BacktestPanel({
                         />
                         <span className="truncate">{group.name}</span>
                         <span className="ml-auto text-[10px] text-ink-3">
-                          {group.pane === "overlay" ? "overlay" : "pane"}
+                          {group.pane === "overlay" ? tr("overlay") : tr("pane")}
                         </span>
                       </label>
                     ))}
@@ -968,8 +971,8 @@ export function BacktestPanel({
             {barsUnavailable && (
               <p className="border-b border-line px-4 py-1 text-[11px] text-warn">
                 {status === "success"
-                  ? "Price bars unavailable; showing equity only."
-                  : "No market bars available for the selected interval."}
+                  ? tr("Price bars unavailable; showing equity only.")
+                  : tr("No market bars available for the selected interval.")}
               </p>
             )}
             {bars !== undefined && <MultiPaneChart
@@ -1001,10 +1004,10 @@ export function BacktestPanel({
               <span className="text-base text-profit">▷</span>
             </div>
             <div className="text-[13px] font-semibold text-ink-2">
-              Run a backtest to see results
+              {tr("Run a backtest to see results")}
             </div>
             <div className="text-[11px] text-ink-3">
-              Simulates your strategy against historical bars
+              {tr("Simulates your strategy against historical bars")}
             </div>
           </div>
         )}
@@ -1013,7 +1016,7 @@ export function BacktestPanel({
           <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center">
             <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 shadow-card">
               <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-profit" />
-              Simulating strategy on historical bars…
+              {tr("Simulating strategy on historical bars…")}
             </div>
           </div>
         )}
@@ -1023,7 +1026,7 @@ export function BacktestPanel({
         <div className="flex min-h-[54px] items-center gap-3 overflow-x-auto whitespace-nowrap px-4 py-2">
 
           <span
-            title={dataSourceLabel ?? undefined}
+            title={dataSourceLabel ? tr(dataSourceLabel) : undefined}
             className="inline-flex max-w-[320px] shrink items-center gap-1.5 truncate rounded-full border px-2.5 py-1 text-[11px] font-semibold"
             style={{
               background:
@@ -1052,10 +1055,10 @@ export function BacktestPanel({
           >
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
             <span className="truncate">
-              {status === "idle" && "Idle"}
-              {status === "running" && "Running"}
-              {status === "success" && `Completed${compactSource ? ` · ${compactSource}` : ""}`}
-              {status === "error" && "Error"}
+              {status === "idle" && tr("Idle")}
+              {status === "running" && tr("Running")}
+              {status === "success" && `${tr("Completed")}${compactSource ? ` · ${compactSource}` : ""}`}
+              {status === "error" && tr("Error")}
             </span>
           </span>
 
@@ -1066,7 +1069,7 @@ export function BacktestPanel({
               aria-expanded={tradesExpanded}
               className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt"
             >
-              Trades {formatNum(numTrades, 0)}
+              {tr("Trades")} {formatNum(numTrades, 0)}
               <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={tradesExpanded ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
               </svg>
@@ -1074,7 +1077,7 @@ export function BacktestPanel({
           )}
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <span className="text-[11px] font-medium text-ink-3">From</span>
+            <span className="text-[11px] font-medium text-ink-3">{tr("From")}</span>
             <input
               type="date"
               value={fromDate}
@@ -1083,7 +1086,7 @@ export function BacktestPanel({
               max={toDate || undefined}
               className="w-[132px] rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
             />
-            <span className="text-[11px] font-medium text-ink-3">To</span>
+            <span className="text-[11px] font-medium text-ink-3">{tr("To")}</span>
             <input
               type="date"
               value={toDate}
@@ -1094,14 +1097,14 @@ export function BacktestPanel({
             />
             <label
               className="flex shrink-0 items-center gap-1.5"
-              title={
+              title={tr(
                 "One-way slippage in basis points, applied to every fill including " +
                 "stop-loss and take-profit exits. 0 assumes you always trade at the " +
                 "reference price, which is optimistic — market orders cross the spread. " +
                 "100 bps = 1%."
-              }
+              )}
             >
-              <span className="text-[11px] font-medium text-ink-3">Slippage</span>
+              <span className="text-[11px] font-medium text-ink-3">{tr("Slippage")}</span>
               <span className="relative inline-flex items-center">
                 <input
                   type="number"
@@ -1121,11 +1124,11 @@ export function BacktestPanel({
                     saveSlippage(strategyId, normalized);
                   }}
                   disabled={status === "running"}
-                  aria-label="Slippage in basis points"
+                  aria-label={tr("Slippage in basis points")}
                   className="w-[74px] rounded-md border border-line bg-surface-alt py-1.5 pl-2 pr-7 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
                 />
                 <span className="pointer-events-none absolute right-2 text-[10px] font-medium text-ink-3">
-                  bps
+                  {tr("bps")}
                 </span>
               </span>
             </label>
@@ -1138,7 +1141,7 @@ export function BacktestPanel({
                 <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M7 1.5v7M4 6l3 3 3-3M2 12h10" />
                 </svg>
-                Export
+                {tr("Export")}
               </a>
             )}
             <button
@@ -1150,14 +1153,14 @@ export function BacktestPanel({
               {status === "running" ? (
                 <>
                   <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                  Running
+                  {tr("Running")}
                 </>
               ) : (
                 <>
                   <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor" aria-hidden="true">
                     <polygon points="2,1 10,5.5 2,10" />
                   </svg>
-                  Run Backtest
+                  {tr("Run Backtest")}
                 </>
               )}
             </button>
@@ -1167,7 +1170,7 @@ export function BacktestPanel({
       {/* Error */}
       {error && (
         <div className="border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-          {error}
+          {tr(error)}
         </div>
       )}
 
@@ -1176,45 +1179,45 @@ export function BacktestPanel({
         <div className="grid grid-cols-4 gap-x-6 gap-y-2 border-t border-line px-4 py-2 sm:grid-cols-6 lg:grid-cols-10">
           {/* Row 1 */}
           <MetricCard
-            label="Return"
+            label={tr("Return")}
             value={formatPct(totalReturn)}
             positive={typeof totalReturn === "number" ? totalReturn >= 0 : null}
           />
           <MetricCard
-            label="Net PnL"
+            label={tr("Net PnL")}
             value={formatNum(netPnl)}
             positive={typeof netPnl === "number" ? netPnl >= 0 : null}
           />
           <MetricCard
-            label="Sharpe"
+            label={tr("Sharpe")}
             value={formatNum(sharpe)}
             positive={typeof sharpe === "number" ? sharpe >= 0 : null}
           />
           <MetricCard
-            label="Sortino"
+            label={tr("Sortino")}
             value={formatNum(sortino)}
             positive={typeof sortino === "number" ? sortino >= 0 : null}
           />
           <MetricCard
-            label="Calmar"
+            label={tr("Calmar")}
             value={formatNum(calmar)}
             positive={typeof calmar === "number" ? calmar >= 0 : null}
           />
           {/* Row 2 */}
-          <MetricCard label="Max DD" value={formatPctPlain(maxDD)} positive={false} />
+          <MetricCard label={tr("Max DD")} value={formatPctPlain(maxDD)} positive={false} />
           <MetricCard
-            label="Win Rate"
+            label={tr("Win Rate")}
             value={formatPctPlain(typeof winRate === "number" ? winRate * 100 : winRate)}
             positive={typeof winRate === "number" ? winRate >= 0.5 : null}
           />
-          <MetricCard label="Trades" value={formatNum(numTrades, 0)} />
+          <MetricCard label={tr("Trades")} value={formatNum(numTrades, 0)} />
           <MetricCard
-            label="Benchmark"
+            label={tr("Benchmark")}
             value={formatPct(benchmarkReturn)}
             positive={typeof benchmarkReturn === "number" ? benchmarkReturn >= 0 : null}
           />
           <MetricCard
-            label="Funding"
+            label={tr("Funding")}
             value={
               typeof fundingCost === "number" && fundingCost !== 0
                 ? `${fundingCost > 0 ? "-" : "+"}${formatNum(Math.abs(fundingCost))}`
@@ -1231,9 +1234,9 @@ export function BacktestPanel({
         <div className="border-t border-warn/30 bg-warn-bg px-4 py-2">
           {pythonWarnings.map((w, i) => (
             <div key={i} className="text-[11px] leading-relaxed text-warn">
-              <span className="font-bold uppercase tracking-[0.08em]">Warning</span>
+              <span className="font-bold uppercase tracking-[0.08em]">{tr("Warning")}</span>
               {" \u2014 "}
-              {w}
+              {tr(w)}
             </div>
           ))}
         </div>
@@ -1243,7 +1246,7 @@ export function BacktestPanel({
       {status === "success" && pythonStdout != null && pythonStdout.trim() !== "" && (
         <details className="border-t border-line px-4 py-1.5">
           <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
-            Python output
+            {tr("Python output")}
           </summary>
           <pre className="mt-1.5 max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md border border-line bg-surface-alt p-2 font-mono text-[11px] leading-relaxed text-ink-2">
             {pythonStdout}
@@ -1254,12 +1257,12 @@ export function BacktestPanel({
       {/* Cost model actually used by this run */}
       {status === "success" && runCosts != null && (
         <div className="border-t border-line px-4 py-1.5 text-[10px] text-ink-3">
-          <span className="font-semibold uppercase tracking-[0.08em]">Costs applied</span>
+          <span className="font-semibold uppercase tracking-[0.08em]">{tr("Costs applied")}</span>
           {" — "}
-          {formatNum(runCosts.feeBps, 2)} bps fee per side ·{" "}
-          {formatNum(runCosts.slippageBps, 2)} bps slippage per side
+          {formatNum(runCosts.feeBps, 2)} {tr("bps fee per side ·")}{" "}
+          {formatNum(runCosts.slippageBps, 2)} {tr("bps slippage per side")}
           {runCosts.slippageBps === 0
-            ? " (fills assume the reference price — optimistic)"
+            ? tr(" (fills assume the reference price — optimistic)")
             : ""}
         </div>
       )}
@@ -1269,10 +1272,10 @@ export function BacktestPanel({
       {status === "success" && split == null && splitUnavailable != null && (
         <div className="border-t border-line px-4 py-2 text-[10px] leading-relaxed text-ink-3">
           <span className="font-semibold uppercase tracking-[0.08em]">
-            No out-of-sample segment
+            {tr("No out-of-sample segment")}
           </span>
           {" — "}
-          {splitUnavailable}
+          {tr(splitUnavailable)}
         </div>
       )}
 
@@ -1284,13 +1287,13 @@ export function BacktestPanel({
                 <table className="w-full min-w-[600px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
-                      <th className="px-3 py-2 font-semibold">Side</th>
-                      <th className="px-3 py-2 font-semibold">Entry Time</th>
-                      <th className="px-3 py-2 text-right font-semibold">Entry $</th>
-                      <th className="px-3 py-2 font-semibold">Exit Time</th>
-                      <th className="px-3 py-2 text-right font-semibold">Exit $</th>
-                      <th className="px-3 py-2 text-right font-semibold">Qty</th>
-                      <th className="px-3 py-2 text-right font-semibold">PnL</th>
+                      <th className="px-3 py-2 font-semibold">{tr("Side")}</th>
+                      <th className="px-3 py-2 font-semibold">{tr("Entry Time")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("Entry $")}</th>
+                      <th className="px-3 py-2 font-semibold">{tr("Exit Time")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("Exit $")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("Qty")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("PnL")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1312,17 +1315,17 @@ export function BacktestPanel({
                                 color: isLong ? "var(--green)" : "var(--red)",
                               }}
                             >
-                              {t.side}
+                              {tr(t.side)}
                             </span>
                           </td>
                           <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">
-                            {formatTime(t.entryTime)}
+                            {formatTime(t.entryTime, lang)}
                           </td>
                           <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">
                             {formatNum(t.entryPrice)}
                           </td>
                           <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">
-                            {formatTime(t.exitTime)}
+                            {formatTime(t.exitTime, lang)}
                           </td>
                           <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">
                             {t.exitPrice != null ? formatNum(t.exitPrice) : "—"}
@@ -1351,7 +1354,7 @@ export function BacktestPanel({
       {/* Empty state */}
       {status === "success" && trades.length === 0 && metrics != null && (
         <p className="border-t border-line px-4 py-4 text-center text-xs text-ink-3">
-          No trades in this run.
+          {tr("No trades in this run.")}
         </p>
       )}
       </div>

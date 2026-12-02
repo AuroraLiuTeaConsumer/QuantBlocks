@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
@@ -7,6 +8,7 @@ import { BaseNode } from "./BaseNode";
 const SIDES = ["long", "short"] as const;
 
 export function OpenPositionNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data } = props;
   const side = (SIDES as readonly string[]).includes(data?.side as string)
     ? (data.side as string)
@@ -27,7 +29,7 @@ export function OpenPositionNode(props: NodeProps) {
   return (
     <BaseNode
       {...props}
-      title="Open Position"
+      title={tr("Open Position")}
       inputHandles={[{ id: "trigger" }]}
       outputHandle={false}
     >
@@ -40,12 +42,12 @@ export function OpenPositionNode(props: NodeProps) {
               onClick={() => update({ side: s })}
               className={side === s ? "node-chip-active" : "node-chip"}
             >
-              {s}
+              {tr(s)}
             </button>
           ))}
         </div>
         <div className="flex items-center gap-1.5">
-          <label className="node-label">qty</label>
+          <label className="node-label">{tr("qty")}</label>
           <input
             type="number"
             step="0.001"

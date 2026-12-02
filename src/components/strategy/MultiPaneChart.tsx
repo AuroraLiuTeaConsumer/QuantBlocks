@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import {
   useEffect,
   useRef,
@@ -139,7 +140,7 @@ function isoToSec(iso: string): number | null {
   return Math.floor(ts / 1000);
 }
 
-function buildMarkers(trades: ChartTrade[]): SeriesMarker<Time>[] {
+function buildMarkers(trades: ChartTrade[], tr: ReturnType<typeof useUITranslation>): SeriesMarker<Time>[] {
   const markers: SeriesMarker<Time>[] = [];
   for (const t of trades) {
     const entryTs = isoToSec(t.entryTime);
@@ -150,7 +151,7 @@ function buildMarkers(trades: ChartTrade[]): SeriesMarker<Time>[] {
         position: "belowBar" as const,
         color: isLong ? "#089981" : "#f23645",
         shape: "arrowUp" as const,
-        text: "Entry",
+        text: tr("Entry"),
       });
     }
     if (t.exitTime) {
@@ -161,7 +162,7 @@ function buildMarkers(trades: ChartTrade[]): SeriesMarker<Time>[] {
           position: "aboveBar" as const,
           color: "#94a3b8",
           shape: "arrowDown" as const,
-          text: "Exit",
+          text: tr("Exit"),
         });
       }
     }
@@ -223,6 +224,8 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
   }: MultiPaneChartProps,
   ref: Ref<MultiPaneChartHandle>,
 ) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const topContainerRef = useRef<HTMLDivElement>(null);
   const bottomContainerRef = useRef<HTMLDivElement>(null);
@@ -267,6 +270,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
     // ─ Top chart (price) ─────────────────────────────────
     const topChart = createChart(topEl, {
+      localization: { locale: lang },
       layout: theme.layout,
       grid: theme.grid,
       crosshair: { mode: 1, ...theme.crosshair },
@@ -307,7 +311,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       }
 
       if (trades && trades.length > 0) {
-        markersPluginRef.current = createSeriesMarkers(cs, buildMarkers(trades));
+        markersPluginRef.current = createSeriesMarkers(cs, buildMarkers(trades, tr));
       } else {
         markersPluginRef.current = createSeriesMarkers(cs, []);
       }
@@ -342,6 +346,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       if (!el) continue;
 
       const indChart = createChart(el, {
+        localization: { locale: lang },
         layout: theme.layout,
         grid: theme.grid,
         crosshair: { mode: 1, ...theme.crosshair },
@@ -375,6 +380,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
     // ─ Bottom chart (equity) ─────────────────────────────
     const bottomChart = createChart(bottomEl, {
+      localization: { locale: lang },
       layout: theme.layout,
       grid: theme.grid,
       crosshair: { mode: 1, ...theme.crosshair },
@@ -530,7 +536,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     // For streaming mode, chart is long-lived (deps=[]).
     // For static mode, re-create when data or pane config changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, streaming ? [] : [bars, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes]);
+  }, streaming ? [] : [lang, tr, bars, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes]);
 
   // ── Streaming indicator series management ─────────────────
   //
@@ -589,6 +595,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       if (!el) continue;
 
       const indChart = createChart(el, {
+        localization: { locale: lang },
         layout: theme.layout,
         grid: theme.grid,
         crosshair: { mode: 1, ...theme.crosshair },
@@ -684,6 +691,10 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
   // ── Imperative handle ─────────────────────────────────
 
+  useEffect(() => {
+    for (const chart of chartsRef.current) chart.applyOptions({ localization: { locale: lang } });
+  }, [lang]);
+
   useImperativeHandle(ref, () => ({
     appendEquity(point: EquityPoint) {
       const series = equitySeriesRef.current;
@@ -759,7 +770,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
           time: m.time as Time,
           position: m.position,
           shape: m.shape,
-          text: m.text ?? "",
+          text: tr(m.text ?? ""),
           color: m.color ?? "#94a3b8",
         }))
         .sort((a, b) => (a.time as number) - (b.time as number));

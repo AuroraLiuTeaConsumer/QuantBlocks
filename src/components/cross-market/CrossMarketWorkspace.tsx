@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { MarketGraphEditor } from "./MarketGraphEditor";
 import type { MarketGraph } from "@/lib/strategy/cross-market/graph";
 import { ResearchChart } from "../strategy/ResearchChart";
@@ -250,6 +251,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
   onError: (message: string) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const tr = useUITranslation();
   const [form, setForm] = useState<FormState>(() => initialForm(strategy));
   const [graphOpen,setGraphOpen]=useState(false);
   const [graph,setGraph]=useState<MarketGraph>(()=>(strategy.params as {graph?:MarketGraph}|null)?.graph??{nodes:[],edges:[]});
@@ -421,7 +423,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
       {/* ── Configuration ────────────────────────────────────────────────── */}
       <section className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Strategy">
+          <Field label={tr("Strategy")}>
             <select
               value={form.kind}
               onChange={(e) => setForm(f => ({ ...f, kind: e.target.value, maxWeightPerAsset: e.target.value === "python-portfolio" ? 1 : f.maxWeightPerAsset, minUniverseSize: e.target.value !== "betting-against-beta" ? 2 : 20, maxGrossLeverage: e.target.value !== "betting-against-beta" ? 1 : 4 }))}
@@ -432,7 +434,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 : [{ kind: form.kind, label: "Betting Against Beta", description: "", defaults: {} }]
               ).map((d) => (
                 <option key={d.kind} value={d.kind}>
-                  {d.label}
+                  {tr(d.label)}
                 </option>
               ))}
             </select>
@@ -442,7 +444,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
 
         {definition?.description && (
           <p className="mt-3 max-w-4xl text-[12px] leading-relaxed text-ink-3">
-            {definition.description}
+            {tr(definition.description)}
           </p>
         )}
 
@@ -452,7 +454,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
             onChange={value => setForm(f => ({ ...f, exchange: value.exchange, symbols: value.symbols }))} />
         </div>
         <div className="mt-4 grid grid-cols-2 gap-4 border-t border-line pt-4 ">
-          <Field label="Bar size">
+          <Field label={tr("Bar size")}>
             <select
               value={form.timeframe}
               onChange={(e) => set("timeframe", e.target.value)}
@@ -465,7 +467,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               ))}
             </select>
           </Field>
-          <Field label="Capital">
+          <Field label={tr("Capital")}>
             <input
               type="number"
               value={form.initialCapital}
@@ -473,7 +475,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               className="field-input"
             />
           </Field>
-          <Field label="Rebalance (bars)" hint="20 daily bars ≈ monthly">
+          <Field label={tr("Rebalance (bars)")} hint={tr("20 daily bars ≈ monthly")}>
             <input
               type="number"
               min={1}
@@ -482,7 +484,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               className="field-input"
             />
           </Field>
-          <Field label="Fee (bps)">
+          <Field label={tr("Fee (bps)")}>
             <input
               type="number"
               min={0}
@@ -491,7 +493,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               className="field-input"
             />
           </Field>
-          <Field label="Slippage (bps)">
+          <Field label={tr("Slippage (bps)")}>
             <input
               type="number"
               min={0}
@@ -500,7 +502,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               className="field-input"
             />
           </Field>
-          <Field label="Max gross leverage" hint={form.kind === "betting-against-beta" ? "both legs scale together" : "total portfolio exposure"}>
+          <Field label={tr("Max gross leverage")} hint={form.kind === "betting-against-beta" ? tr("both legs scale together") : tr("total portfolio exposure")}>
             <input
               type="number"
               step={0.5}
@@ -511,7 +513,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
             />
           </Field>
           {form.kind === "betting-against-beta" && <>
-          <Field label="Min $ volume" hint="median over 30 bars">
+          <Field label={tr("Min $ volume")} hint={tr("median over 30 bars")}>
             <input
               type="number"
               min={0}
@@ -522,21 +524,21 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
             />
           </Field>
           </>}
-          <Field label="Funding">
+          <Field label={tr("Funding")}>
             <label className="flex h-[30px] items-center gap-2 text-[12px] text-ink-2">
               <input
                 type="checkbox"
                 checked={form.includeFunding}
                 onChange={(e) => set("includeFunding", e.target.checked)}
               />
-              charge perp funding
+              {tr("charge perp funding")}
             </label>
           </Field>
-          <Field label="Max symbols" hint="blank = all stored">
+          <Field label={tr("Max symbols")} hint={tr("blank = all stored")}>
             <input
               type="number"
               min={2}
-              placeholder="all"
+              placeholder={tr("all")}
               value={form.maxSymbols}
               onChange={(e) => set("maxSymbols", e.target.value)}
               className="field-input"
@@ -550,13 +552,13 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
           onClick={() => setShowAdvanced((v) => !v)}
           className="mt-3 text-[11.5px] font-semibold text-accent hover:underline"
         >
-          {showAdvanced ? "Hide" : "Show"} advanced settings
+          {showAdvanced ? tr("Hide") : tr("Show")} {tr("advanced settings")}
         </button>
 
         {showAdvanced && (
           <div className="mt-3 grid grid-cols-2 gap-4 border-t border-line pt-4 ">
             {form.kind === "betting-against-beta" && <>
-            <Field label="Vol window" hint="bars of daily returns">
+            <Field label={tr("Vol window")} hint={tr("bars of daily returns")}>
               <input
                 type="number"
                 value={form.volWindow}
@@ -564,7 +566,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Corr window">
+            <Field label={tr("Corr window")}>
               <input
                 type="number"
                 value={form.corrWindow}
@@ -572,7 +574,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Corr overlap" hint="3 absorbs async trading">
+            <Field label={tr("Corr overlap")} hint={tr("3 absorbs async trading")}>
               <input
                 type="number"
                 min={1}
@@ -581,7 +583,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Shrinkage" hint="0.6 = paper; 1 = raw">
+            <Field label={tr("Shrinkage")} hint={tr("0.6 = paper; 1 = raw")}>
               <input
                 type="number"
                 step={0.05}
@@ -592,7 +594,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Min observations">
+            <Field label={tr("Min observations")}>
               <input
                 type="number"
                 value={form.minObservations}
@@ -601,7 +603,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               />
             </Field>
             </>}
-            <Field label="Min universe size">
+            <Field label={tr("Min universe size")}>
               <input
                 type="number"
                 value={form.minUniverseSize}
@@ -609,7 +611,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Min bars stored">
+            <Field label={tr("Min bars stored")}>
               <input
                 type="number"
                 value={form.minBars}
@@ -617,7 +619,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Min coverage" hint="0–1, within lifetime">
+            <Field label={tr("Min coverage")} hint={tr("0–1, within lifetime")}>
               <input
                 type="number"
                 step={0.05}
@@ -629,7 +631,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               />
             </Field>
             {form.kind === "betting-against-beta" && <>
-            <Field label="Max weight / asset">
+            <Field label={tr("Max weight / asset")}>
               <input
                 type="number"
                 step={0.01}
@@ -640,7 +642,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 className="field-input"
               />
             </Field>
-            <Field label="Min leg beta" hint="floors 1/β leverage">
+            <Field label={tr("Min leg beta")} hint={tr("floors 1/β leverage")}>
               <input
                 type="number"
                 step={0.05}
@@ -658,24 +660,24 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <div className="text-[12px] text-ink-3">
             {universeError ? (
-              <span className="text-loss">Universe unavailable: {universeError}</span>
+              <span className="text-loss">{tr("Universe unavailable:")} {tr(universeError)}</span>
             ) : universe ? (
               <>
                 <span className="font-semibold text-ink-1">
-                  {universe.count} instruments
+                  {universe.count} {tr("instruments")}
                 </span>{" "}
-                stored for {universe.exchange} {universe.timeframe} with ≥{form.minBars}{" "}
-                bars
+                {tr("stored for")} {universe.exchange} {universe.timeframe} {tr("with ≥")}{form.minBars}{" "}
+                {tr("bars")}
                 {universe.oldestBar && (
                   <>
-                    , from {universe.oldestBar.slice(0, 10)} to{" "}
+                    {tr(", from")} {universe.oldestBar.slice(0, 10)} {tr("to")}{" "}
                     {universe.newestBar?.slice(0, 10)}
                   </>
                 )}
                 {universe.count === 0 && (
                   <>
                     {" "}
-                    — backfill first:{" "}
+                    {tr("— backfill first:")}{" "}
                     <code className="rounded bg-surface-alt px-1 py-0.5 font-mono text-[11px]">
                       npx tsx scripts/ingest-universe.ts --timeframe {form.timeframe}
                     </code>
@@ -683,7 +685,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 )}
               </>
             ) : (
-              "Reading stored universe…"
+              tr("Reading stored universe…")
             )}
           </div>
 
@@ -691,13 +693,12 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
 
         {running && (
           <p className="mt-2 text-[11.5px] text-ink-3">
-            Loading the panel and estimating a beta per instrument per rebalance.
-            A full six-year daily run over 500 instruments takes a minute or two.
+            {tr("Loading the panel and estimating a beta per instrument per rebalance. A full six-year daily run over 500 instruments takes a minute or two.")}
           </p>
         )}
         {error && (
           <p className="mt-3 rounded-md border border-loss/30 bg-loss-bg px-3 py-2 text-[12px] text-loss">
-            {error}
+            {tr(error)}
           </p>
         )}
       </section>
@@ -711,7 +712,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
 
       <div style={activeTab === "backtest" ? undefined : { display: "none" }} className="space-y-4">
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4">
-          <Field label="From">
+          <Field label={tr("From")}>
             <input
               type="date"
               value={form.from}
@@ -719,7 +720,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               className="field-input"
             />
           </Field>
-          <Field label="To">
+          <Field label={tr("To")}>
             <input
               type="date"
               value={form.to}
@@ -733,82 +734,81 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
             disabled={running || paperBusy || !universe || universe.count === 0 || (form.symbols !== undefined && form.symbols.length < 2) || activeTab === "paper"}
             className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-[12.5px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {running ? "Running…" : "Run Backtest"}
+            {running ? tr("Running…") : tr("Run Backtest")}
           </button>
       </div>
-      {error && <p role="alert" className="rounded-md bg-loss-bg p-3 text-xs text-loss">{error}</p>}
-      {running && <p role="status" className="text-sm text-ink-3">Running portfolio backtest…</p>}
+      {error && <p role="alert" className="rounded-md bg-loss-bg p-3 text-xs text-loss">{tr(error)}</p>}
+      {running && <p role="status" className="text-sm text-ink-3">{tr("Running portfolio backtest…")}</p>}
       {!run && <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface p-8 text-center">
-        <span className="rounded-full bg-accent-bg px-3 py-1 text-xs font-semibold text-accent">Multiple markets · One portfolio</span>
-        <h2 className="mt-4 text-lg font-bold text-ink-1">Test your markets together</h2>
-        <p className="mt-2 max-w-md text-sm text-ink-3">Choose markets and strategy settings on the right, then run a backtest to see combined equity, costs and each market’s contribution.</p>
+        <span className="rounded-full bg-accent-bg px-3 py-1 text-xs font-semibold text-accent">{tr("Multiple markets · One portfolio")}</span>
+        <h2 className="mt-4 text-lg font-bold text-ink-1">{tr("Test your markets together")}</h2>
+        <p className="mt-2 max-w-md text-sm text-ink-3">{tr("Choose markets and strategy settings on the right, then run a backtest to see combined equity, costs and each market’s contribution.")}</p>
       </div>}
       {/* ── Results ──────────────────────────────────────────────────────── */}
       {run && cm && metrics && (
         <>
           <section className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
             <Stat
-              label="Total return"
+              label={tr("Total return")}
               value={signedPct(metrics.totalReturnPct)}
               tone={toneOf(metrics.totalReturnPct)}
             />
-            <Stat label="Sharpe" value={num(metrics.sharpe)} tone={toneOf(metrics.sharpe)} />
-            <Stat label="Sortino" value={num(metrics.sortino)} />
-            <Stat label="Max drawdown" value={pct(metrics.maxDrawdownPct)} tone="loss" />
-            <Stat label="Calmar" value={num(metrics.calmar)} />
+            <Stat label={tr("Sharpe")} value={num(metrics.sharpe)} tone={toneOf(metrics.sharpe)} />
+            <Stat label={tr("Sortino")} value={num(metrics.sortino)} />
+            <Stat label={tr("Max drawdown")} value={pct(metrics.maxDrawdownPct)} tone="loss" />
+            <Stat label={tr("Calmar")} value={num(metrics.calmar)} />
             <Stat
-              label="Universe (EW)"
+              label={tr("Universe (EW)")}
               value={signedPct(metrics.benchmarkReturnPct)}
               tone={toneOf(metrics.benchmarkReturnPct)}
             />
-            <Stat label="Win rate" value={pct((metrics.winRate ?? 0) * 100, 1)} />
+            <Stat label={tr("Win rate")} value={pct((metrics.winRate ?? 0) * 100, 1)} />
           </section>
 
           <section className="rounded-lg border border-line bg-surface p-4">
             <h2 className="mb-3 text-[13px] font-bold text-ink-1">
-              Equity vs the universe
+              {tr("Equity vs the universe")}
             </h2>
             <CrossMarketEquityChart
               equityCurve={equityCurve}
               benchmarkCurve={cm.benchmarkCurve}
             />
             <p className="mt-2 text-[11.5px] text-ink-3">
-              {run.log?.dataSourceLabel}
+              {tr(run.log?.dataSourceLabel ?? "")}
             </p>
           </section>
 
           <section className="grid gap-4 lg:grid-cols-2">
             {/* Book + costs */}
             <div className="rounded-lg border border-line bg-surface p-4">
-              <h2 className="mb-3 text-[13px] font-bold text-ink-1">Book and costs</h2>
+              <h2 className="mb-3 text-[13px] font-bold text-ink-1">{tr("Book and costs")}</h2>
               <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12px]">
-                <Row label="Mean gross leverage" value={`${num(cm.exposure.meanGrossLeverage)}x`} />
-                <Row label="Max gross leverage" value={`${num(cm.exposure.maxGrossLeverage)}x`} />
+                <Row label={tr("Mean gross leverage")} value={`${num(cm.exposure.meanGrossLeverage)}x`} />
+                <Row label={tr("Max gross leverage")} value={`${num(cm.exposure.maxGrossLeverage)}x`} />
                 <Row
-                  label="Mean net exposure"
+                  label={tr("Mean net exposure")}
                   value={signedPct(cm.exposure.meanNetExposure * 100, 1)}
                 />
-                <Row label="Mean positions" value={num(cm.exposure.meanPositionCount, 0)} />
-                <Row label="Rebalances" value={String(cm.rebalances.length)} />
-                <Row label="Mean turnover" value={pct(cm.costs.meanTurnover * 100, 1)} />
-                <Row label="Fees paid" value={usd(cm.costs.feesPaid)} />
+                <Row label={tr("Mean positions")} value={num(cm.exposure.meanPositionCount, 0)} />
+                <Row label={tr("Rebalances")} value={String(cm.rebalances.length)} />
+                <Row label={tr("Mean turnover")} value={pct(cm.costs.meanTurnover * 100, 1)} />
+                <Row label={tr("Fees paid")} value={usd(cm.costs.feesPaid)} />
                 <Row
-                  label="Funding paid"
+                  label={tr("Funding paid")}
                   value={usd(cm.costs.fundingPaid)}
-                  hint={cm.costs.fundingPaid >= 0 ? "net paid out" : "net received"}
+                  hint={cm.costs.fundingPaid >= 0 ? tr("net paid out") : tr("net received")}
                 />
-                <Row label="Instruments in panel" value={String(cm.universe.included)} />
-                <Row label="Mean breadth" value={num(cm.panel.meanBreadth, 1)} />
+                <Row label={tr("Instruments in panel")} value={String(cm.universe.included)} />
+                <Row label={tr("Mean breadth")} value={num(cm.panel.meanBreadth, 1)} />
                 <Row
-                  label="Scored window"
+                  label={tr("Scored window")}
                   value={`${cm.scoredFrom.slice(0, 10)} → ${cm.scoredTo.slice(0, 10)}`}
                 />
-                <Row label="Bars scored" value={String(cm.barCount)} />
+                <Row label={tr("Bars scored")} value={String(cm.barCount)} />
               </dl>
               {cm.panel.fundingEvents === 0 && (
                 <p className="mt-3 text-[11.5px] text-ink-3">
-                  No funding history was stored for this universe, so carry is not
-                  in these numbers. Backfill it with{" "}
+                  {tr("No funding history was stored for this universe, so carry is not in these numbers. Backfill it with")}{" "}
                   <code className="rounded bg-surface-alt px-1 font-mono text-[11px]">
                     --funding --skipCandles
                   </code>
@@ -837,19 +837,18 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               return (
                 <div className="rounded-lg border border-line bg-surface p-4">
                   <h2 className="mb-1 text-[13px] font-bold text-ink-1">
-                    Last rebalance · {withWeights.time.slice(0, 10)}
+                    {tr("Last rebalance ·")} {withWeights.time.slice(0, 10)}
                   </h2>
                   <p className="mb-3 text-[11.5px] text-ink-3">
-                    {String(d.universeSize ?? "—")} instruments ranked · leg betas{" "}
-                    {num(d.longLegBeta)} / {num(d.shortLegBeta)} · leverage{" "}
-                    {num(d.longLeverage)}x long, {num(d.shortLeverage)}x short ·
-                    portfolio beta {num(d.portfolioBeta)}
-                    {d.leverageCapped ? " · gross capped" : ""}
-                    {d.weightCapped ? " · weights capped" : ""}
+                    {String(d.universeSize ?? "—")} {tr("instruments ranked · leg betas")}{" "}
+                    {num(d.longLegBeta)} / {num(d.shortLegBeta)} {tr("· leverage")}{" "}
+                    {num(d.longLeverage)}{tr("x long,")} {num(d.shortLeverage)}{tr("x short · portfolio beta")} {num(d.portfolioBeta)}
+                    {d.leverageCapped ? tr(" · gross capped") : ""}
+                    {d.weightCapped ? tr(" · weights capped") : ""}
                   </p>
                   <div className="grid grid-cols-2 gap-4">
-                    <WeightList title="Long (low beta)" rows={longs} tone="profit" />
-                    <WeightList title="Short (high beta)" rows={shorts} tone="loss" />
+                    <WeightList title={tr("Long (low beta)")} rows={longs} tone="profit" />
+                    <WeightList title={tr("Short (high beta)")} rows={shorts} tone="loss" />
                   </div>
                 </div>
               );
@@ -860,10 +859,10 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
           {cm.attribution.length > 0 && (
             <section className="rounded-lg border border-line bg-surface p-4">
               <h2 className="mb-3 text-[13px] font-bold text-ink-1">
-                Contribution by instrument
+                {tr("Contribution by instrument")}
                 {cm.attributionTruncated && (
                   <span className="ml-2 font-normal text-ink-3">
-                    (biggest {Math.floor(cm.attribution.length / 2)} winners and losers)
+                    {tr("(biggest")} {Math.floor(cm.attribution.length / 2)} {tr("winners and losers)")}
                   </span>
                 )}
               </h2>
@@ -871,13 +870,13 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                 <table className="w-full text-[12px]">
                   <thead>
                     <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-3">
-                      <th className="py-1.5 pr-4 font-semibold">Instrument</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">Realised PnL</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">Fees</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">Funding</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">Episodes</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">Bars long</th>
-                      <th className="py-1.5 text-right font-semibold">Bars short</th>
+                      <th className="py-1.5 pr-4 font-semibold">{tr("Instrument")}</th>
+                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Realised PnL")}</th>
+                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Fees")}</th>
+                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Funding")}</th>
+                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Episodes")}</th>
+                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Bars long")}</th>
+                      <th className="py-1.5 text-right font-semibold">{tr("Bars short")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -918,19 +917,19 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
 
           {/* Rebalance history */}
           <section className="rounded-lg border border-line bg-surface p-4">
-            <h2 className="mb-3 text-[13px] font-bold text-ink-1">Rebalance history</h2>
+            <h2 className="mb-3 text-[13px] font-bold text-ink-1">{tr("Rebalance history")}</h2>
             <div className="max-h-[320px] overflow-auto">
               <table className="w-full text-[12px]">
                 <thead className="sticky top-0 bg-surface">
                   <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-3">
-                    <th className="py-1.5 pr-4 font-semibold">Date</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">Equity</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">Universe</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">Positions</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">Turnover</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">Gross</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">Port. beta</th>
-                    <th className="py-1.5 text-right font-semibold">Skipped</th>
+                    <th className="py-1.5 pr-4 font-semibold">{tr("Date")}</th>
+                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Equity")}</th>
+                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Universe")}</th>
+                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Positions")}</th>
+                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Turnover")}</th>
+                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Gross")}</th>
+                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Port. beta")}</th>
+                    <th className="py-1.5 text-right font-semibold">{tr("Skipped")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -973,52 +972,43 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
           {/* Caveats */}
           <section className="rounded-lg border border-line bg-surface p-4">
             <h2 className="mb-2 text-[13px] font-bold text-ink-1">
-              What this run does and does not account for
+              {tr("What this run does and does not account for")}
             </h2>
             <ul className="list-disc space-y-1.5 pl-5 text-[12px] leading-relaxed text-ink-3">
               <li>
-                Fills are at the next bar&apos;s open with {run.log?.dataSourceLabel ? "" : ""}
-                {run.log?.slippageBps ?? "—"} bps of slippage and {run.log?.feeBps ?? "—"} bps of fees on
-                every traded notional, both directions.
+                {tr("Fills are at the next bar's open with")} {run.log?.dataSourceLabel ? "" : ""}
+                {run.log?.slippageBps ?? "—"} {tr("bps of slippage and")} {run.log?.feeBps ?? "—"} {tr("bps of fees on every traded notional, both directions.")}
               </li>
               <li>
-                Funding is {run.log?.includeFunding === false ? "not charged" : "charged when stored"} per open
-                position per bar
+                {tr("Funding is")} {run.log?.includeFunding === false ? tr("not charged") : tr("charged when stored")} {tr("per open position per bar")}
                 {cm.panel.fundingEvents > 0
-                  ? ` (${cm.panel.fundingEvents.toLocaleString()} events stored)`
+                  ? ` (${tr("{count} events stored", { count: cm.panel.fundingEvents.toLocaleString() })})`
                   : ""}
-                . No borrow cost or margin interest beyond that is modelled.
+                {tr(". No borrow cost or margin interest beyond that is modelled.")}
               </li>
               <li>
-                No margin calls or liquidations are simulated. Gross leverage ran at
-                up to {num(cm.exposure.maxGrossLeverage)}x, and a real account at that
-                leverage can be closed out before a drawdown recovers.
+                {tr("No margin calls or liquidations are simulated. Gross leverage ran at up to")} {num(cm.exposure.maxGrossLeverage)}{tr("x, and a real account at that leverage can be closed out before a drawdown recovers.")}
               </li>
               <li>
-                Market impact is not modelled beyond flat slippage, and position sizes
-                are not capped against each instrument&apos;s own turnover.
+                {tr("Market impact is not modelled beyond flat slippage, and position sizes are not capped against each instrument's own turnover.")}
               </li>
               <li>
-                The universe is whatever is stored, which includes delisted
-                instruments only if they were backfilled. Instruments are excluded
-                when their beta cannot be estimated or they fall below the liquidity
-                floor.
+                {tr("The universe is whatever is stored, which includes delisted instruments only if they were backfilled. Instruments are excluded when their beta cannot be estimated or they fall below the liquidity floor.")}
               </li>
               {cm.universe.excludedCount > 0 && (
                 <li>
-                  {cm.universe.excludedCount} candidate instruments were excluded from
-                  the panel for insufficient bars or coverage.
+                  {cm.universe.excludedCount} {tr("candidate instruments were excluded from the panel for insufficient bars or coverage.")}
                 </li>
               )}
             </ul>
             {cm.warnings.length > 0 && (
               <details className="mt-3">
                 <summary className="cursor-pointer text-[11.5px] font-semibold text-ink-2">
-                  {cm.warnings.length} engine warnings
+                  {cm.warnings.length} {tr("engine warnings")}
                 </summary>
                 <ul className="mt-2 space-y-1 pl-4 text-[11.5px] text-ink-3">
                   {cm.warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
+                    <li key={i}>{tr(w)}</li>
                   ))}
                 </ul>
               </details>
@@ -1029,7 +1019,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
 
       {run && run.status === "failed" && (
         <section className="rounded-lg border border-loss/30 bg-loss-bg p-4 text-[12px] text-loss">
-          {run.log?.error ?? "The run failed."}
+          {tr(run.log?.error ?? "The run failed.")}
         </section>
       )}
       </div>
@@ -1041,21 +1031,21 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
       </div>
     </main>
     <aside className="order-first lg:order-last w-full shrink-0 border-l border-line bg-surface p-3 lg:w-[380px] lg:overflow-y-auto">
-      <h2 className="mb-3 text-sm font-semibold text-ink-1">Strategy settings</h2>
-      {paperBusy && <p className="mb-3 text-xs text-ink-3">Stop paper trading to change markets or parameters.</p>}
-      <button disabled={running || paperBusy} className="mb-3 rounded-md border border-accent px-3 py-2 text-sm text-accent" onClick={()=>{if(form.kind!=="graph-portfolio")setForm(f=>({...f,kind:"graph-portfolio",rebalanceEvery:1,minUniverseSize:2,maxGrossLeverage:1}));setGraphOpen(true)}}>Edit multi-market graph · Manual / AI</button>
+      <h2 className="mb-3 text-sm font-semibold text-ink-1">{tr("Strategy settings")}</h2>
+      {paperBusy && <p className="mb-3 text-xs text-ink-3">{tr("Stop paper trading to change markets or parameters.")}</p>}
+      <button disabled={running || paperBusy} className="mb-3 rounded-md border border-accent px-3 py-2 text-sm text-accent" onClick={()=>{if(form.kind!=="graph-portfolio")setForm(f=>({...f,kind:"graph-portfolio",rebalanceEvery:1,minUniverseSize:2,maxGrossLeverage:1}));setGraphOpen(true)}}>{tr("Edit multi-market graph · Manual / AI")}</button>
       {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onClose={()=>setGraphOpen(false)}/>}
       {form.kind!=="graph-portfolio" && <CrossMarketAIBuilder disabled={running || paperBusy} context={{ kind: form.kind, ...payload }} onApply={rules => {
         setCustomRules(rules);
         setForm(f => ({ ...f, kind: "custom-portfolio", rebalanceEvery: rules.rebalanceEvery, minUniverseSize: rules.minUniverseSize, maxGrossLeverage: rules.maxGrossLeverage, maxWeightPerAsset: rules.maxWeightPerAsset }));
       }} />}
       {form.kind === "python-portfolio" && <fieldset disabled={running || paperBusy} className="mb-3 space-y-2">
-        <label className="block text-xs">Python portfolio · decide(history)<textarea ref={pythonEditorRef} aria-label="Portfolio Python source" className="field-input mt-2 h-80 w-full font-mono text-xs" spellCheck={false} value={pythonCode} onChange={e => setPythonCode(e.target.value)} /></label>
-        <label className="block text-xs">Warmup bars<input aria-label="Python warmup bars" type="number" min={1} max={2000} className="field-input ml-2 w-24" value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></label>
-        <label className="block text-xs">Per-market weight cap<input aria-label="Python per-market cap" type="number" min={0.001} max={1} step={0.05} className="field-input ml-2 w-24" value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></label>
-        <p className="text-xs text-ink-3">Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use <code>{'indicator("id", history[symbol])'}</code> for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.</p>
+        <label className="block text-xs">{tr("Python portfolio · decide(history)")}<textarea ref={pythonEditorRef} aria-label={tr("Portfolio Python source")} className="field-input mt-2 h-80 w-full font-mono text-xs" spellCheck={false} value={pythonCode} onChange={e => setPythonCode(e.target.value)} /></label>
+        <label className="block text-xs">{tr("Warmup bars")}<input aria-label={tr("Python warmup bars")} type="number" min={1} max={2000} className="field-input ml-2 w-24" value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></label>
+        <label className="block text-xs">{tr("Per-market weight cap")}<input aria-label={tr("Python per-market cap")} type="number" min={0.001} max={1} step={0.05} className="field-input ml-2 w-24" value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></label>
+        <p className="text-xs text-ink-3">{tr("Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use")} <code>{'indicator("id", history[symbol])'}</code> {tr("for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.")}</p>
       </fieldset>}
-      {form.kind === "custom-portfolio" && <details className="mb-3 text-xs text-ink-2"><summary>Current portfolio rules</summary><pre className="mt-2 overflow-auto">{JSON.stringify(payload.params,null,2)}</pre><p>Apply a revised AI draft to change ranking, filters or sizing. Save to persist changes.</p></details>}
+      {form.kind === "custom-portfolio" && <details className="mb-3 text-xs text-ink-2"><summary>{tr("Current portfolio rules")}</summary><pre className="mt-2 overflow-auto">{JSON.stringify(payload.params,null,2)}</pre><p>{tr("Apply a revised AI draft to change ranking, filters or sizing. Save to persist changes.")}</p></details>}
       {configuration}
     </aside>
   </div>;
@@ -1074,10 +1064,11 @@ function Field({
   className?: string;
   children: React.ReactNode;
 }) {
+  const tr = useUITranslation();
   return (
     <label className={`flex flex-col gap-1 ${className}`}>
       <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
-        {label}
+        {tr(label)}
       </span>
       {children}
       {hint && <span className="text-[10.5px] text-ink-3">{hint}</span>}
@@ -1094,10 +1085,11 @@ function Stat({
   value: string;
   tone?: "profit" | "loss";
 }) {
+  const tr = useUITranslation();
   return (
     <div className="rounded-lg border border-line bg-surface px-3 py-2.5">
       <div className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
-        {label}
+        {tr(label)}
       </div>
       <div
         className={`mt-1 font-mono text-[15px] font-bold ${
@@ -1119,9 +1111,10 @@ function Row({
   value: string;
   hint?: string;
 }) {
+  const tr = useUITranslation();
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-ink-3">{label}</dt>
+      <dt className="text-ink-3">{tr(label)}</dt>
       <dd className="font-mono text-ink-1">
         {value}
         {hint && <span className="ml-1 font-sans text-[10.5px] text-ink-3">{hint}</span>}

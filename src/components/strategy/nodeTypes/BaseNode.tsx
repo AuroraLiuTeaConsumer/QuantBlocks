@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { Handle, Position, useReactFlow } from "@xyflow/react";
 
@@ -72,6 +73,7 @@ export function BaseNode({
   outputHandle = true,
   children,
 }: BaseNodeProps) {
+  const tr = useUITranslation();
   const cat = CATEGORY_BY_TYPE[type ?? ""] ?? "logic";
   const c = COLOR[cat];
   const { deleteElements } = useReactFlow();
@@ -116,8 +118,8 @@ export function BaseNode({
         */}
         <button
           type="button"
-          aria-label={`Delete ${title} node`}
-          title="Delete node (or press Delete)"
+          aria-label={tr("Delete {title} node", { title })}
+          title={tr("Delete node (or press Delete)")}
           onClick={(e) => {
             e.stopPropagation();
             void deleteElements({ nodes: [{ id }] });

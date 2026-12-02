@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation, useLang } from "@/lib/i18n/I18nProvider";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   MultiPaneChart,
@@ -108,10 +109,10 @@ function formatPct(v: number | null | undefined): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 }
 
-function formatTime(iso: string | null | undefined): string {
+function formatTime(iso: string | null | undefined, lang: string): string {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleTimeString(undefined, {
+    return new Date(iso).toLocaleTimeString(lang, {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
@@ -150,10 +151,11 @@ function StatCard({
   value: string;
   color?: string;
 }) {
+  const tr = useUITranslation();
   return (
     <div className="flex min-w-[76px] flex-col">
       <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-3">
-        {label}
+        {tr(label)}
       </span>
       <span
         className="mt-0.5 font-mono text-[13px] font-semibold tabular-nums"
@@ -182,6 +184,8 @@ export function PaperTradingPanel({
   onSessionBusyChange?: (busy: boolean) => void;
   onTabChange?: (tab: "backtest" | "paper") => void;
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const [session, setSession] = useState<SessionSnapshot | null>(null);
   const [trades, setTrades] = useState<PaperTrade[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -820,7 +824,7 @@ export function PaperTradingPanel({
   const instrumentLabel = formatInstrumentLabel(session?.instrument ?? strategyInstrument);
   const statusLabel =
     status === "running"
-      ? `Running${session?.replaySpeed != null ? ` · ${session.replaySpeed}x` : ""}`
+      ? `${tr("Running")}${session?.replaySpeed != null ? ` · ${session.replaySpeed}x` : ""}`
       : status === "stopped"
       ? "Stopped"
       : status === "error"
@@ -836,21 +840,21 @@ export function PaperTradingPanel({
             P
           </span>
           <span className="shrink-0 text-[15px] font-bold text-ink-1">{instrumentLabel}</span>
-          <span className="text-xs text-ink-3">· {chartTimeframe} · Paper</span>
+          <span className="text-xs text-ink-3">· {chartTimeframe} {tr("· Paper")}</span>
           {session && (
             <div className="hidden items-center gap-3 font-mono text-xs tabular-nums md:flex">
               {latestBar ? (
                 <>
-                  <span>O {formatNum(latestBar.open, 4)}</span>
-                  <span>H {formatNum(latestBar.high, 4)}</span>
-                  <span>L {formatNum(latestBar.low, 4)}</span>
-                  <span>C {formatNum(latestBar.close, 4)}</span>
+                  <span>{tr("O")} {formatNum(latestBar.open, 4)}</span>
+                  <span>{tr("H")} {formatNum(latestBar.high, 4)}</span>
+                  <span>{tr("L")} {formatNum(latestBar.low, 4)}</span>
+                  <span>{tr("C")} {formatNum(latestBar.close, 4)}</span>
                 </>
               ) : (
-                <span>Price {formatNum(session.lastPrice, 4)}</span>
+                <span>{tr("Price")} {formatNum(session.lastPrice, 4)}</span>
               )}
               <span style={{ color: pnlColor(session.unrealizedPnl) }}>
-                UPL {session.unrealizedPnl >= 0 ? "+" : ""}
+                {tr("UPL")} {session.unrealizedPnl >= 0 ? "+" : ""}
                 {formatNum(session.unrealizedPnl)}
               </span>
             </div>
@@ -864,7 +868,7 @@ export function PaperTradingPanel({
                 onClick={() => setIndicatorDropdownOpen((o) => !o)}
                 className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-ink-2 hover:bg-surface-alt"
               >
-                Indicators
+                {tr("Indicators")}
                 <svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d={indicatorDropdownOpen ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
                 </svg>
@@ -885,7 +889,7 @@ export function PaperTradingPanel({
                         />
                         <span className="truncate">{group.name}</span>
                         <span className="ml-auto text-[10px] text-ink-3">
-                          {group.pane === "overlay" ? "overlay" : "pane"}
+                          {group.pane === "overlay" ? tr("overlay") : tr("pane")}
                         </span>
                       </label>
                     ))}
@@ -909,7 +913,7 @@ export function PaperTradingPanel({
           <div className="h-full">
             {chartBarsUnavailable && (
               <p className="border-b border-line px-4 py-1 text-[11px] text-warn">
-                No market bars are available for the selected price interval.
+                {tr("No market bars are available for the selected price interval.")}
               </p>
             )}
             <MultiPaneChart
@@ -928,7 +932,7 @@ export function PaperTradingPanel({
         {restoring && !session && (
           <div className="flex h-full items-center justify-center gap-2 px-4 text-xs text-ink-3">
             <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
-            Checking for active session…
+            {tr("Checking for active session…")}
           </div>
         )}
 
@@ -938,10 +942,10 @@ export function PaperTradingPanel({
               <span className="text-base text-accent">◉</span>
             </div>
             <div className="text-[13px] font-semibold text-ink-2">
-              Paper trading not active
+              {tr("Paper trading not active")}
             </div>
             <div className="text-[11px] text-ink-3">
-              Replays real candles from TimescaleDB
+              {tr("Replays real candles from TimescaleDB")}
             </div>
           </div>
         )}
@@ -950,7 +954,7 @@ export function PaperTradingPanel({
           <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center">
             <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 shadow-card">
               <span className="h-2 w-2 animate-soft-pulse rounded-full bg-accent" />
-              Waiting for trades…
+              {tr("Waiting for trades…")}
             </div>
           </div>
         )}
@@ -969,7 +973,7 @@ export function PaperTradingPanel({
             }}
           >
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-            <span className="truncate">{statusLabel}</span>
+            <span className="truncate">{tr(statusLabel)}</span>
           </span>
 
           {trades.length > 0 && (
@@ -979,7 +983,7 @@ export function PaperTradingPanel({
               aria-expanded={tradesExpanded}
               className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt"
             >
-              Trades {formatNum(tradeCount, 0)}
+              {tr("Trades")} {formatNum(tradeCount, 0)}
               <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={tradesExpanded ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
               </svg>
@@ -989,7 +993,7 @@ export function PaperTradingPanel({
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {!isRunning && (
               <>
-                <span className="text-[11px] font-medium text-ink-3">Replay</span>
+                <span className="text-[11px] font-medium text-ink-3">{tr("Replay")}</span>
                 <input
                   type="date"
                   value={replayFrom}
@@ -1015,7 +1019,7 @@ export function PaperTradingPanel({
                 onClick={handleReset}
                 className="rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
               >
-                Reset
+                {tr("Reset")}
               </button>
             )}
             {canStop && (
@@ -1027,7 +1031,7 @@ export function PaperTradingPanel({
                 <svg width="10" height="10" viewBox="0 0 11 11" fill="currentColor">
                   <rect x="1.5" y="1.5" width="8" height="8" rx="1" />
                 </svg>
-                Stop
+                {tr("Stop")}
               </button>
             )}
             {!isRunning && (
@@ -1040,7 +1044,7 @@ export function PaperTradingPanel({
                 <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor">
                   <polygon points="2,1 10,5.5 2,10" />
                 </svg>
-                {loading ? "Starting" : "Start Paper"}
+                {loading ? tr("Starting") : tr("Start Paper")}
               </button>
             )}
           </div>
@@ -1048,23 +1052,23 @@ export function PaperTradingPanel({
 
         {error && (
           <div className="border-t border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-            {error}
+            {tr(error)}
           </div>
         )}
 
         {session && status !== "idle" && paperMetrics && (
           <div className="grid grid-cols-4 gap-x-6 gap-y-2 border-t border-line px-4 py-2 sm:grid-cols-6 lg:grid-cols-10">
-            <StatCard label="Return" value={formatPct(paperMetrics.totalReturnPct)} color={pnlColor(paperMetrics.totalReturnPct)} />
-            <StatCard label="Net PnL" value={formatNum(paperMetrics.netPnl)} color={pnlColor(paperMetrics.netPnl)} />
-            <StatCard label="Sharpe" value={session.metricsHistoryAvailable ? formatNum(paperMetrics.sharpe) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.sharpe) : undefined} />
-            <StatCard label="Sortino" value={session.metricsHistoryAvailable ? formatNum(paperMetrics.sortino) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.sortino) : undefined} />
-            <StatCard label="Calmar" value={session.metricsHistoryAvailable ? formatNum(paperMetrics.calmar) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.calmar) : undefined} />
-            <StatCard label="Max DD" value={session.metricsHistoryAvailable ? formatPct(paperMetrics.maxDrawdownPct) : "—"} color={session.metricsHistoryAvailable && paperMetrics.maxDrawdownPct > 0 ? "var(--red)" : undefined} />
-            <StatCard label="Win Rate" value={formatPct(winRate != null ? winRate * 100 : undefined)} color={winRate == null ? undefined : pnlColor(winRate - 0.5)} />
-            <StatCard label="Trades" value={formatNum(tradeCount, 0)} />
-            <StatCard label="Benchmark" value={session.metricsHistoryAvailable ? formatPct(paperMetrics.benchmarkReturnPct) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.benchmarkReturnPct) : undefined} />
+            <StatCard label={tr("Return")} value={formatPct(paperMetrics.totalReturnPct)} color={pnlColor(paperMetrics.totalReturnPct)} />
+            <StatCard label={tr("Net PnL")} value={formatNum(paperMetrics.netPnl)} color={pnlColor(paperMetrics.netPnl)} />
+            <StatCard label={tr("Sharpe")} value={session.metricsHistoryAvailable ? formatNum(paperMetrics.sharpe) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.sharpe) : undefined} />
+            <StatCard label={tr("Sortino")} value={session.metricsHistoryAvailable ? formatNum(paperMetrics.sortino) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.sortino) : undefined} />
+            <StatCard label={tr("Calmar")} value={session.metricsHistoryAvailable ? formatNum(paperMetrics.calmar) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.calmar) : undefined} />
+            <StatCard label={tr("Max DD")} value={session.metricsHistoryAvailable ? formatPct(paperMetrics.maxDrawdownPct) : "—"} color={session.metricsHistoryAvailable && paperMetrics.maxDrawdownPct > 0 ? "var(--red)" : undefined} />
+            <StatCard label={tr("Win Rate")} value={formatPct(winRate != null ? winRate * 100 : undefined)} color={winRate == null ? undefined : pnlColor(winRate - 0.5)} />
+            <StatCard label={tr("Trades")} value={formatNum(tradeCount, 0)} />
+            <StatCard label={tr("Benchmark")} value={session.metricsHistoryAvailable ? formatPct(paperMetrics.benchmarkReturnPct) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.benchmarkReturnPct) : undefined} />
             <StatCard
-              label="Funding"
+              label={tr("Funding")}
               value={
                 paperMetrics.fundingCostPaid !== 0
                   ? `${paperMetrics.fundingCostPaid > 0 ? "-" : "+"}${formatNum(Math.abs(paperMetrics.fundingCostPaid))}`
@@ -1077,13 +1081,13 @@ export function PaperTradingPanel({
 
         {session && status !== "idle" && (
           <div className="grid grid-cols-3 gap-x-6 gap-y-2 border-t border-line px-4 py-2 sm:grid-cols-6">
-            <StatCard label="Price" value={formatNum(session.lastPrice, 4)} />
-            <StatCard label="Equity" value={formatNum(session.equity)} />
-            <StatCard label="Realized" value={`${session.realizedPnl >= 0 ? "+" : ""}${formatNum(session.realizedPnl)}`} color={pnlColor(session.realizedPnl)} />
-            <StatCard label="Unrealized" value={`${session.unrealizedPnl >= 0 ? "+" : ""}${formatNum(session.unrealizedPnl)}`} color={pnlColor(session.unrealizedPnl)} />
+            <StatCard label={tr("Price")} value={formatNum(session.lastPrice, 4)} />
+            <StatCard label={tr("Equity")} value={formatNum(session.equity)} />
+            <StatCard label={tr("Realized")} value={`${session.realizedPnl >= 0 ? "+" : ""}${formatNum(session.realizedPnl)}`} color={pnlColor(session.realizedPnl)} />
+            <StatCard label={tr("Unrealized")} value={`${session.unrealizedPnl >= 0 ? "+" : ""}${formatNum(session.unrealizedPnl)}`} color={pnlColor(session.unrealizedPnl)} />
             <StatCard
-              label="Position"
-              value={session.position.side ? `${session.position.side.toUpperCase()} ${formatNum(session.position.qty, 4)}` : "Flat"}
+              label={tr("Position")}
+              value={session.position.side ? `${tr(session.position.side.toUpperCase())} ${formatNum(session.position.qty, 4)}` : tr("Flat")}
               color={
                 session.position.side === "long"
                   ? "var(--green)"
@@ -1092,7 +1096,7 @@ export function PaperTradingPanel({
                   : undefined
               }
             />
-            <StatCard label="Entry" value={session.position.entryPrice != null ? formatNum(session.position.entryPrice, 4) : "—"} />
+            <StatCard label={tr("Entry")} value={session.position.entryPrice != null ? formatNum(session.position.entryPrice, 4) : "—"} />
           </div>
         )}
 
@@ -1103,13 +1107,13 @@ export function PaperTradingPanel({
                 <table className="w-full min-w-[550px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
-                      <th className="px-3 py-2 font-semibold">Side</th>
-                      <th className="px-3 py-2 font-semibold">Entry</th>
-                      <th className="px-3 py-2 text-right font-semibold">Entry $</th>
-                      <th className="px-3 py-2 font-semibold">Exit</th>
-                      <th className="px-3 py-2 text-right font-semibold">Exit $</th>
-                      <th className="px-3 py-2 text-right font-semibold">Qty</th>
-                      <th className="px-3 py-2 text-right font-semibold">PnL</th>
+                      <th className="px-3 py-2 font-semibold">{tr("Side")}</th>
+                      <th className="px-3 py-2 font-semibold">{tr("Entry")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("Entry $")}</th>
+                      <th className="px-3 py-2 font-semibold">{tr("Exit")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("Exit $")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("Qty")}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{tr("PnL")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1125,12 +1129,12 @@ export function PaperTradingPanel({
                                 color: isLong ? "var(--green)" : "var(--red)",
                               }}
                             >
-                              {t.side}
+                              {tr(t.side)}
                             </span>
                           </td>
-                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">{formatTime(t.entryTime)}</td>
+                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">{formatTime(t.entryTime, lang)}</td>
                           <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">{formatNum(t.entryPrice, 4)}</td>
-                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">{formatTime(t.exitTime)}</td>
+                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">{formatTime(t.exitTime, lang)}</td>
                           <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">{t.exitPrice != null ? formatNum(t.exitPrice, 4) : "—"}</td>
                           <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-2">{formatNum(t.qty, 4)}</td>
                           <td className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums" style={{ color: pnlColor(t.pnl) }}>

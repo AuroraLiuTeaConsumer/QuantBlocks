@@ -41,6 +41,18 @@ describe("cross-market AI endpoint", () => {
     expect((await res.json()).portfolioDraft).toEqual(DEFAULT_CUSTOM_PORTFOLIO);
     expect(create.mock.calls[0][0].system[0].text).toContain("multi-market AI Strategy Builder");
   });
+  it("reads the structured builder reply without requiring JSON text", async () => {
+    create.mockResolvedValue({
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", name: "return_builder_reply", input: {
+        message: "请查看草稿", portfolioDraft: DEFAULT_CUSTOM_PORTFOLIO,
+      } }],
+    });
+    const result = await POST(request({lang: "zh"}));
+    expect(result.status).toBe(200);
+    expect((await result.json()).portfolioDraft).toEqual(DEFAULT_CUSTOM_PORTFOLIO);
+    expect(create.mock.calls[0][0].tool_choice.name).toBe("return_builder_reply");
+  });
   it("rejects invalid generated rules instead of applying them", async () => {
     create.mockResolvedValue({
       stop_reason: "end_turn",

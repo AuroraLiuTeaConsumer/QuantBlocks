@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
@@ -7,6 +8,7 @@ import { BaseNode } from "./BaseNode";
 const DIRECTIONS = ["crossUp", "crossDown"] as const;
 
 export function CrossNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data } = props;
   const direction = (DIRECTIONS as readonly string[]).includes(
     data?.direction as string
@@ -26,7 +28,7 @@ export function CrossNode(props: NodeProps) {
   return (
     <BaseNode
       {...props}
-      title="Cross"
+      title={tr("Cross")}
       inputHandles={[{ id: "a" }, { id: "b" }]}
       outputHandle
     >
@@ -38,7 +40,7 @@ export function CrossNode(props: NodeProps) {
             onClick={() => setDirection(d)}
             className={direction === d ? "node-chip-active" : "node-chip"}
           >
-            {d === "crossUp" ? "↗ up" : "↘ down"}
+            {d === "crossUp" ? tr("↗ up") : tr("↘ down")}
           </button>
         ))}
       </div>

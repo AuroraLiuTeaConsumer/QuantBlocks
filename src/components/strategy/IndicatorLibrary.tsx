@@ -1,4 +1,5 @@
 "use client";
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useState } from "react";
 import {
   customIndicatorSchema,
@@ -27,8 +28,9 @@ export function IndicatorLibrary({
   onChange: (defs: CustomIndicator[]) => Promise<void>;
   onClose: () => void;
 }) {
+  const tr = useUITranslation();
   const [library, setLibrary] = useState<CustomIndicator[]>([]);
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => ({ ...initial, name: tr(initial.name) }));
   const [params, setParams] = useState('{"period":20}');
   const [outputs, setOutputs] = useState("value");
   const [prompt, setPrompt] = useState("");
@@ -79,41 +81,39 @@ export function IndicatorLibrary({
       className="fixed inset-0 z-[2000] overflow-auto bg-surface p-5"
       role="dialog"
       aria-modal="true"
-      aria-label="Custom indicator library"
+      aria-label={tr("Custom indicator library")}
     >
       <div className="mx-auto max-w-5xl">
         <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Custom indicators</h1>
+          <h1 className="text-lg font-semibold">{tr("Custom indicators")}</h1>
           <button disabled={busy} onClick={onClose}>
-            Close
+            {tr("Close")}
           </button>
         </div>
         <p className="mb-3 text-sm text-ink-3">
-          Create with Python or describe an indicator to AI. Preview it, then save and attach a
-          version to this strategy. Drag saved indicators from the graph editor’s Custom indicators palette. Python strategies can use{" "}
+          {tr("Create with Python or describe an indicator to AI. Preview it, then save and attach a version to this strategy. Drag saved indicators from the graph editor’s Custom indicators palette. Python strategies can use")}{" "}
           <code>{'indicator("id", bars)[-1]["value"]'}</code>.
         </p>
         {python === false && (
           <p className="mb-3 text-sm text-warn">
-            Python execution is disabled on this server. You can author and save indicators;
-            previews require the existing local Python opt-in.
+            {tr("Python execution is disabled on this server. You can author and save indicators; previews require the existing local Python opt-in.")}
           </p>
         )}
         <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
           <aside>
-            <h2 className="text-sm font-semibold">Library</h2>
+            <h2 className="text-sm font-semibold">{tr("Library")}</h2>
             <button
               className="my-2 text-xs text-accent"
-              onClick={() => select({ ...initial, id: "new_indicator", name: "New indicator" })}
+              onClick={() => select({ ...initial, id: "new_indicator", name: tr("New indicator") })}
             >
-              New indicator
+              {tr("New indicator")}
             </button>
             {library.map((d) => (
               <button key={d.id} className="block py-2 text-sm" onClick={() => select(d)}>
                 {d.name} · {d.id}
               </button>
             ))}
-            <h2 className="mt-4 text-sm font-semibold">Attached snapshots</h2>
+            <h2 className="mt-4 text-sm font-semibold">{tr("Attached snapshots")}</h2>
             {attached.map((d) => (
               <div className="my-2 text-xs" key={d.id}>
                 <button onClick={() => select(d)}>{d.name}</button>{" "}
@@ -122,16 +122,16 @@ export function IndicatorLibrary({
                   className="text-loss"
                   onClick={() => task(() => onChange(attached.filter((a) => a.id !== d.id)))}
                 >
-                  Remove
+                  {tr("Remove")}
                 </button>
               </div>
             ))}
           </aside>
           <main className="space-y-3">
             <label className="block text-xs">
-              Describe your indicator
+              {tr("Describe your indicator")}
               <textarea
-                aria-label="Indicator description for AI"
+                aria-label={tr("Indicator description for AI")}
                 className="field-input mt-1 min-h-20 w-full"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -154,65 +154,65 @@ export function IndicatorLibrary({
                 })
               }
             >
-              {busy ? "Working…" : "Generate / revise with AI"}
+              {busy ? tr("Working…") : tr("Generate / revise with AI")}
             </button>
-            {message && <p className="whitespace-pre-wrap text-sm">{message}</p>}
+            {message && <p className="whitespace-pre-wrap text-sm">{tr(message)}</p>}
             <div className="flex flex-wrap gap-3">
               <label className="text-xs">
-                ID
+                {tr("ID")}
                 <input
-                  aria-label="Indicator ID"
+                  aria-label={tr("Indicator ID")}
                   className="field-input block"
                   value={draft.id}
                   onChange={(e) => setDraft({ ...draft, id: e.target.value })}
                 />
               </label>
               <label className="text-xs">
-                Name
+                {tr("Name")}
                 <input
-                  aria-label="Indicator name"
+                  aria-label={tr("Indicator name")}
                   className="field-input block"
                   value={draft.name}
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                 />
               </label>
               <label className="text-xs">
-                Display
+                {tr("Display")}
                 <select
-                  aria-label="Indicator pane"
+                  aria-label={tr("Indicator pane")}
                   className="field-input block"
                   value={draft.pane}
                   onChange={(e) =>
                     setDraft({ ...draft, pane: e.target.value as CustomIndicator["pane"] })
                   }
                 >
-                  <option value="overlay">Price overlay</option>
-                  <option value="separate">Separate pane</option>
+                  <option value="overlay">{tr("Price overlay")}</option>
+                  <option value="separate">{tr("Separate pane")}</option>
                 </select>
               </label>
             </div>
             <label className="block text-xs">
-              Outputs (comma separated)
+              {tr("Outputs (comma separated)")}
               <input
-                aria-label="Indicator outputs"
+                aria-label={tr("Indicator outputs")}
                 className="field-input block w-full"
                 value={outputs}
                 onChange={(e) => setOutputs(e.target.value)}
               />
             </label>
             <label className="block text-xs">
-              Parameters (JSON)
+              {tr("Parameters (JSON)")}
               <textarea
-                aria-label="Indicator parameters"
+                aria-label={tr("Indicator parameters")}
                 className="field-input block w-full font-mono"
                 value={params}
                 onChange={(e) => setParams(e.target.value)}
               />
             </label>
             <label className="block text-xs">
-              Python · update(bar, state, params)
+              {tr("Python · update(bar, state, params)")}
               <textarea
-                aria-label="Indicator Python source"
+                aria-label={tr("Indicator Python source")}
                 spellCheck={false}
                 className="field-input block h-72 w-full font-mono text-xs"
                 value={draft.code}
@@ -220,8 +220,7 @@ export function IndicatorLibrary({
               />
             </label>
             <p className="text-xs text-ink-3">
-              Return (outputs, next_state); use None during warmup. Output names must match above.
-              Review AI-generated source before running it.
+              {tr("Return (outputs, next_state); use None during warmup. Output names must match above. Review AI-generated source before running it.")}
             </p>
             <div className="flex gap-3">
               <button
@@ -229,7 +228,7 @@ export function IndicatorLibrary({
                 className="rounded border border-line px-3 py-2 text-xs"
                 onClick={() => task(async () => setPreview([definition()]))}
               >
-                Run preview
+                {tr("Run preview")}
               </button>
               <button
                 disabled={busy || disabled}
@@ -250,12 +249,12 @@ export function IndicatorLibrary({
                   })
                 }
               >
-                Save & attach to strategy
+                {tr("Save & attach to strategy")}
               </button>
             </div>
             {error && (
               <p role="alert" className="text-sm text-loss">
-                {error}
+                {tr(error)}
               </p>
             )}
             {preview && <ResearchChart strategyId={strategyId} indicators={preview} />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect } from "react";
 
 export default function StrategiesError({
@@ -9,6 +10,7 @@ export default function StrategiesError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const tr = useUITranslation();
   useEffect(() => {
     console.error("[StrategiesPage error]", error);
   }, [error]);
@@ -32,9 +34,9 @@ export default function StrategiesError({
         </svg>
       </div>
       <div>
-        <div className="text-sm font-semibold text-ink-1">Failed to load strategies</div>
+        <div className="text-sm font-semibold text-ink-1">{tr("Failed to load strategies")}</div>
         <div className="mt-1 max-w-[320px] text-xs text-ink-3">
-          {error.message || "An unexpected error occurred."}
+          {tr(error.message || "An unexpected error occurred.")}
         </div>
       </div>
       <button
@@ -42,7 +44,7 @@ export default function StrategiesError({
         onClick={reset}
         className="rounded-md border border-line-strong bg-surface px-4 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
       >
-        Retry
+        {tr("Retry")}
       </button>
     </main>
   );

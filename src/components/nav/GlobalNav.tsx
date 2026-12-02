@@ -20,7 +20,7 @@ export function GlobalNav({ active }: Props) {
   const langOpts: { k: "en" | "fr" | "zh"; l: string }[] = [
     { k: "en", l: "EN" },
     { k: "fr", l: "FR" },
-    { k: "zh", l: "中" },
+    { k: "zh", l: "中文" },
   ];
 
   return (
@@ -62,6 +62,8 @@ export function GlobalNav({ active }: Props) {
         {langOpts.map((o) => (
           <button
             key={o.k}
+            lang={o.k}
+            aria-pressed={lang === o.k}
             type="button"
             onClick={() => setLang(o.k)}
             className={

@@ -1,4 +1,5 @@
 "use client";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useState } from "react";
 import { customPortfolioSchema, type CustomPortfolio } from "@/lib/strategy/cross-market/custom";
 
@@ -11,6 +12,8 @@ export function CrossMarketAIBuilder({
   disabled: boolean;
   onApply: (draft: CustomPortfolio) => void;
 }) {
+  const tr = useUITranslation();
+  const { lang } = useLang();
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
   const [input, setInput] = useState("");
   const [preview, setPreview] = useState("");
@@ -35,6 +38,7 @@ export function CrossMarketAIBuilder({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          lang,
           mode: "cross_market",
           messages: next,
           currentDraft: { configuration: context, proposedRules: preview || undefined },
@@ -57,21 +61,20 @@ export function CrossMarketAIBuilder({
   }
   return (
     <section className="mb-4 rounded-lg border border-line bg-surface p-4">
-      <h2 className="text-sm font-semibold text-ink-1">AI Strategy Builder</h2>
+      <h2 className="text-sm font-semibold text-ink-1">{tr("AI Strategy Builder")}</h2>
       <p className="mt-2 text-xs text-ink-3">
-        Describe how to rank, filter and allocate your selected markets. Preview the rules, then
-        apply and save.
+        {tr("Describe how to rank, filter and allocate your selected markets. Preview the rules, then apply and save.")}
       </p>
       <div className="my-3 max-h-72 space-y-3 overflow-y-auto" aria-live="polite">
         {messages.map((m, i) => (
           <p key={i} className="whitespace-pre-wrap text-xs text-ink-2">
-            <strong>{m.role === "user" ? "You" : "AI"}: </strong>
+            <strong>{m.role === "user" ? tr("You") : "AI"}: </strong>
             {m.content}
           </p>
         ))}
       </div>
       <textarea
-        aria-label="Describe multi-market strategy"
+        aria-label={tr("Describe multi-market strategy")}
         className="field-input min-h-24 w-full"
         value={input}
         onChange={(e) => setInput(e.target.value)}
@@ -84,26 +87,26 @@ export function CrossMarketAIBuilder({
         disabled={disabled || busy || !input.trim() || messages.length >= 48}
         onClick={send}
       >
-        {busy ? "Generating…" : "Send to AI"}
+        {busy ? tr("Generating…") : tr("Send to AI")}
       </button>
       {parsedPreview.success && (
         <p className="mt-3 text-xs leading-relaxed text-ink-2">
-          Every {parsedPreview.data.rebalanceEvery} bars: rank by{" "}
-          {parsedPreview.data.ranking.window}-bar{" "}
-          {parsedPreview.data.ranking.metric.replaceAll("_", " ")} (
-          {parsedPreview.data.ranking.order} first). Long {parsedPreview.data.longCount}, short{" "}
-          {parsedPreview.data.shortCount}; {parsedPreview.data.sizing.replaceAll("_", " ")} sizing,{" "}
-          {parsedPreview.data.maxGrossLeverage}× gross exposure,{" "}
-          {Math.round(parsedPreview.data.maxWeightPerAsset * 100)}% cap per market.{" "}
-          {parsedPreview.data.filters.length} filters. Insufficient eligible markets → cash.
+          {tr("Every")} {parsedPreview.data.rebalanceEvery} {tr("bars: rank by")}{" "}
+          {parsedPreview.data.ranking.window}{tr("-bar")}{" "}
+          {tr(parsedPreview.data.ranking.metric.replaceAll("_", " "))} (
+          {tr(parsedPreview.data.ranking.order)} {tr("first). Long")} {parsedPreview.data.longCount}{tr(", short")}{" "}
+          {parsedPreview.data.shortCount}; {tr(parsedPreview.data.sizing.replaceAll("_", " "))} {tr("sizing,")}{" "}
+          {parsedPreview.data.maxGrossLeverage}{tr("× gross exposure,")}{" "}
+          {Math.round(parsedPreview.data.maxWeightPerAsset * 100)}{tr("% cap per market.")}{" "}
+          {parsedPreview.data.filters.length} {tr("filters. Insufficient eligible markets → cash.")}
         </p>
       )}
       {preview && (
         <>
           <label className="mt-3 block text-xs text-ink-3">
-            Editable portfolio rules
+            {tr("Editable portfolio rules")}
             <textarea
-              aria-label="AI portfolio draft"
+              aria-label={tr("AI portfolio draft")}
               className="field-input mt-2 h-64 w-full font-mono text-xs"
               value={preview}
               disabled={disabled || busy}
@@ -124,13 +127,13 @@ export function CrossMarketAIBuilder({
               }
             }}
           >
-            Apply draft to strategy
+            {tr("Apply draft to strategy")}
           </button>
         </>
       )}
       {error && (
         <p role="alert" className="mt-2 text-xs text-loss">
-          {error}
+          {tr(error)}
         </p>
       )}
     </section>

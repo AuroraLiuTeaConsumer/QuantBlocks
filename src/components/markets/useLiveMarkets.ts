@@ -57,8 +57,8 @@ export function price(n: number) {
 export function signed(n: number | null) {
   return n === null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 }
-export function volume(n: number | null) {
+export function volume(n: number | null, locale = "en-US") {
   return n === null
     ? "—"
-    : new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(n);
+    : new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 }).format(n);
 }

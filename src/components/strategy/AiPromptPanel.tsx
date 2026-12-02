@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 import { StrategyGraphSchema } from "@/lib/strategy/graphTypes";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
@@ -18,6 +19,7 @@ const EXAMPLES = [
 ];
 
 export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanelProps) {
+  const tr = useUITranslation();
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,12 +115,12 @@ export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanel
           </svg>
         </span>
         <span className="flex-1 text-[13px] font-bold text-ink-1">
-          AI Strategy Builder
+          {tr("AI Strategy Builder")}
         </span>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close AI panel"
+          aria-label={tr("Close AI panel")}
           className="flex p-0.5 text-ink-3 hover:text-ink-2"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -130,7 +132,7 @@ export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanel
       {/* Body */}
       <div className="p-3.5">
         <p className="mb-2 text-[11px] leading-snug text-ink-2">
-          Describe your strategy in plain English — the AI will build the node graph for you.
+          {tr("Describe your strategy in plain English — the AI will build the node graph for you.")}
         </p>
         <textarea
           ref={taRef}
@@ -144,17 +146,17 @@ export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanel
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleSubmit();
           }}
-          placeholder="e.g. RSI below 30 go long, above 70 close"
+          placeholder={tr("e.g. RSI below 30 go long, above 70 close")}
           rows={4}
           disabled={loading}
           className="w-full resize-none rounded-md border-[1.5px] border-line-strong bg-surface-alt px-2.5 py-2 text-xs leading-snug text-ink-1 outline-none transition-colors placeholder:text-ink-3 focus:border-accent"
         />
-        <div className="mb-2.5 mt-1 text-[10px] text-ink-3">⌘↵ to generate</div>
+        <div className="mb-2.5 mt-1 text-[10px] text-ink-3">{tr("⌘↵ to generate")}</div>
 
         {/* Errors */}
         {error && (
           <div className="mb-2.5 rounded-md border border-loss/30 bg-loss-bg p-2 text-[11px] text-loss">
-            {error}
+            {tr(error)}
             {validationErrors.length > 0 && (
               <ul className="mt-1 list-inside list-disc space-y-0.5 text-[10px]">
                 {validationErrors.map((msg, i) => (
@@ -168,7 +170,7 @@ export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanel
         {/* Notes after success */}
         {notes && !error && (
           <div className="mb-2.5 rounded-md border border-line bg-surface-alt p-2 text-[11px] text-ink-2">
-            <span className="font-semibold text-ink-1">Notes:</span>{" "}
+            <span className="font-semibold text-ink-1">{tr("Notes:")}</span>{" "}
             <span className="whitespace-pre-wrap">{notes}</span>
           </div>
         )}
@@ -183,30 +185,30 @@ export function AiPromptPanel({ open, onClose, onDraft, onError }: AiPromptPanel
           {loading ? (
             <>
               <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-              Generating…
+              {tr("Generating…")}
             </>
           ) : (
             <>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z" />
               </svg>
-              Generate
+              {tr("Generate")}
             </>
           )}
         </button>
 
         {/* Examples */}
         <div className="mt-3 rounded-md bg-surface-alt p-2.5 text-[10px] leading-relaxed text-ink-3">
-          <div className="mb-1 font-semibold text-ink-2">Try:</div>
+          <div className="mb-1 font-semibold text-ink-2">{tr("Try:")}</div>
           <div className="flex flex-col gap-1">
             {EXAMPLES.map((ex) => (
               <button
                 key={ex}
                 type="button"
-                onClick={() => setPrompt(ex)}
+                onClick={() => setPrompt(tr(ex))}
                 className="text-left text-[10px] text-ink-2 transition-colors hover:text-accent"
               >
-                &ldquo;{ex}&rdquo;
+                &ldquo;{tr(ex)}&rdquo;
               </button>
             ))}
           </div>

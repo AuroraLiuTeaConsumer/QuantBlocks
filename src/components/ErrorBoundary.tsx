@@ -1,5 +1,6 @@
 "use client";
 
+import { UiText } from "@/lib/i18n/I18nProvider";
 import { Component, type ReactNode, type ErrorInfo } from "react";
 
 interface Props {
@@ -32,10 +33,6 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.error) return this.props.children;
 
-    const title = this.props.label
-      ? `${this.props.label} crashed`
-      : "Something went wrong";
-
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <div className="flex h-9 w-9 items-center justify-center rounded-full border border-loss/40 bg-loss-bg">
@@ -55,9 +52,9 @@ export class ErrorBoundary extends Component<Props, State> {
           </svg>
         </div>
         <div>
-          <div className="text-sm font-semibold text-ink-1">{title}</div>
+          <div className="text-sm font-semibold text-ink-1">{this.props.label ? <UiText text="{label} crashed" values={{ label: this.props.label }} /> : <UiText text="Something went wrong" />}</div>
           <div className="mt-1 max-w-[300px] text-xs text-ink-3">
-            {this.state.error.message || "An unexpected error occurred."}
+            <UiText text={this.state.error.message || "An unexpected error occurred."} />
           </div>
         </div>
         <button
@@ -65,7 +62,7 @@ export class ErrorBoundary extends Component<Props, State> {
           onClick={this.reset}
           className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
         >
-          Retry
+          <UiText text="Retry" />
         </button>
       </div>
     );

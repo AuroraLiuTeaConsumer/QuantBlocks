@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useState } from "react";
 import type { StrategyDraft, MissingRequirement } from "@/types/ai-builder";
 
@@ -8,6 +9,7 @@ type AiDraftCardProps = {
 };
 
 export function AiDraftCard({ draft }: AiDraftCardProps) {
+  const tr = useUITranslation();
   const [expanded, setExpanded] = useState(true);
 
   const hasAnyData =
@@ -30,15 +32,15 @@ export function AiDraftCard({ draft }: AiDraftCardProps) {
         onClick={() => setExpanded((e) => !e)}
         className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface"
       >
-        <span className="flex-1 font-semibold text-ink-1">Strategy Draft</span>
+        <span className="flex-1 font-semibold text-ink-1">{tr("Strategy Draft")}</span>
 
         {requiredMissing.length > 0 ? (
           <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[10px] font-semibold text-warn">
-            {requiredMissing.length} missing
+            {requiredMissing.length} {tr("missing")}
           </span>
         ) : (
           <span className="rounded-full bg-[var(--green-bg,#dcfce7)] px-2 py-0.5 text-[10px] font-semibold text-[var(--green,#16a34a)]">
-            Complete
+            {tr("Complete")}
           </span>
         )}
 
@@ -61,57 +63,57 @@ export function AiDraftCard({ draft }: AiDraftCardProps) {
       {expanded && (
         <div className="border-t border-line px-3 pb-3 pt-2 space-y-2.5">
           {/* Market */}
-          <Section label="Market">
+          <Section label={tr("Market")}>
             <Row
-              label="Symbol"
+              label={tr("Symbol")}
               value={draft.symbol}
               missing={!draft.symbol}
             />
             <Row
-              label="Timeframe"
+              label={tr("Timeframe")}
               value={draft.timeframe}
               missing={!draft.timeframe}
             />
             <Row
-              label="Direction"
-              value={draft.direction}
+              label={tr("Direction")}
+              value={draft.direction && tr(draft.direction)}
               missing={!draft.direction}
             />
           </Section>
 
           {/* Entry */}
           {(draft.entryConditions.length > 0 || draft.confirmationConditions.length > 0) && (
-            <Section label="Entry">
+            <Section label={tr("Entry")}>
               {draft.entryConditions.map((c, i) => (
-                <ConditionRow key={c.description || `entry-${i}`} label="Entry" text={c.description} />
+                <ConditionRow key={c.description || `entry-${i}`} label={tr("Entry")} text={c.description} />
               ))}
               {draft.confirmationConditions.map((c, i) => (
-                <ConditionRow key={c.description || `confirm-${i}`} label="Confirm" text={c.description} />
+                <ConditionRow key={c.description || `confirm-${i}`} label={tr("Confirm")} text={c.description} />
               ))}
             </Section>
           )}
 
           {/* Exit */}
           {(draft.exitConditions.length > 0 || draft.riskRules) && (
-            <Section label="Exit">
+            <Section label={tr("Exit")}>
               {draft.exitConditions.map((c, i) => (
-                <ConditionRow key={c.description || `exit-${i}`} label="Exit" text={c.description} />
+                <ConditionRow key={c.description || `exit-${i}`} label={tr("Exit")} text={c.description} />
               ))}
               {draft.riskRules?.stopLoss && (
-                <ConditionRow label="Stop" text={formatStopLoss(draft.riskRules.stopLoss)} />
+                <ConditionRow label={tr("Stop")} text={formatStopLoss(draft.riskRules.stopLoss, tr)} />
               )}
               {draft.riskRules?.takeProfit && (
-                <ConditionRow label="Target" text={formatTakeProfit(draft.riskRules.takeProfit)} />
+                <ConditionRow label={tr("Target")} text={formatTakeProfit(draft.riskRules.takeProfit, tr)} />
               )}
               {draft.riskRules?.positionSizePct != null && (
-                <ConditionRow label="Size" text={`${draft.riskRules.positionSizePct}% of equity`} />
+                <ConditionRow label={tr("Size")} text={tr("{value}% of equity", { value: draft.riskRules.positionSizePct })} />
               )}
             </Section>
           )}
 
           {/* Filters */}
           {draft.filters.length > 0 && (
-            <Section label="Filters">
+            <Section label={tr("Filters")}>
               {draft.filters.map((f, i) => (
                 <ConditionRow key={f.description || `filter-${i}`} label={f.type} text={f.description} />
               ))}
@@ -120,7 +122,7 @@ export function AiDraftCard({ draft }: AiDraftCardProps) {
 
           {/* Assumptions */}
           {draft.assumptions.length > 0 && (
-            <Section label="Assumptions">
+            <Section label={tr("Assumptions")}>
               {draft.assumptions.map((a) => (
                 <div key={a} className="text-[11px] text-ink-2">
                   <span className="text-ink-3">•</span> {a}
@@ -131,7 +133,7 @@ export function AiDraftCard({ draft }: AiDraftCardProps) {
 
           {/* Warnings */}
           {draft.warnings.length > 0 && (
-            <Section label="Warnings">
+            <Section label={tr("Warnings")}>
               {draft.warnings.map((w) => (
                 <div key={w} className="text-[11px] text-warn">
                   <span>⚠</span> {w}
@@ -142,7 +144,7 @@ export function AiDraftCard({ draft }: AiDraftCardProps) {
 
           {/* Missing required fields */}
           {requiredMissing.length > 0 && (
-            <Section label="Still needed">
+            <Section label={tr("Still needed")}>
               {requiredMissing.map((f) => (
                 <MissingRow key={f.field} field={f} />
               ))}
@@ -159,10 +161,11 @@ export function AiDraftCard({ draft }: AiDraftCardProps) {
 // ---------------------------------------------------------------------------
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
+  const tr = useUITranslation();
   return (
     <div>
       <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-3">
-        {label}
+        {tr(label)}
       </div>
       <div className="space-y-0.5">{children}</div>
     </div>
@@ -178,9 +181,10 @@ function Row({
   value: string | undefined;
   missing?: boolean;
 }) {
+  const tr = useUITranslation();
   return (
     <div className="flex items-baseline gap-1.5">
-      <span className="w-16 shrink-0 text-[10px] text-ink-3">{label}</span>
+      <span className="w-16 shrink-0 text-[10px] text-ink-3">{tr(label)}</span>
       <span className={`text-[11px] ${missing ? "text-ink-3 italic" : "font-medium text-ink-1"}`}>
         {value ?? "—"}
       </span>
@@ -189,12 +193,13 @@ function Row({
 }
 
 function ConditionRow({ label, text }: { label: string; text: string }) {
+  const tr = useUITranslation();
   return (
     <div className="flex items-start gap-1.5">
       <span className="mt-px shrink-0 rounded bg-surface px-1 py-px text-[9px] font-semibold uppercase text-ink-3">
-        {label}
+        {tr(label)}
       </span>
-      <span className="text-[11px] leading-snug text-ink-1">{text}</span>
+      <span className="text-[11px] leading-snug text-ink-1">{tr(text)}</span>
     </div>
   );
 }
@@ -212,18 +217,18 @@ function MissingRow({ field }: { field: MissingRequirement }) {
 // Formatting helpers
 // ---------------------------------------------------------------------------
 
-function formatStopLoss(sl: NonNullable<StrategyDraft["riskRules"]>["stopLoss"]): string {
+function formatStopLoss(sl: NonNullable<StrategyDraft["riskRules"]>["stopLoss"], tr: ReturnType<typeof useUITranslation>): string {
   if (!sl) return "";
-  if (sl.type === "pct") return `${sl.value ?? "?"}% below entry`;
+  if (sl.type === "pct") return tr("{value}% below entry", { value: sl.value ?? "?" });
   if (sl.type === "candle_low") return "Below signal candle low";
   if (sl.type === "atr") return `${sl.value ?? "?"}× ATR`;
   return "Stop loss";
 }
 
-function formatTakeProfit(tp: NonNullable<StrategyDraft["riskRules"]>["takeProfit"]): string {
+function formatTakeProfit(tp: NonNullable<StrategyDraft["riskRules"]>["takeProfit"], tr: ReturnType<typeof useUITranslation>): string {
   if (!tp) return "";
-  if (tp.type === "pct") return `${tp.value ?? "?"}% above entry`;
-  if (tp.type === "rr_ratio") return `${tp.value ?? "?"}R target`;
+  if (tp.type === "pct") return tr("{value}% above entry", { value: tp.value ?? "?" });
+  if (tp.type === "rr_ratio") return tr("{value}R target", { value: tp.value ?? "?" });
   if (tp.type === "atr") return `${tp.value ?? "?"}× ATR`;
   return "Take profit";
 }

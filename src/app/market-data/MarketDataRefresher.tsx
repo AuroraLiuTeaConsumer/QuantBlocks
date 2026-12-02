@@ -1,11 +1,14 @@
 "use client";
 
+import { useUITranslation, useLang } from "@/lib/i18n/I18nProvider";
 import { useState, useEffect, useCallback, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 const INTERVAL_MS = 30_000;
 
 export function MarketDataRefresher() {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
@@ -28,8 +31,8 @@ export function MarketDataRefresher() {
     <div className="flex items-center gap-3 text-xs text-gray-500">
       {lastRefreshed && (
         <span>
-          Updated{" "}
-          {lastRefreshed.toLocaleTimeString([], {
+          {tr("Updated")}{" "}
+          {lastRefreshed.toLocaleTimeString(lang, {
             hour: "2-digit",
             minute: "2-digit",
             second: "2-digit",
@@ -56,7 +59,7 @@ export function MarketDataRefresher() {
           <path d="M10.5 6A4.5 4.5 0 1 1 6 1.5" />
           <path d="M6 1.5 8 3.5M6 1.5 8-.5" />
         </svg>
-        {isPending ? "Refreshing…" : "Refresh"}
+        {isPending ? tr("Refreshing…") : tr("Refresh")}
       </button>
     </div>
   );

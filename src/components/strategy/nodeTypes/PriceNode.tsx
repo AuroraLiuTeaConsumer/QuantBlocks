@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
@@ -7,6 +8,7 @@ import { BaseNode } from "./BaseNode";
 const FIELDS = ["close", "open", "high", "low"] as const;
 
 export function PriceNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data } = props;
   const field = (FIELDS as readonly string[]).includes(data?.field as string)
     ? (data.field as string)
@@ -20,7 +22,7 @@ export function PriceNode(props: NodeProps) {
   };
 
   return (
-    <BaseNode {...props} title="Price" outputHandle>
+    <BaseNode {...props} title={tr("Price")} outputHandle>
       <select
         value={field}
         onChange={(e) => setField(e.target.value)}
@@ -28,7 +30,7 @@ export function PriceNode(props: NodeProps) {
       >
         {FIELDS.map((f) => (
           <option key={f} value={f}>
-            {f}
+            {tr(f)}
           </option>
         ))}
       </select>

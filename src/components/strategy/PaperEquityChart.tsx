@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import {
   useEffect,
   useRef,
@@ -50,6 +51,8 @@ export const PaperEquityChart = forwardRef(function PaperEquityChart(
   { height = DEFAULT_HEIGHT, initialEquity }: Props,
   ref: Ref<PaperEquityChartHandle>,
 ) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -63,6 +66,7 @@ export const PaperEquityChart = forwardRef(function PaperEquityChart(
     if (!container) return;
 
     const chart = createChart(container, {
+      localization: { locale: lang },
       layout: {
         background: { type: ColorType.Solid, color: "#0f1117" },
         textColor: "#9ca3af",
@@ -131,6 +135,10 @@ export const PaperEquityChart = forwardRef(function PaperEquityChart(
 
   // ── Imperative API ─────────────────────────────────────────
 
+  useEffect(() => {
+    chartRef.current?.applyOptions({ localization: { locale: lang } });
+  }, [lang]);
+
   useImperativeHandle(ref, () => ({
     appendEquity(point: EquityPoint) {
       const series = seriesRef.current;
@@ -148,7 +156,7 @@ export const PaperEquityChart = forwardRef(function PaperEquityChart(
         time: m.time as Time,
         position: m.position,
         shape: m.shape,
-        text: m.text ?? "",
+        text: tr(m.text ?? ""),
         color: m.color ?? "#94a3b8",
       }));
       // lightweight-charts requires markers sorted by time ascending

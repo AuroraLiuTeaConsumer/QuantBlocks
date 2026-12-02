@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { CustomIndicatorsContext } from "./CustomIndicatorsContext";
 import { customNodeData } from "@/lib/indicators/custom-node";
 import { useContext, useState } from "react";
@@ -83,6 +84,7 @@ export function serializePaletteNode(node: PaletteNode): string {
 }
 
 export function NodePalette({onCreateIndicator}:{onCreateIndicator?:()=>void}) {
+  const tr = useUITranslation();
   const custom = useContext(CustomIndicatorsContext);
   const [open, setOpen] = useState<Record<string, boolean>>({
     "Data Sources": true,
@@ -95,15 +97,15 @@ export function NodePalette({onCreateIndicator}:{onCreateIndicator?:()=>void}) {
     <aside className="flex w-[196px] shrink-0 flex-col border-r border-line bg-surface">
       <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
         <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-2">
-          Nodes
+          {tr("Nodes")}
         </span>
       </div>
 
       <div className="flex-1 overflow-y-auto pb-2 pt-1.5">
         <div className="border-b border-line p-2">
-          <button onClick={onCreateIndicator} className="mb-2 w-full rounded bg-accent px-2 py-2 text-xs font-semibold text-white">＋ Create indicator</button>
-          <p className="px-1 text-[10px] font-bold uppercase text-ink-3">Custom indicators</p>
-          {custom.length === 0 && <p className="p-1 text-xs text-ink-3">Create with Python or AI, then drag it here.</p>}
+          <button onClick={onCreateIndicator} className="mb-2 w-full rounded bg-accent px-2 py-2 text-xs font-semibold text-white">{tr("＋ Create indicator")}</button>
+          <p className="px-1 text-[10px] font-bold uppercase text-ink-3">{tr("Custom indicators")}</p>
+          {custom.length === 0 && <p className="p-1 text-xs text-ink-3">{tr("Create with Python or AI, then drag it here.")}</p>}
           {custom.map(d=><PaletteEntry key={d.id} node={{type:"indicator",label:d.name,desc:d.outputs.join(" · "),defaultData:customNodeData(d),icon:"Py"}} colorVar="var(--purple)" colorBgVar="var(--purple-bg)"/>)}
         </div>
         {CATEGORIES.map((cat) => {
@@ -123,7 +125,7 @@ export function NodePalette({onCreateIndicator}:{onCreateIndicator?:()=>void}) {
                     <path d="M4 2l3.5 3.5L4 9" />
                   </svg>
                 </span>
-                {cat.name}
+                {tr(cat.name)}
               </button>
 
               {isOpen &&
@@ -142,7 +144,7 @@ export function NodePalette({onCreateIndicator}:{onCreateIndicator?:()=>void}) {
       </div>
 
       <div className="border-t border-line px-3 py-2 text-[10px] leading-[1.5] text-ink-3">
-        Drag to canvas
+        {tr("Drag to canvas")}
       </div>
     </aside>
   );
@@ -157,6 +159,8 @@ function PaletteEntry({
   colorVar: string;
   colorBgVar: string;
 }) {
+  const tr = useUITranslation();
+  const customEntry = Boolean(node.defaultData.customDefinition);
   return (
     <div
       draggable
@@ -166,7 +170,7 @@ function PaletteEntry({
         e.dataTransfer.setData("text/plain", node.type);
         e.dataTransfer.effectAllowed = "move";
       }}
-      title={node.desc}
+      title={customEntry ? node.desc : tr(node.desc)}
       className="group mx-2 my-0.5 flex cursor-grab items-center gap-2 rounded-md border border-transparent px-1.5 py-1.5 transition-colors hover:bg-[var(--row-bg)] hover:border-[var(--row-border)]"
       style={
         {
@@ -186,8 +190,8 @@ function PaletteEntry({
         {node.icon}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium leading-snug text-ink-1">{node.label}</div>
-        <div className="text-[10px] leading-tight text-ink-3">{node.desc}</div>
+        <div className="text-xs font-medium leading-snug text-ink-1">{customEntry ? node.label : tr(node.label)}</div>
+        <div className="text-[10px] leading-tight text-ink-3">{customEntry ? node.desc : tr(node.desc)}</div>
       </div>
       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" className="shrink-0 text-ink-3 opacity-50 group-hover:opacity-100">
         <circle cx="3.5" cy="3.5" r="1.2" />

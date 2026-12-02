@@ -1,10 +1,12 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
 
 export function SetRiskNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data } = props;
   const slPct = typeof data?.slPct === "number" ? data.slPct : undefined;
   const tpPct = typeof data?.tpPct === "number" ? data.tpPct : undefined;
@@ -21,13 +23,13 @@ export function SetRiskNode(props: NodeProps) {
   return (
     <BaseNode
       {...props}
-      title="Set Risk"
+      title={tr("Set Risk")}
       inputHandles={[{ id: "trigger" }]}
       outputHandle={false}
     >
       <div className="space-y-1">
         <div className="flex items-center gap-1.5">
-          <label className="node-label w-7">SL%</label>
+          <label className="node-label w-7">{tr("SL%")}</label>
           <input
             type="number"
             step="0.1"
@@ -44,7 +46,7 @@ export function SetRiskNode(props: NodeProps) {
           />
         </div>
         <div className="flex items-center gap-1.5">
-          <label className="node-label w-7">TP%</label>
+          <label className="node-label w-7">{tr("TP%")}</label>
           <input
             type="number"
             step="0.1"

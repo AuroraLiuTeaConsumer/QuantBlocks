@@ -2,6 +2,7 @@
 
 import { useT } from "@/lib/i18n/I18nProvider";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { IndicatorLibrary } from "./IndicatorLibrary";
 import { ResearchChart } from "./ResearchChart";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
@@ -58,6 +59,7 @@ function SaveStatus({
 }: {
   status: "idle" | "saving" | "saved" | "error";
 }) {
+  const tr = useUITranslation();
   if (status === "idle") return null;
   const map = {
     saving: { color: "var(--amber)", label: "Saving…" },
@@ -74,7 +76,7 @@ function SaveStatus({
         className="block h-1.5 w-1.5 rounded-full"
         style={{ background: s.color }}
       />
-      {s.label}
+      {tr(s.label)}
     </span>
   );
 }
@@ -90,6 +92,7 @@ function TimeframeStrip({
   paperSessionBusy: boolean;
   onChange: (timeframe: string) => void;
 }) {
+  const tr = useUITranslation();
   const disabledReason = paperSessionBusy
     ? "Stop the paper session to change timeframe."
     : "Saving timeframe…";
@@ -97,7 +100,7 @@ function TimeframeStrip({
   return (
     <div
       className="flex min-w-0 items-center gap-1.5"
-      title={disabled ? disabledReason : "Strategy execution timeframe"}
+      title={disabled ? tr(disabledReason) : tr("Strategy execution timeframe")}
     >
       <span className="hidden shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 lg:flex">
         <svg
@@ -114,12 +117,12 @@ function TimeframeStrip({
           <circle cx="6" cy="6" r="4.5" />
           <path d="M6 3.5V6l1.75 1" />
         </svg>
-        Strategy TF
+        {tr("Strategy TF")}
       </span>
       <div className="min-w-0 overflow-x-auto">
         <div
           role="group"
-          aria-label="Strategy execution timeframe"
+          aria-label={tr("Strategy execution timeframe")}
           aria-busy={disabled && !paperSessionBusy}
           className="flex w-max items-center gap-0.5 rounded-md border border-line bg-surface-alt p-0.5"
         >
@@ -129,7 +132,7 @@ function TimeframeStrip({
               <button
                 key={timeframe}
                 type="button"
-                aria-label={`Use ${timeframe} strategy timeframe`}
+                aria-label={tr("Use {interval} strategy timeframe", { interval: timeframe })}
                 aria-pressed={active}
                 disabled={disabled}
                 onClick={() => onChange(timeframe)}
@@ -151,6 +154,7 @@ function TimeframeStrip({
 
 export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStrategy }) {
   const t = useT();
+  const tr = useUITranslation();
   const router = useRouter();
   const [pythonRequestKey, setPythonRequestKey] = useState(0);
   const [indicatorLibraryOpen, setIndicatorLibraryOpen] = useState(false);
@@ -380,15 +384,15 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M9 2.5 4.5 7 9 11.5" />
           </svg>
-          Strategies
+          {tr("Strategies")}
         </Link>
         <div className="h-[18px] w-px bg-line" />
         <span className="max-w-48 truncate text-sm font-bold text-ink-1">{strategy.name}</span>
         <div className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt px-2 py-1">
-          <span className="font-mono text-[11px] font-semibold text-ink-1">{isCrossMarket ? `${selectedUniverse?.symbols?.length ?? "All"} markets` : strategy.instrument}</span>
+          <span className="font-mono text-[11px] font-semibold text-ink-1">{isCrossMarket ? tr("{count} markets", { count: selectedUniverse?.symbols?.length ?? tr("All") }) : strategy.instrument}</span>
         </div>
         <div className="min-w-0 flex-1">
-          {isCrossMarket ? <span className="text-xs text-ink-3">{selectedUniverse?.exchange} · {selectedUniverse?.timeframe} · Portfolio strategy</span> : <TimeframeStrip
+          {isCrossMarket ? <span className="text-xs text-ink-3">{selectedUniverse?.exchange} · {selectedUniverse?.timeframe} {tr("· Portfolio strategy")}</span> : <TimeframeStrip
             value={currentTimeframe}
             disabled={paperSessionBusy || isTimeframeSaving}
             paperSessionBusy={paperSessionBusy}
@@ -399,7 +403,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           {!isCrossMarket && <div
             className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt p-0.5"
             role="group"
-            aria-label="Strategy language"
+            aria-label={tr("Strategy language")}
           >
             {(["graph", "python"] as const).map((lang) => (
               <button
@@ -413,7 +417,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
                     : "text-ink-3 hover:text-ink-2"
                 }`}
               >
-                {lang === "graph" ? "Graph" : "Python"}
+                {lang === "graph" ? tr("Graph") : "Python"}
               </button>
             ))}
           </div>}
@@ -440,12 +444,12 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               <path d="M3 1.5h6l2 2v9H3z" />
               <path d="M5 1.5v3h4v-3M5 11h4" />
             </svg>
-            Save
+            {tr("Save")}
           </button>
           <button
             type="button"
-            aria-label="Delete strategy"
-            title="Delete strategy"
+            aria-label={tr("Delete strategy")}
+            title={tr("Delete strategy")}
             onClick={() => setConfirmDelete(true)}
             disabled={deleting}
             className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-md border border-line-strong bg-surface text-ink-3 transition hover:border-loss/40 hover:bg-loss-bg hover:text-loss disabled:cursor-not-allowed disabled:opacity-50"
@@ -462,20 +466,19 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       {confirmDelete && (
         <div
           role="alertdialog"
-          aria-label="Delete this strategy?"
+          aria-label={tr("Delete this strategy?")}
           className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs"
         >
           <div className="min-w-0">
             <span className="font-semibold text-loss">
-              Delete “{strategy.name}”?
+              {tr("Delete “")}{strategy.name}”?
             </span>
             <span className="ml-2 text-ink-2">
-              It moves to Recently deleted, keeping its backtest runs and paper
-              sessions. You can restore it from the strategies list.
+              {tr("It moves to Recently deleted, keeping its backtest runs and paper sessions. You can restore it from the strategies list.")}
             </span>
             {paperSessionBusy && (
               <span className="ml-2 font-semibold text-warn">
-                A paper session is running — it will be stopped.
+                {tr("A paper session is running — it will be stopped.")}
               </span>
             )}
           </div>
@@ -487,7 +490,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               disabled={deleting}
               className="rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               type="button"
@@ -495,7 +498,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               disabled={deleting}
               className="rounded-md bg-loss px-3 py-1 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {deleting ? "Deleting…" : "Delete"}
+              {deleting ? tr("Deleting…") : tr("Delete")}
             </button>
           </div>
         </div>
@@ -504,7 +507,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       {/* Delete error banner */}
       {deleteError && (
         <div className="shrink-0 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-          {deleteError}
+          {tr(deleteError)}
         </div>
       )}
 
@@ -512,7 +515,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       {draftGraph != null && (
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-warn/30 bg-warn-bg px-4 py-2 text-xs">
           <span className="font-medium text-warn">
-            Draft ready — apply to replace the canvas and save.
+            {tr("Draft ready — apply to replace the canvas and save.")}
           </span>
           <div className="flex gap-2">
             <button
@@ -520,14 +523,14 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               onClick={handleCancelDraft}
               className="rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
             >
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               type="button"
               onClick={handleApplyDraft}
               className="rounded-md bg-warn px-3 py-1 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(217,119,6,0.3)] hover:brightness-95"
             >
-              Apply Strategy
+              {tr("Apply Strategy")}
             </button>
           </div>
         </div>
@@ -536,16 +539,16 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       {/* Save error banner */}
       {saveError && (
         <div className="border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-          {saveError}
+          {tr(saveError)}
         </div>
       )}
 
       <div className="flex flex-wrap shrink-0 gap-3 border-b border-line px-4 py-2 text-xs">
-        {!isCrossMarket && <button aria-expanded={builderOpen} onClick={() => setBuilderOpen(v => !v)} className="rounded-md border border-line px-3 py-2 font-semibold">AI Builder</button>}
-        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md bg-accent px-3 py-2 font-semibold text-white">＋ Create indicator · Python / AI</button>
-        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md border border-line px-3 py-2">Indicator library ({attachedIndicators.length})</button>
-        {isCrossMarket && <button disabled={paperSessionBusy} title={paperSessionBusy ? "Stop paper trading before editing Python strategy" : "Open the multi-market Python editor"} onClick={() => setPythonRequestKey(k=>k+1)} className="rounded-md border border-accent px-3 py-2 font-semibold text-accent disabled:opacity-50">Edit Python strategy</button>}
-        {!isCrossMarket && <button onClick={() => setResearchOpen(v => !v)}>{researchOpen ? "Hide" : "Show"} indicator charts</button>}
+        {!isCrossMarket && <button aria-expanded={builderOpen} onClick={() => setBuilderOpen(v => !v)} className="rounded-md border border-line px-3 py-2 font-semibold">{tr("AI Builder")}</button>}
+        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md bg-accent px-3 py-2 font-semibold text-white">{tr("＋ Create indicator · Python / AI")}</button>
+        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md border border-line px-3 py-2">{tr("Indicator library ({count})", { count: attachedIndicators.length })}</button>
+        {isCrossMarket && <button disabled={paperSessionBusy} title={paperSessionBusy ? tr("Stop paper trading before editing Python strategy") : tr("Open the multi-market Python editor")} onClick={() => setPythonRequestKey(k=>k+1)} className="rounded-md border border-accent px-3 py-2 font-semibold text-accent disabled:opacity-50">{tr("Edit Python strategy")}</button>}
+        {!isCrossMarket && <button onClick={() => setResearchOpen(v => !v)}>{researchOpen ? tr("Hide") : tr("Show")} {tr("indicator charts")}</button>}
       </div>
       {indicatorLibraryOpen && <IndicatorLibrary strategyId={strategy.id} attached={attachedIndicators} disabled={paperSessionBusy} onClose={() => setIndicatorLibraryOpen(false)} onChange={async defs => { await persistStrategy({customIndicators:defs}); setAttachedIndicators(defs); }} />}
       {researchOpen && !isCrossMarket && <div className="max-h-[55vh] shrink-0 overflow-auto"><ResearchChart strategyId={strategy.id} indicators={attachedIndicators}/></div>}
@@ -560,7 +563,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           {/* Kept-mounted panels */}
           <div className="flex-1 min-h-0 overflow-hidden">
             <div className="h-full" style={bottomTab !== "backtest" ? { display: "none" } : undefined}>
-              <ErrorBoundary label="Backtest">
+              <ErrorBoundary label={tr("Backtest")}>
                 <BacktestPanel
                   strategyId={strategy.id}
                   strategyInstrument={strategy.instrument}
@@ -573,7 +576,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               </ErrorBoundary>
             </div>
             <div className="h-full" style={bottomTab !== "paper" ? { display: "none" } : undefined}>
-              <ErrorBoundary label="Paper Trading">
+              <ErrorBoundary label={tr("Paper Trading")}>
                 <PaperTradingPanel
                   strategyId={strategy.id}
                   strategyInstrument={strategy.instrument}
@@ -592,7 +595,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         <div className={`w-[440px] shrink-0 border-l border-line bg-surface flex-col min-h-0 ${builderOpen ? "flex" : "hidden"}`}>
           {/* AI Builder — always open, fills available height */}
           <div className="flex-1 min-h-0 overflow-hidden">
-            <ErrorBoundary label="AI Builder">
+            <ErrorBoundary label={tr("AI Builder")}>
               <AiBuilderPanel
                 strategyId={strategy.id}
                 open={builderOpen}

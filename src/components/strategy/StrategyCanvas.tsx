@@ -1,5 +1,6 @@
 "use client";
 
+import { useFlowLabels } from "@/lib/i18n/flow-labels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ReactFlow,
@@ -78,6 +79,7 @@ function FlowCanvas({
   onSavingChange?: (saving: boolean) => void;
   saveRequestKey?: number;
 }) {
+  const flowLabels = useFlowLabels();
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes as Node[]);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges as Edge[]);
   const [saving, setSaving] = useState(false);
@@ -212,6 +214,7 @@ function FlowCanvas({
   return (
     <div ref={wrapperRef} className="h-full w-full" onDrop={onDrop} onDragOver={onDragOver}>
       <ReactFlow
+          ariaLabelConfig={flowLabels}
         nodes={nodes}
         edges={edges}
         onNodesChange={onNodesChangeWithDirty}

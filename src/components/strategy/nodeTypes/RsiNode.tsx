@@ -1,10 +1,12 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { NodeProps } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
 
 export function RsiNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data } = props;
   const period = typeof data?.period === "number" ? data.period : 14;
   const { setNodes } = useReactFlow();
@@ -18,9 +20,9 @@ export function RsiNode(props: NodeProps) {
   };
 
   return (
-    <BaseNode {...props} title="RSI" outputHandle>
+    <BaseNode {...props} title={tr("RSI")} outputHandle>
       <div className="flex items-center gap-1.5">
-        <label className="node-label">period</label>
+        <label className="node-label">{tr("period")}</label>
         <input
           type="number"
           min={1}

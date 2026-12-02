@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef } from "react";
 import {
   createChart,
@@ -58,6 +59,8 @@ export function StrategyChart({
   trades,
   height = CHART_HEIGHT,
 }: StrategyChartProps) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candlestickRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -68,6 +71,7 @@ export function StrategyChart({
     if (!containerRef.current) return;
 
     const chart = createChart(containerRef.current, {
+      localization: { locale: lang },
       layout: {
         background: { type: ColorType.Solid, color: "#0f1117" },
         textColor: "#9ca3af",
@@ -137,7 +141,7 @@ export function StrategyChart({
             position: ("belowBar" as const),
             color: isLong ? "#22c55e" : "#ef4444",
             shape: ("arrowUp" as const),
-            text: "Entry",
+            text: tr("Entry"),
           });
         }
         if (t.exitTime != null && t.exitTime !== "") {
@@ -148,7 +152,7 @@ export function StrategyChart({
               position: ("aboveBar" as const),
               color: "#94a3b8",
               shape: ("arrowDown" as const),
-              text: "Exit",
+              text: tr("Exit"),
             });
           }
         }
@@ -203,7 +207,7 @@ export function StrategyChart({
       candlestickRef.current = null;
       equitySeriesRef.current = null;
     };
-  }, [bars, equity, trades, height]);
+  }, [bars, equity, trades, height, lang, tr]);
 
   return (
     <div

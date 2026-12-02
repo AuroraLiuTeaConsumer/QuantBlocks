@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { dictionaries, type Lang } from "./dictionaries";
+import { formatUIText, translateChinese } from "./translate";
 
 // ─── Context ──────────────────────────────────────────────────────────────────
 
@@ -35,6 +36,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (stored === "en" || stored === "fr" || stored === "zh") {
       setLangState(stored);
       document.documentElement.lang = stored;
+    } else if (navigator.language.toLowerCase().startsWith("zh")) {
+      setLangState("zh");
+      document.documentElement.lang = "zh";
     }
   }, []);
 
@@ -67,3 +71,14 @@ export const useLang = () => {
   const { lang, setLang } = useContext(I18nContext);
   return { lang, setLang };
 };
+
+/** Translate interface copy at the display boundary, keeping stored values intact. */
+export function useUITranslation() {
+  const { lang } = useContext(I18nContext);
+  return lang === "zh" ? translateChinese : formatUIText;
+}
+
+export function UiText({ text, values }: { text: string; values?: Record<string, string | number> }) {
+  const tr = useUITranslation();
+  return tr(text, values);
+}

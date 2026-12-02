@@ -1,4 +1,6 @@
 "use client";
+import { useFlowLabels } from "@/lib/i18n/flow-labels";
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useState } from "react";
 import { ReactFlow, Handle, Position, Background, Controls, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -14,6 +16,7 @@ import { indicatorDefinition } from "@/lib/indicators/custom-node";
 import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 
 function Card({ data, selected }: NodeProps) {
+  const tr = useUITranslation();
   const n = data as MarketNode;
   const ports = inputs(n.kind);
   return (
@@ -23,7 +26,7 @@ function Card({ data, selected }: NodeProps) {
         (selected ? "border-accent" : "border-line")
       }
     >
-      <strong className="block text-xs uppercase text-accent">{n.kind}</strong>
+      <strong className="block text-xs uppercase text-accent">{tr(n.kind)}</strong>
       <span>
         {[n.symbol, n.indicatorId, n.field, n.op, n.value].filter((v) => v != null).join(" · ")}
       </span>
@@ -57,6 +60,8 @@ export function MarketGraphEditor({
   strategyId: string;
   onClose: () => void;
 }) {
+  const tr = useUITranslation();
+  const flowLabels = useFlowLabels();
   const [selected, select] = useState(""),
     [prompt, setPrompt] = useState(""),
     [error, setError] = useState(""),
@@ -118,33 +123,33 @@ export function MarketGraphEditor({
   return (
     <div
       role="dialog"
-      aria-label="Multi-market graph"
+      aria-label={tr("Multi-market graph")}
       className="fixed inset-0 z-[1000] flex flex-col bg-surface"
     >
       <header className="flex items-center justify-between border-b p-3">
-        <strong>Multi-market strategy graph</strong>
-        <button onClick={onClose}>Done</button>
+        <strong>{tr("Multi-market strategy graph")}</strong>
+        <button onClick={onClose}>{tr("Done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">
         <aside className="w-56 shrink-0 space-y-3 overflow-auto border-r p-3 text-xs">
           <fieldset disabled={!!preview} className="flex flex-wrap gap-2">
             {kinds.map((k) => (
               <button key={k} className="rounded border px-2 py-1" onClick={() => add(k)}>
-                + {k}
+                + {tr(k)}
               </button>
             ))}
           </fieldset>
-          <p>Connect outputs to inputs. For two inputs, A is above B. Select a node to edit it.</p>
+          <p>{tr("Connect outputs to inputs. For two inputs, A is above B. Select a node to edit it.")}</p>
           {n && !preview && (
             <fieldset className="space-y-2 rounded border p-2">
-              <legend>{n.kind}</legend>
+              <legend>{tr(n.kind)}</legend>
               {(n.kind === "market" || n.kind === "target") && (
                 <select
-                  aria-label="Node market"
+                  aria-label={tr("Node market")}
                   value={n.symbol ?? ""}
                   onChange={(e) => patch({ symbol: e.target.value })}
                 >
-                  <option value="">Choose market</option>
+                  <option value="">{tr("Choose market")}</option>
                   {symbols.map((s) => (
                     <option key={s}>{s}</option>
                   ))}
@@ -153,7 +158,7 @@ export function MarketGraphEditor({
               {n.kind === "indicator" && (
                 <>
                   <select
-                    aria-label="Indicator"
+                    aria-label={tr("Indicator")}
                     value={n.indicatorId}
                     onChange={(e) => {
                       const indicatorId = e.target.value,
@@ -169,26 +174,26 @@ export function MarketGraphEditor({
                   >
                     {indicatorRegistry.getAll().map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name}
+                        {tr(d.name)}
                       </option>
                     ))}
                     {[...custom].map(([id, d]) => (
                       <option key={id} value={id}>
-                        {d.name} · Python
+                        {d.name} {tr("· Python")}
                       </option>
                     ))}
                   </select>
                   <label>
-                    Output{" "}
+                    {tr("Output")}{" "}
                     <select value={n.field} onChange={(e) => patch({ field: e.target.value })}>
                       {def?.outputs.map((o) => (
-                        <option key={o.name}>{o.name}</option>
+                        <option key={o.name} value={o.name}>{n.customDefinition ? o.name : tr(o.label)}</option>
                       ))}
                     </select>
                   </label>
                   {def?.parameters.map((p) => (
                     <label key={p.name} className="block">
-                      {p.label}
+                      {n.customDefinition ? p.label : tr(p.label)}
                       <input
                         className="field-input w-full"
                         type={typeof p.default === "number" ? "number" : "text"}
@@ -221,7 +226,7 @@ export function MarketGraphEditor({
               )}
               {(n.kind === "target" || n.kind === "constant") && (
                 <label>
-                  {n.kind === "target" ? "Signed target weight" : "Value"}
+                  {n.kind === "target" ? tr("Signed target weight") : tr("Value")}
                   <input
                     type="number"
                     step="any"
@@ -239,20 +244,20 @@ export function MarketGraphEditor({
                   })
                 }
               >
-                Remove node
+                {tr("Remove node")}
               </button>
             </fieldset>
           )}
-          <strong className="block">AI Strategy Builder</strong>
+          <strong className="block">{tr("AI Strategy Builder")}</strong>
           <textarea
-            aria-label="Describe graph"
-            placeholder="Describe markets, indicators and target weights"
+            aria-label={tr("Describe graph")}
+            placeholder={tr("Describe markets, indicators and target weights")}
             className="field-input w-full"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
           />
           <button disabled={loading || !prompt.trim() || !symbols.length} onClick={generate}>
-            {loading ? "Generating…" : "Generate graph preview"}
+            {loading ? tr("Generating…") : tr("Generate graph preview")}
           </button>
           {preview && (
             <div>
@@ -262,24 +267,25 @@ export function MarketGraphEditor({
                   setPreview(undefined);
                 }}
               >
-                Apply graph
+                {tr("Apply graph")}
               </button>{" "}
-              · <button onClick={() => setPreview(undefined)}>Discard preview</button>
+              · <button onClick={() => setPreview(undefined)}>{tr("Discard preview")}</button>
             </div>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{tr(error)}</p>}
           <p>
             {(() => {
               try {
                 orderedNodes(shown);
-                return "Valid graph";
+                return tr("Valid graph");
               } catch (e) {
-                return (e as Error).message;
+                return tr((e as Error).message);
               }
             })()}
           </p>
         </aside>
         <ReactFlow
+          ariaLabelConfig={flowLabels}
           key={preview ? "preview" : "edit"}
           fitView
           nodeTypes={nodeTypes}

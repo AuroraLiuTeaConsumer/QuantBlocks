@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef } from "react";
 import {
   createChart,
@@ -36,6 +37,8 @@ export function EquityChart({
   equityCurve: EquityPoint[];
   trades: ChartTrade[];
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -45,6 +48,7 @@ export function EquityChart({
     if (!containerRef.current) return;
 
     const chart = createChart(containerRef.current, {
+      localization: { locale: lang },
       layout: {
         background: { type: ColorType.Solid, color: "#0f1117" },
         textColor: "#9ca3af",
@@ -109,7 +113,7 @@ export function EquityChart({
           position: isLong ? ("belowBar" as const) : ("aboveBar" as const),
           color: isLong ? "#22c55e" : "#ef4444",
           shape: isLong ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: isLong ? "Buy" : "Sell",
+          text: tr(isLong ? "Buy" : "Sell"),
         };
       })
       .sort((a, b) => (a.time as number) - (b.time as number));
@@ -139,7 +143,7 @@ export function EquityChart({
       chartRef.current = null;
       seriesRef.current = null;
     };
-  }, [equityCurve, trades]);
+  }, [equityCurve, trades, lang, tr]);
 
   return (
     <div

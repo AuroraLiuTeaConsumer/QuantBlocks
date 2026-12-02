@@ -8,6 +8,7 @@
 
 export const dynamic = "force-dynamic";
 
+import { UiText } from "@/lib/i18n/I18nProvider";
 import Link from "next/link";
 import { MarketDataRefresher } from "./MarketDataRefresher";
 import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
@@ -49,8 +50,8 @@ function statusDot(status: string) {
 function SectionHeader({ title, count }: { title: string; count: number }) {
   return (
     <div className="flex items-baseline gap-3 mb-3">
-      <h2 className="text-lg font-semibold text-white">{title}</h2>
-      <span className="text-xs text-gray-500">{count} series</span>
+      <h2 className="text-lg font-semibold text-white"><UiText text={title} /></h2>
+      <span className="text-xs text-gray-500">{count} <UiText text="series" /></span>
     </div>
   );
 }
@@ -58,7 +59,7 @@ function SectionHeader({ title, count }: { title: string; count: number }) {
 function EmptyState({ message }: { message: string }) {
   return (
     <div className="rounded-lg border border-gray-800 px-4 py-6 text-center text-gray-500 text-sm">
-      {message}
+      <UiText text={message} />
     </div>
   );
 }
@@ -72,12 +73,12 @@ function CandleTable({ rows }: { rows: CandleCoverageSeries[] }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-800 bg-gray-900/50">
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Exchange</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Symbol</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Timeframe</th>
-            <th className="px-4 py-2 text-right text-gray-400 font-medium">Bars</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Oldest</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Newest</th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Exchange" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Symbol" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Timeframe" /></th>
+            <th className="px-4 py-2 text-right text-gray-400 font-medium"><UiText text="Bars" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Oldest" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Newest" /></th>
           </tr>
         </thead>
         <tbody>
@@ -115,11 +116,11 @@ function FundingRateTable({ rows }: { rows: FundingRateCoverageSeries[] }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-800 bg-gray-900/50">
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Exchange</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Symbol</th>
-            <th className="px-4 py-2 text-right text-gray-400 font-medium">Events</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Oldest</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Newest</th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Exchange" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Symbol" /></th>
+            <th className="px-4 py-2 text-right text-gray-400 font-medium"><UiText text="Events" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Oldest" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Newest" /></th>
           </tr>
         </thead>
         <tbody>
@@ -152,12 +153,12 @@ function OpenInterestTable({ rows }: { rows: OpenInterestCoverageSeries[] }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-800 bg-gray-900/50">
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Exchange</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Symbol</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Timeframe</th>
-            <th className="px-4 py-2 text-right text-gray-400 font-medium">Snapshots</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Oldest</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Newest</th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Exchange" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Symbol" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Timeframe" /></th>
+            <th className="px-4 py-2 text-right text-gray-400 font-medium"><UiText text="Snapshots" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Oldest" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Newest" /></th>
           </tr>
         </thead>
         <tbody>
@@ -195,12 +196,12 @@ function LiquidationTable({ rows }: { rows: LiquidationCoverageSeries[] }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-800 bg-gray-900/50">
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Symbol</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Timeframe</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Source</th>
-            <th className="px-4 py-2 text-right text-gray-400 font-medium">Bars</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Oldest</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Newest</th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Symbol" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Timeframe" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Source" /></th>
+            <th className="px-4 py-2 text-right text-gray-400 font-medium"><UiText text="Bars" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Oldest" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Newest" /></th>
           </tr>
         </thead>
         <tbody>
@@ -238,12 +239,12 @@ function LongShortRatioTable({ rows }: { rows: LongShortRatioCoverageSeries[] })
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-800 bg-gray-900/50">
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Symbol</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Timeframe</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Source</th>
-            <th className="px-4 py-2 text-right text-gray-400 font-medium">Rows</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Oldest</th>
-            <th className="px-4 py-2 text-left text-gray-400 font-medium">Newest</th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Symbol" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Timeframe" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Source" /></th>
+            <th className="px-4 py-2 text-right text-gray-400 font-medium"><UiText text="Rows" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Oldest" /></th>
+            <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Newest" /></th>
           </tr>
         </thead>
         <tbody>
@@ -300,10 +301,10 @@ export default async function MarketDataPage() {
       <div className="border-b border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link href="/" className="text-gray-500 hover:text-gray-300 text-sm transition-colors">
-            ← Home
+            <UiText text="← Home" />
           </Link>
-          <h1 className="text-xl font-semibold text-white">Market Data</h1>
-          <span className="text-xs text-gray-500">{fmtN(totalRows)} total rows</span>
+          <h1 className="text-xl font-semibold text-white"><UiText text="Market Data" /></h1>
+          <span className="text-xs text-gray-500">{fmtN(totalRows)} <UiText text="total rows" /></span>
         </div>
         <MarketDataRefresher />
       </div>
@@ -343,8 +344,8 @@ export default async function MarketDataPage() {
         {/* ── Recent Jobs ───────────────────────────────────────────────── */}
         <section>
           <div className="flex items-baseline gap-3 mb-3">
-            <h2 className="text-lg font-semibold text-white">Recent Ingestion Jobs</h2>
-            <span className="text-xs text-gray-500">last 20</span>
+            <h2 className="text-lg font-semibold text-white"><UiText text="Recent Ingestion Jobs" /></h2>
+            <span className="text-xs text-gray-500"><UiText text="last 20" /></span>
           </div>
 
           {recentJobs.length === 0 ? (
@@ -354,14 +355,14 @@ export default async function MarketDataPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-800 bg-gray-900/50">
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">Status</th>
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">Type</th>
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">Exchange</th>
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">Symbol</th>
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">TF</th>
-                    <th className="px-4 py-2 text-right text-gray-400 font-medium">Rows</th>
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">Started</th>
-                    <th className="px-4 py-2 text-left text-gray-400 font-medium">Error</th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Status" /></th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Type" /></th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Exchange" /></th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Symbol" /></th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="TF" /></th>
+                    <th className="px-4 py-2 text-right text-gray-400 font-medium"><UiText text="Rows" /></th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Started" /></th>
+                    <th className="px-4 py-2 text-left text-gray-400 font-medium"><UiText text="Error" /></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -373,12 +374,12 @@ export default async function MarketDataPage() {
                       <td className="px-4 py-2">
                         <span className="flex items-center text-xs text-gray-300">
                           {statusDot(job.status)}
-                          {job.status}
+                          <UiText text={job.status} />
                         </span>
                       </td>
                       <td className="px-4 py-2">
                         <span className="px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 text-xs font-mono">
-                          {job.dataType}
+                          <UiText text={job.dataType} />
                         </span>
                       </td>
                       <td className="px-4 py-2 text-gray-300 font-mono text-xs">{job.exchange}</td>
@@ -391,7 +392,7 @@ export default async function MarketDataPage() {
                         {job.startedAt ? job.startedAt.toISOString().slice(0, 16).replace("T", " ") : "—"}
                       </td>
                       <td className="px-4 py-2 text-red-400 text-xs max-w-xs truncate">
-                        {job.error ?? ""}
+                        <UiText text={job.error ?? ""} />
                       </td>
                     </tr>
                   ))}
@@ -403,29 +404,29 @@ export default async function MarketDataPage() {
 
         {/* ── CLI Quick Reference ───────────────────────────────────────── */}
         <section>
-          <h2 className="text-lg font-semibold text-white mb-3">Ingest Commands</h2>
+          <h2 className="text-lg font-semibold text-white mb-3"><UiText text="Ingest Commands" /></h2>
           <div className="rounded-lg border border-gray-800 bg-gray-900/50 p-4 space-y-2 font-mono text-xs text-gray-400">
             <div>
-              <span className="text-gray-600"># OHLCV candles (default)</span>
+              <span className="text-gray-600"><UiText text="# OHLCV candles (default)" /></span>
             </div>
             <div className="text-green-400">npm run ingest</div>
             <div className="text-green-400">
               npm run ingest -- --exchange bybit --symbol &quot;BTC/USDT:USDT&quot; --days 180
             </div>
             <div className="mt-3">
-              <span className="text-gray-600"># Funding rates</span>
+              <span className="text-gray-600"><UiText text="# Funding rates" /></span>
             </div>
             <div className="text-green-400">
               npm run ingest -- --dataType funding_rate --days 365
             </div>
             <div className="mt-3">
-              <span className="text-gray-600"># Open interest</span>
+              <span className="text-gray-600"><UiText text="# Open interest" /></span>
             </div>
             <div className="text-green-400">
               npm run ingest -- --dataType open_interest --timeframe 1h
             </div>
             <div className="mt-3">
-              <span className="text-gray-600"># Liquidations — requires COINGLASS_API_KEY</span>
+              <span className="text-gray-600"><UiText text="# Liquidations — requires COINGLASS_API_KEY" /></span>
             </div>
             <div className="text-green-400">
               npm run ingest -- --dataType liquidation --symbol BTC --timeframe 1h
@@ -434,7 +435,7 @@ export default async function MarketDataPage() {
               npm run ingest -- --dataType liquidation --symbol ETH --timeframe 4h --days 180
             </div>
             <div className="mt-3">
-              <span className="text-gray-600"># Long/short ratios — requires COINGLASS_API_KEY</span>
+              <span className="text-gray-600"><UiText text="# Long/short ratios — requires COINGLASS_API_KEY" /></span>
             </div>
             <div className="text-green-400">
               npm run ingest -- --dataType long_short --symbol BTC --timeframe 1d

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation, useT, useLang } from "@/lib/i18n/I18nProvider";
 import { MarketSelector, DEFAULT_MARKET_SELECTION, type MarketSelection } from "@/components/strategy/MarketSelector";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -7,18 +8,17 @@ import { GlobalNav } from "@/components/nav/GlobalNav";
 import { TIMEFRAMES, INSTRUMENT_MAP } from "@/lib/market-data/types";
 import type { EnrichedStrategy } from "@/lib/portfolio/types";
 import { fmtSigned, fmtPct } from "@/components/portfolio/format";
-import { useT } from "@/lib/i18n/I18nProvider";
 
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, tr: ReturnType<typeof useUITranslation>, lang: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const m = Math.floor(diff / 60_000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return tr("just now");
+  if (m < 60) return tr("{count}m ago", { count: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return tr("{count}h ago", { count: h });
   const d = Math.floor(h / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString();
+  if (d < 30) return tr("{count}d ago", { count: d });
+  return new Date(iso).toLocaleDateString(lang);
 }
 
 function StrategyIcon() {
@@ -141,14 +141,16 @@ function TrashCard({
   onRestore: () => void;
   onPurge: () => void;
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   return (
     <div className="flex items-center justify-between gap-3 rounded-[11px] border-[1.5px] border-dashed border-line bg-surface p-[14px_16px] opacity-90">
       <StrategyIcon />
       <div className="ml-3 min-w-0 flex-1">
         <div className="truncate text-[13px] font-semibold text-ink-2">{s.name}</div>
         <div className="mt-0.5 text-[11px] text-ink-3">
-          {strategySubtitle(s)} · {t("strategies.trash.deleted")}{" "}
-          {s.deletedAt ? timeAgo(s.deletedAt) : "—"}
+          {strategySubtitle(s, tr)} · {t("strategies.trash.deleted")}{" "}
+          {s.deletedAt ? timeAgo(s.deletedAt, tr, lang) : "—"}
         </div>
       </div>
       <div className="flex shrink-0 gap-2">
@@ -185,6 +187,8 @@ function LaunchedCard({
   onDelete: () => void;
   deleteLabel: string;
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const pnlPos = (s.pnlAbs ?? 0) >= 0;
   return (
     <div className="group relative">
@@ -199,11 +203,11 @@ function LaunchedCard({
             <span className="w-2 h-2 rounded-full bg-[var(--green)] animate-soft-pulse shrink-0" />
             <span className="text-[13px] font-semibold text-ink-1">{s.name}</span>
             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--green)]/10 text-[var(--green)]">
-              live
+              {tr("live")}
             </span>
           </div>
           <div className="text-[11px] text-ink-3 mt-0.5">
-            {strategySubtitle(s)} · {timeAgo(s.updatedAt)}
+            {strategySubtitle(s, tr)} · {timeAgo(s.updatedAt, tr, lang)}
           </div>
           {(s.pnlAbs != null || s.roi != null) && (
             <div className="mt-1 flex gap-3 text-[11px] font-mono">
@@ -211,7 +215,7 @@ function LaunchedCard({
                 <span className={pnlPos ? "text-profit" : "text-loss"}>{fmtSigned(s.pnlAbs)}</span>
               )}
               {s.roi != null && (
-                <span className={pnlPos ? "text-profit" : "text-loss"}>{fmtPct(s.roi)} ROI</span>
+                <span className={pnlPos ? "text-profit" : "text-loss"}>{fmtPct(s.roi)} {tr("ROI")}</span>
               )}
             </div>
           )}
@@ -237,6 +241,8 @@ function TestingCard({
   onDelete: () => void;
   deleteLabel: string;
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const badge = s.status === "draft" ? "draft" : (s.source ?? "testing");
   return (
     <div className="group relative">
@@ -250,11 +256,11 @@ function TestingCard({
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-semibold text-ink-1">{s.name}</span>
             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-surface-alt text-ink-2">
-              {badge}
+              {tr(badge)}
             </span>
           </div>
           <div className="text-[11px] text-ink-3 mt-0.5">
-            {strategySubtitle(s)} · {timeAgo(s.updatedAt)}
+            {strategySubtitle(s, tr)} · {timeAgo(s.updatedAt, tr, lang)}
           </div>
         </div>
         <span className="shrink-0 text-ink-3 text-[15px] ml-3 transition-opacity group-hover:opacity-0">
@@ -267,6 +273,7 @@ function TestingCard({
 }
 
 export default function StrategiesPage() {
+  const tr = useUITranslation();
   const t = useT();
   const router = useRouter();
   const [strategies, setStrategies] = useState<EnrichedStrategy[] | null>(null);
@@ -475,7 +482,7 @@ export default function StrategiesPage() {
               <p className="mt-0.5 text-xs text-ink-2">
                 {strategies == null
                   ? t("portfolio.loading")
-                  : `${strategies.length} ${strategies.length === 1 ? "strategy" : "strategies"} · sorted by recent`}
+                  : `${strategies.length} ${tr(strategies.length === 1 ? "strategy" : "strategies")} · ${tr("sorted by recent")}`}
               </p>
             </div>
             <button
@@ -542,12 +549,12 @@ export default function StrategiesPage() {
                   disabled={!newName.trim() || submitting || (markets.mode === "multiple" && markets.symbols !== undefined && markets.symbols.length < 2)}
                   className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {submitting ? "Creating…" : t("strategies.create.create")}
+                  {submitting ? tr("Creating…") : t("strategies.create.create")}
                 </button>
               </div>
               <div className="mt-4 border-t border-line pt-4">
                 <MarketSelector value={markets} onChange={setMarkets} timeframe={newTimeframe} disabled={submitting} />
-                {markets.mode === "multiple" && <p className="mt-3 text-xs text-ink-3">Start with an equal-weight portfolio, or choose Betting Against Beta in the workspace. Select at least two markets.</p>}
+                {markets.mode === "multiple" && <p className="mt-3 text-xs text-ink-3">{tr("Start with an equal-weight portfolio, or choose Betting Against Beta in the workspace. Select at least two markets.")}</p>}
               </div>
             </div>
           )}
@@ -555,7 +562,7 @@ export default function StrategiesPage() {
           {/* Error */}
           {error && (
             <div className="mb-2.5 rounded-md border border-loss/30 bg-loss-bg px-3 py-2 text-xs text-loss">
-              {error}
+              {tr(error)}
             </div>
           )}
 
@@ -653,10 +660,9 @@ export default function StrategiesPage() {
                       <rect x="14" y="14" width="7" height="7" rx="1" />
                     </svg>
                   </div>
-                  <div className="text-sm font-semibold text-ink-1">No strategies yet</div>
+                  <div className="text-sm font-semibold text-ink-1">{tr("No strategies yet")}</div>
                   <div className="mt-1 text-xs text-ink-2">
-                    Click <span className="font-semibold">{t("strategies.newStrategy")}</span> to
-                    create your first one.
+                    {tr("Click")} <span className="font-semibold">{t("strategies.newStrategy")}</span> {tr("to create your first one.")}
                   </div>
                 </div>
               )}
@@ -747,9 +753,9 @@ function strategyHref(s: EnrichedStrategy): string {
 }
 
 /** Instrument line for most strategies; the universe for a cross-market one. */
-function strategySubtitle(s: EnrichedStrategy): string {
+function strategySubtitle(s: EnrichedStrategy, tr: ReturnType<typeof useUITranslation>): string {
   if (s.language === "cross_market") {
-    return s.universeLabel ?? "cross-market universe";
+    return s.universeLabel?.split(" · ").map((part) => tr(part)).join(" · ") ?? tr("cross-market universe");
   }
-  return `${s.instrument} · ${s.timeframe} · ${s.nodes} nodes`;
+  return `${s.instrument} · ${s.timeframe} · ${tr("{count} nodes", { count: s.nodes })}`;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useMemo, useState } from "react";
 import { MultiPaneChart, type BarItem, type PaneSeriesConfig } from "./MultiPaneChart";
 import type { IndicatorSeriesGroup } from "@/app/api/strategies/[id]/indicators/route";
@@ -22,6 +23,7 @@ export function ResearchChart({
   universe?: unknown;
   indicators: CustomIndicator[];
 }) {
+  const tr = useUITranslation();
   const [symbol, setSymbol] = useState("");
   const [builtins, setBuiltins] = useState(["sma", "rsi"]);
   const [data, setData] = useState<Data | null>(null);
@@ -79,10 +81,10 @@ export function ResearchChart({
   return (
     <section className="rounded-lg border border-line bg-surface p-3">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h2 className="text-sm font-semibold">Market & indicators</h2>
+        <h2 className="text-sm font-semibold">{tr("Market & indicators")}</h2>
         {data && (
           <select
-            aria-label="Chart market"
+            aria-label={tr("Chart market")}
             className="field-input"
             value={data.symbol}
             onChange={(e) => setSymbol(e.target.value)}
@@ -93,11 +95,11 @@ export function ResearchChart({
           </select>
         )}
         <button className="text-xs text-accent" onClick={() => setRefresh((v) => v + 1)}>
-          Refresh chart
+          {tr("Refresh chart")}
         </button>
       </div>
       <details className="mb-3 text-xs">
-        <summary>Chart indicators ({builtins.length + indicators.length})</summary>
+        <summary>{tr("Chart indicators ({count})", { count: builtins.length + indicators.length })}</summary>
         <div className="mt-2 flex flex-wrap gap-3">
           {indicatorRegistry.getAll().map((d) => (
             <label key={d.id}>
@@ -110,40 +112,40 @@ export function ResearchChart({
                   )
                 }
               />{" "}
-              {d.name}
+              {tr(d.name)}
             </label>
           ))}
         </div>
         <p className="mt-2 text-ink-3">
-          Built-ins use their default parameters. Attached custom indicators appear automatically.
+          {tr("Built-ins use their default parameters. Attached custom indicators appear automatically.")}
         </p>
       </details>
-      {loading && <p className="text-xs text-ink-3">Loading market and indicator series…</p>}
+      {loading && <p className="text-xs text-ink-3">{tr("Loading market and indicator series…")}</p>}
       {error && (
         <p role="alert" className="text-xs text-loss">
-          {error}
+          {tr(error)}
         </p>
       )}
       {data && (
         <>
           <p className="mb-2 text-xs text-ink-3">
-            {data.symbol} · {data.timeframe} · {data.source}
+            {data.symbol} · {data.timeframe} · {tr(data.source)}
           </p>
           <div
             className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"
-            aria-label="Indicator legend"
+            aria-label={tr("Indicator legend")}
           >
             {data.indicators.flatMap((group) =>
               group.fields.map((field) => (
                 <span key={field.seriesId} style={{ color: field.color }}>
-                  {group.name} · {field.label}
+                  {indicatorRegistry.get(group.indicatorId) ? tr(group.name) : group.name} · {indicatorRegistry.get(group.indicatorId) ? tr(field.label) : field.label}
                 </span>
               )),
             )}
           </div>
           {data.warnings.map((w) => (
             <p role="alert" key={w} className="text-xs text-loss">
-              {w}
+              {tr(w)}
             </p>
           ))}
           {data.bars.length ? (
@@ -157,7 +159,7 @@ export function ResearchChart({
               indicatorPanes={plots.panes}
             />
           ) : (
-            <p className="text-xs">No stored candles for this market.</p>
+            <p className="text-xs">{tr("No stored candles for this market.")}</p>
           )}
         </>
       )}

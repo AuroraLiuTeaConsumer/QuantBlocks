@@ -125,14 +125,32 @@ Use these custom indicator IDs verbatim in indicator/rightIndicator. They are su
         },
         {
           type: "text",
-          text: draftContext,
+          text: body.lang === "zh"
+            ? draftContext + "\nWrite all user-facing messages, questions, descriptions and quick replies in Simplified Chinese. Preserve JSON keys, enum values and identifiers."
+            : draftContext,
         },
       ],
+      tools: [{
+        name: "return_builder_reply",
+        description: "Return the builder response in the format described by the system prompt.",
+        input_schema: {
+          type: "object",
+          properties: crossMarket
+            ? { message: { type: "string" }, portfolioDraft: { type: ["object", "null"] } }
+            : { message: { type: "string" }, draftUpdate: { type: "object" },
+                quickReplies: { type: "array", items: { type: "string" } },
+                missingFields: { type: "array" }, nextAction: { type: "string" },
+                conversationStatus: { type: "string" } },
+          required: crossMarket ? ["message", "portfolioDraft"] : ["message", "draftUpdate", "nextAction", "conversationStatus"],
+        },
+      }],
+      tool_choice: { type: "tool", name: "return_builder_reply" },
       messages: claudeMessages,
     });
 
     stopReason = response.stop_reason;
-    raw = response.content
+    const reply = response.content.find(b => b.type === "tool_use" && b.name === "return_builder_reply");
+    raw = reply?.type === "tool_use" ? JSON.stringify(reply.input) : response.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)
       .join("");

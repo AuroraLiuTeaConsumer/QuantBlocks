@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useState } from "react";
 import { INSTRUMENT_MAP } from "@/lib/market-data/types";
 
@@ -31,6 +32,7 @@ export function MarketSelector({
   allowModeChange?: boolean;
   minBars?: number;
 }) {
+  const tr = useUITranslation();
   const [series, setSeries] = useState<Array<{ symbol: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,12 +68,12 @@ export function MarketSelector({
   const symbols = Array.from(new Set([...series.map((s) => s.symbol), ...(value.symbols ?? [])]));
   return (
     <fieldset disabled={disabled} className="space-y-3 text-xs disabled:opacity-60">
-      <legend className="mb-2 font-semibold text-ink-1">Trading markets</legend>
+      <legend className="mb-2 font-semibold text-ink-1">{tr("Trading markets")}</legend>
       {allowModeChange && (
         <div
           className="flex rounded-lg border border-line bg-surface-alt p-1"
           role="group"
-          aria-label="Market scope"
+          aria-label={tr("Market scope")}
         >
           {(["single", "multiple"] as const).map((mode) => (
             <button
@@ -81,15 +83,15 @@ export function MarketSelector({
               onClick={() => onChange({ ...value, mode })}
               className={`flex-1 rounded-md px-3 py-2 font-semibold ${value.mode === mode ? "bg-surface text-accent shadow-sm" : "text-ink-2"}`}
             >
-              {mode === "single" ? "Single market" : "Multiple markets"}
+              {mode === "single" ? tr("Single market") : tr("Multiple markets")}
             </button>
           ))}
         </div>
       )}
       <label className="flex items-center justify-between gap-3 text-ink-2">
-        Exchange
+        {tr("Exchange")}
         <select
-          aria-label="Market exchange"
+          aria-label={tr("Market exchange")}
           value={value.exchange}
           className="field-input"
           onChange={(e) => {
@@ -112,9 +114,9 @@ export function MarketSelector({
       </label>
       {value.mode === "single" ? (
         <label className="flex items-center justify-between gap-3 text-ink-2">
-          Market
+          {tr("Market")}
           <select
-            aria-label="Trading market"
+            aria-label={tr("Trading market")}
             className="field-input"
             value={value.instrument}
             onChange={(e) => onChange({ ...value, instrument: e.target.value })}
@@ -134,19 +136,19 @@ export function MarketSelector({
               checked={value.symbols === undefined}
               onChange={(e) => onChange({ ...value, symbols: e.target.checked ? undefined : [] })}
             />
-            All stored markets
+            {tr("All stored markets")}
           </label>
           <p className="text-ink-2">
             {loading
-              ? "Loading market coverage…"
-              : `${series.length} markets with at least ${minBars} bars at ${timeframe}.`}{" "}
+              ? tr("Loading market coverage…")
+              : tr("{count} markets with at least {min} bars at {interval}.", { count: series.length, min: minBars, interval: timeframe })}{" "}
             {value.symbols === undefined
-              ? "The universe is resolved when you run."
-              : `${value.symbols.length} selected.`}
+              ? tr("The universe is resolved when you run.")
+              : tr("{count} selected.", { count: value.symbols.length })}
           </p>
           {error && (
             <p role="alert" className="text-loss">
-              {error}
+              {tr(error)}
             </p>
           )}
           {value.symbols !== undefined && (
@@ -164,8 +166,8 @@ export function MarketSelector({
                 </div>
               )}
               <input
-                aria-label="Search markets"
-                placeholder="Search BTC, ETH, SOL…"
+                aria-label={tr("Search markets")}
+                placeholder={tr("Search BTC, ETH, SOL…")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="field-input w-full"
@@ -192,7 +194,7 @@ export function MarketSelector({
                   ))}
                 {!loading && !symbols.length && (
                   <p className="col-span-2 text-ink-2">
-                    No stored markets for this exchange and timeframe.
+                    {tr("No stored markets for this exchange and timeframe.")}
                   </p>
                 )}
               </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef } from "react";
 import {
   createChart,
@@ -37,6 +38,8 @@ export function CrossMarketEquityChart({
   height?: number;
   normalize?: boolean;
 }) {
+  const { lang } = useLang();
+  const tr = useUITranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const strategyRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -48,6 +51,7 @@ export function CrossMarketEquityChart({
     const style = getComputedStyle(document.documentElement);
     const color = (token: string, fallback: string) => style.getPropertyValue(token).trim() || fallback;
     const chart = createChart(containerRef.current, {
+      localization: { locale: lang },
       layout: {
         background: { type: ColorType.Solid, color: color("--surface", "#ffffff") },
         textColor: color("--text-2", "#6b7280"),
@@ -78,13 +82,13 @@ export function CrossMarketEquityChart({
     strategyRef.current = chart.addSeries(LineSeries, {
       color: "#10b981",
       lineWidth: 2,
-      title: "Strategy",
+      title: tr("Strategy"),
       priceFormat: { type: "price", precision: 1, minMove: 0.1 },
     });
     benchmarkRef.current = chart.addSeries(LineSeries, {
       color: "#6b7280",
       lineWidth: 1,
-      title: "Universe (EW)",
+      title: tr("Universe (EW)"),
       priceFormat: { type: "price", precision: 1, minMove: 0.1 },
     });
 
@@ -102,7 +106,7 @@ export function CrossMarketEquityChart({
       strategyRef.current = null;
       benchmarkRef.current = null;
     };
-  }, [height, normalize]);
+  }, [height, normalize, lang, tr]);
 
   useEffect(() => {
     const strategy = strategyRef.current;
@@ -112,7 +116,7 @@ export function CrossMarketEquityChart({
     strategy.setData(rebase(equityCurve, normalize));
     benchmark.setData(rebase(benchmarkCurve));
     chartRef.current?.timeScale().fitContent();
-  }, [equityCurve, benchmarkCurve, normalize]);
+  }, [equityCurve, benchmarkCurve, normalize, lang]);
 
   return (
     <div className="relative">
@@ -120,13 +124,13 @@ export function CrossMarketEquityChart({
       <div className="mt-2 flex items-center gap-4 text-[11px] text-ink-3">
         <span className="flex items-center gap-1.5">
           <span className="inline-block h-[2px] w-4 bg-[#10b981]" />
-          Strategy
+          {tr("Strategy")}
         </span>
         {benchmarkCurve.length > 0 && <span className="flex items-center gap-1.5">
           <span className="inline-block h-[1px] w-4 bg-[#6b7280]" />
-          Equal-weight universe
+          {tr("Equal-weight universe")}
         </span>}
-        <span>{normalize ? "indexed to 100" : "equity in USD"}</span>
+        <span>{normalize ? tr("indexed to 100") : tr("equity in USD")}</span>
       </div>
     </div>
   );

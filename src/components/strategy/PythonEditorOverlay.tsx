@@ -2,6 +2,7 @@
 
 import { useT } from "@/lib/i18n/I18nProvider";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -104,6 +105,7 @@ export function PythonEditorOverlay({
   onClose,
 }: Props) {
   const t = useT();
+  const tr = useUITranslation();
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [helpOpen, setHelpOpen] = useState(true);
 
@@ -145,9 +147,9 @@ export function PythonEditorOverlay({
     <div className="fixed inset-0 z-[1000] flex animate-fade-in flex-col bg-[var(--bg)]">
       <header className="flex h-[46px] shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
         <span className="text-[16px] text-ink-2">◈</span>
-        <span className="text-[14px] font-bold text-ink-1">Edit Python Strategy</span>
+        <span className="text-[14px] font-bold text-ink-1">{tr("Edit Python Strategy")}</span>
         <span className="ml-1 text-[11.5px] text-ink-3">
-          {lines} lines · ⌘S saves · Esc closes
+          {lines} {tr("lines · ⌘S saves · Esc closes")}
         </span>
         <div className="flex-1" />
         <button
@@ -155,14 +157,14 @@ export function PythonEditorOverlay({
           onClick={() => setHelpOpen((v) => !v)}
           className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink-2 transition hover:bg-surface-alt"
         >
-          {helpOpen ? "Hide reference" : "Reference"}
+          {helpOpen ? tr("Hide reference") : tr("Reference")}
         </button>
         <button
           type="button"
           onClick={() => onChange(PYTHON_TEMPLATE)}
           className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink-2 transition hover:bg-surface-alt"
         >
-          Reset to template
+          {tr("Reset to template")}
         </button>
         <button
           type="button"
@@ -170,21 +172,21 @@ export function PythonEditorOverlay({
           disabled={saving}
           className="rounded-md bg-accent px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? tr("Saving…") : tr("Save")}
         </button>
         <button
           type="button"
           onClick={onClose}
           className="rounded-md border border-line-strong bg-surface px-3.5 py-1.5 text-[12px] font-semibold text-ink-2 transition hover:bg-surface-alt"
         >
-          Done
+          {tr("Done")}
         </button>
       </header>
 
       {code.includes("def build_strategy(") && <p className="px-4 py-2 text-xs text-ink-2">{t("Edit rule parameters in build_strategy(qb), then save to sync the graph.")}</p>}
       {error && (
         <div className="shrink-0 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-          {error}
+          {tr(error)}
         </div>
       )}
 
@@ -197,21 +199,19 @@ export function PythonEditorOverlay({
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          aria-label="Python strategy source"
+          aria-label={tr("Python strategy source")}
           className="min-h-0 flex-1 resize-none bg-surface p-4 font-mono text-[12.5px] leading-[1.55] text-ink-1 outline-none"
         />
 
         {helpOpen && (
           <aside className="w-[340px] shrink-0 overflow-auto border-l border-line bg-surface-alt px-4 py-3 text-[11.5px] leading-relaxed text-ink-2">
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">The contract</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("The contract")}</h3>
             <p className="mb-3">
-              Define <code className="font-mono text-ink-1">generate_signals(bars)</code>.
-              It receives every bar as a dict with{" "}
-              <code className="font-mono">time, open, high, low, close, volume</code> and
-              must return a list of the <strong>same length</strong>.
+              {tr("Define")} <code className="font-mono text-ink-1">generate_signals(bars)</code>{tr(". It receives every bar as a dict with")}{" "}
+              <code className="font-mono">time, open, high, low, close, volume</code> {tr("and must return a list of the")} <strong>{tr("same length")}</strong>.
             </p>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">Signals</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Signals")}</h3>
             <pre className="mb-3 overflow-x-auto rounded-md border border-line bg-surface p-2 font-mono text-[11px] text-ink-1">
 {`None                      # do nothing
 {"action": "long",  "qty": 0.01}
@@ -225,58 +225,38 @@ export function PythonEditorOverlay({
  {"action": "long", "qty": 0.01}]`}
             </pre>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">What you don&apos;t do</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("What you don't do")}</h3>
             <p className="mb-3">
-              No position tracking, no fees, no fills. An open while already in a
-              position is ignored, as is a close while flat — so you can emit the
-              same intent on every qualifying bar. Orders fill at the{" "}
-              <strong>next bar&apos;s open</strong>, and stop/target are checked
-              intrabar by the engine.
+              {tr("No position tracking, no fees, no fills. An open while already in a position is ignored, as is a close while flat — so you can emit the same intent on every qualifying bar. Orders fill at the")}{" "}
+              <strong>{tr("next bar's open")}</strong>{tr(", and stop/target are checked intrabar by the engine.")}
             </p>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">Edge vs level</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Edge vs level")}</h3>
             <p className="mb-3">
-              This matters more than it sounds. Emitting on every bar the
-              condition holds is <em>level</em> triggering: after a stop-out it
-              re-enters immediately while the condition is still true. Node
-              graphs are <em>edge</em> triggered — they fire only on the bar the
-              condition becomes true, so they wait for it to reset. On one BTC
-              test that was 63 trades versus 53. For edge behaviour, keep the
-              previous bar&apos;s condition and fire on{" "}
+              {tr("This matters more than it sounds. Emitting on every bar the condition holds is")} <em>{tr("level")}</em> {tr("triggering: after a stop-out it re-enters immediately while the condition is still true. Node graphs are")} <em>{tr("edge")}</em> {tr("triggered — they fire only on the bar the condition becomes true, so they wait for it to reset. On one BTC test that was 63 trades versus 53. For edge behaviour, keep the previous bar's condition and fire on")}{" "}
               <code className="font-mono">cond and not prev</code>.
             </p>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">Lookahead</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Lookahead")}</h3>
             <p className="mb-3">
-              Only read <code className="font-mono">bars[j]</code> for{" "}
-              <code className="font-mono">j &lt;= i</code>. Each run is probed for
-              future-reading — both explicit{" "}
-              <code className="font-mono">bars[i+1]</code> indexing and whole-series
-              maths like <code className="font-mono">max(all closes)</code>. It is a
-              heuristic, not a proof: a clean result means the probes found nothing.
+              {tr("Only read")} <code className="font-mono">bars[j]</code> {tr("for")}{" "}
+              <code className="font-mono">j &lt;= i</code>{tr(". Each run is probed for future-reading — both explicit")}{" "}
+              <code className="font-mono">bars[i+1]</code> {tr("indexing and whole-series maths like")} <code className="font-mono">max(all closes)</code>{tr(". It is a heuristic, not a proof: a clean result means the probes found nothing.")}
             </p>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">Debugging</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Debugging")}</h3>
             <p className="mb-3">
-              <code className="font-mono">print()</code> output is captured and shown
-              under the backtest results. Imports work — numpy and pandas included,
-              if they are installed for the interpreter running the server.
+              <code className="font-mono">print()</code> {tr("output is captured and shown under the backtest results. Imports work — numpy and pandas included, if they are installed for the interpreter running the server.")}
             </p>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">Paper trading</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Paper trading")}</h3>
             <p className="mb-3">
-              Works the same way. Because paper feeds bars a few at a time, your
-              script is re-run over the trailing <strong>1500 bars</strong> each
-              time new ones arrive, and only the new bars&apos; signals are used
-              — identical to a backtest for a causal strategy. A strategy needing
-              more warmup than that will see a shorter series here.
+              {tr("Works the same way. Because paper feeds bars a few at a time, your script is re-run over the trailing")} <strong>{tr("1500 bars")}</strong> {tr("each time new ones arrive, and only the new bars' signals are used — identical to a backtest for a causal strategy. A strategy needing more warmup than that will see a shorter series here.")}
             </p>
 
-            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">Limits</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Limits")}</h3>
             <p>
-              Scripts are killed after 30s in a backtest, 10s per paper poll. A
-              script that raises stops the paper session with the error rather
-              than failing quietly.
+              {tr("Scripts are killed after 30s in a backtest, 10s per paper poll. A script that raises stops the paper session with the error rather than failing quietly.")}
             </p>
           </aside>
         )}

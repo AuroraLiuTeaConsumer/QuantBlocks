@@ -2,6 +2,7 @@
 
 import { useT } from "@/lib/i18n/I18nProvider";
 
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import type {
@@ -65,6 +66,8 @@ function createInitialConversation(): AIBuilderConversation {
 
 export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, onError, canvasGraph }: AiBuilderPanelProps) {
   const t = useT();
+  const tr = useUITranslation();
+  const { lang } = useLang();
   const [conversation, setConversation] = useState<AIBuilderConversation>(createInitialConversation);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -159,7 +162,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
       const res = await fetch("/api/ai/builder/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ strategyId, messages: messagesWithUser, currentDraft, canvasContext: canvasGraph }),
+        body: JSON.stringify({ lang, strategyId, messages: messagesWithUser, currentDraft, canvasContext: canvasGraph }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -289,7 +292,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
             <path d="M19.5 14l.75 2.25L22.5 17l-2.25.75L19.5 20l-.75-2.25L16.5 17l2.25-.75L19.5 14z" />
           </svg>
         </span>
-        <span className="flex-1 text-[15px] font-bold text-ink-1">AI Strategy Builder</span>
+        <span className="flex-1 text-[15px] font-bold text-ink-1">{tr("AI Strategy Builder")}</span>
 
         {/* Draft status pill */}
         {conversation.status !== "idle" && (
@@ -301,17 +304,17 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
             }`}
           >
             {canGenerate
-              ? "Draft complete"
+              ? tr("Draft complete")
               : missingCount > 0
-              ? `${missingCount} required left`
-              : "Collecting…"}
+              ? tr("{count} required left", { count: missingCount })
+              : tr("Collecting…")}
           </span>
         )}
 
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close AI Builder"
+          aria-label={tr("Close AI Builder")}
           className="hidden p-1 text-ink-3 hover:text-ink-2"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -373,7 +376,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
         {/* API error */}
         {apiError && (
           <div className="rounded-md border border-loss/30 bg-loss-bg px-3 py-2 text-[11px] text-loss">
-            {apiError}
+            {tr(apiError)}
           </div>
         )}
 
@@ -387,20 +390,20 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
           type="button"
           onClick={()=>handleGenerateGraph("graph")}
           disabled={!canGenerate || isGenerating}
-          title={canGenerate ? "Generate the strategy canvas graph" : "Complete the draft to enable"}
+          title={canGenerate ? tr("Generate the strategy canvas graph") : tr("Complete the draft to enable")}
           className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isGenerating ? (
             <>
               <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-              Building graph…
+              {tr("Building graph…")}
             </>
           ) : (
             <>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z" />
               </svg>
-              Generate Graph
+              {tr("Generate Graph")}
             </>
           )}
         </button>
@@ -414,7 +417,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
             value={input}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
-            placeholder="Describe your strategy idea…"
+            placeholder={tr("Describe your strategy idea…")}
             rows={1}
             disabled={isLoading}
             className="min-h-[20px] flex-1 resize-none bg-transparent text-xs leading-snug text-ink-1 outline-none placeholder:text-ink-3 disabled:opacity-50"
@@ -424,7 +427,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
             type="button"
             onClick={() => sendMessage(input)}
             disabled={isLoading || !input.trim()}
-            aria-label="Send message"
+            aria-label={tr("Send message")}
             className="mb-0.5 flex shrink-0 items-center justify-center rounded-md bg-accent p-1.5 text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -433,7 +436,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
             </svg>
           </button>
         </div>
-        <p className="mt-1.5 text-[10px] text-ink-3">↵ send · Shift+↵ newline · Esc close</p>
+        <p className="mt-1.5 text-[10px] text-ink-3">{tr("↵ send · Shift+↵ newline · Esc close")}</p>
       </div>
     </div>
   );
@@ -456,6 +459,7 @@ function MessageBubble({
   disabled,
   showQuickReplies = true,
 }: MessageBubbleProps) {
+  const tr = useUITranslation();
   const isUser = message.role === "user";
 
   return (
@@ -467,7 +471,7 @@ function MessageBubble({
             : "rounded-bl-sm border border-line bg-surface-alt text-ink-1"
         }`}
       >
-        <span className="whitespace-pre-wrap">{message.content}</span>
+        <span className="whitespace-pre-wrap">{isUser ? message.content : tr(message.content)}</span>
       </div>
 
       {/* Quick reply chips — only on the last assistant message */}
@@ -477,11 +481,11 @@ function MessageBubble({
             <button
               key={reply}
               type="button"
-              onClick={() => onQuickReply(reply)}
+              onClick={() => onQuickReply(tr(reply))}
               disabled={disabled}
               className="rounded-full border border-accent/40 bg-accent-bg px-2.5 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-accent hover:text-white disabled:opacity-50"
             >
-              {reply}
+              {tr(reply)}
             </button>
           ))}
         </div>

@@ -1,10 +1,10 @@
 "use client";
 
+import { useUITranslation, useT } from "@/lib/i18n/I18nProvider";
 import { useRouter } from "next/navigation";
 import type { EnrichedStrategy } from "@/lib/portfolio/types";
 import { Sparkline } from "./Sparkline";
 import { fmtUsd, fmtSigned, fmtPct } from "./format";
-import { useT } from "@/lib/i18n/I18nProvider";
 
 type Props = {
   kind: "launched" | "testing";
@@ -17,17 +17,18 @@ const COL_TEMPLATE =
 const GRID_STYLE = { gridTemplateColumns: COL_TEMPLATE };
 
 /** Convert an ISO timestamp to a human-readable relative time string. */
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, tr: ReturnType<typeof useUITranslation>): string {
   const diff = Date.now() - new Date(iso).getTime();
   const m = Math.floor(diff / 60_000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return tr("just now");
+  if (m < 60) return tr("{count}m ago", { count: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return tr("{count}h ago", { count: h });
+  return tr("{count}d ago", { count: Math.floor(h / 24) });
 }
 
 function Header({ kind }: { kind: Props["kind"] }) {
+  const tr = useUITranslation();
   const t = useT();
 
   const launchedHeaders = [
@@ -60,7 +61,7 @@ function Header({ kind }: { kind: Props["kind"] }) {
       style={GRID_STYLE}
     >
       {headers.map((h, i) => (
-        <div key={i}>{h}</div>
+        <div key={i}>{tr(h)}</div>
       ))}
     </div>
   );
@@ -73,6 +74,7 @@ function LaunchedRow({
   row: EnrichedStrategy;
   onClick: () => void;
 }) {
+  const tr = useUITranslation();
   const pnlPos = (row.pnlAbs ?? 0) >= 0;
   return (
     <div
@@ -88,13 +90,13 @@ function LaunchedRow({
             {row.name}
           </div>
           <div className="text-[11px] text-ink-3">
-            {row.nodes} nodes · {timeAgo(row.updatedAt)}
+            {row.nodes} {tr("nodes ·")} {timeAgo(row.updatedAt, tr)}
           </div>
         </div>
       </div>
       {/* Col 2: Instrument */}
       <div className="font-mono text-[11.5px] font-semibold text-ink-1">
-        {row.instrument}
+        {tr(row.instrument)}
       </div>
       {/* Col 3: Allocated */}
       <div className="font-mono text-[12px] text-ink-2">
@@ -133,6 +135,7 @@ function TestingRow({
   row: EnrichedStrategy;
   onClick: () => void;
 }) {
+  const tr = useUITranslation();
   const estPos = (row.estReturn ?? 0) >= 0;
   const dotColor = row.source === "paper" ? "var(--amber)" : "var(--text-3)";
   return (
@@ -152,27 +155,27 @@ function TestingRow({
             {row.name}
           </div>
           <div className="text-[11px] text-ink-3">
-            {row.nodes} nodes · {timeAgo(row.updatedAt)}
+            {row.nodes} {tr("nodes ·")} {timeAgo(row.updatedAt, tr)}
           </div>
         </div>
       </div>
       {/* Col 2: Instrument */}
       <div className="font-mono text-[11.5px] font-semibold text-ink-1">
-        {row.instrument}
+        {tr(row.instrument)}
       </div>
       {/* Col 3: Source badge */}
       <div>
         {row.source === "paper" ? (
           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-warn-bg text-warn">
-            paper
+            {tr("paper")}
           </span>
         ) : row.source === "backtest" ? (
           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-surface-alt text-ink-2">
-            backtest
+            {tr("backtest")}
           </span>
         ) : (
           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-surface-alt text-ink-3">
-            draft
+            {tr("draft")}
           </span>
         )}
       </div>
@@ -202,13 +205,14 @@ function TestingRow({
 
 /** Strategy table — shows either launched (live P&L) or testing (est. return) rows. */
 export function StratTable({ kind, rows }: Props) {
+  const tr = useUITranslation();
   const router = useRouter();
 
   if (rows.length === 0) {
     return (
       <div className="py-10 text-center">
         <Header kind={kind} />
-        <div className="py-8 text-[12px] text-ink-3">No strategies yet.</div>
+        <div className="py-8 text-[12px] text-ink-3">{tr("No strategies yet.")}</div>
       </div>
     );
   }

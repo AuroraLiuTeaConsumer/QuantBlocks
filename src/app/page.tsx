@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation, useT } from "@/lib/i18n/I18nProvider";
 import { useState, useEffect } from "react";
 import { GlobalNav } from "@/components/nav/GlobalNav";
 import type { EnrichedStrategy } from "@/lib/portfolio/types";
@@ -7,7 +8,6 @@ import { fmtUsd, fmtSigned, fmtPct } from "@/components/portfolio/format";
 import { AreaChart } from "@/components/portfolio/AreaChart";
 import { StratTable } from "@/components/portfolio/StratTable";
 import { MarketsGlance } from "@/components/portfolio/MarketsGlance";
-import { useT } from "@/lib/i18n/I18nProvider";
 
 const ALLOC_COLORS = ["var(--accent)", "var(--purple)", "var(--green)"];
 
@@ -15,6 +15,7 @@ type ChartTab = "Account Value" | "PnL";
 type ChartWindow = "24H" | "7D" | "30D" | "All";
 
 export default function Home() {
+  const tr = useUITranslation();
   const t = useT();
 
   const [chartTab, setChartTab] = useState<ChartTab>("Account Value");
@@ -107,7 +108,7 @@ export default function Home() {
         {/* Error banner */}
         {loadError && (
           <div className="border border-loss/30 bg-loss-bg rounded-lg px-4 py-2 text-xs text-loss mb-4">
-            {loadError}
+            {tr(loadError)}
           </div>
         )}
 
@@ -153,7 +154,7 @@ export default function Home() {
               <div className="text-[11px] text-ink-2 mt-1">
                 {launched.length}{" "}
                 {t("portfolio.launched").toLowerCase()}{" "}
-                {launched.length === 1 ? "strategy" : "strategies"}
+                {launched.length === 1 ? tr("strategy") : tr("strategies")}
               </div>
               {/* Allocation bar */}
               {launched.length > 0 && (
@@ -228,7 +229,7 @@ export default function Home() {
                           : "text-ink-3 hover:text-ink-2"
                       }`}
                     >
-                      {w}
+                      {tr(w)}
                     </button>
                   ))}
                 </div>

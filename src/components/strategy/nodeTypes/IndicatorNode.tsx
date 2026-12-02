@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useContext, useEffect } from "react";
 import { CustomIndicatorsContext } from "../CustomIndicatorsContext";
 import { indicatorDefinition, customNodeData } from "@/lib/indicators/custom-node";
@@ -12,6 +13,7 @@ import type { IndicatorNodeConfig } from "@/lib/indicators/types";
 const NODE_WIDTH = 184;
 
 export function IndicatorNode(props: NodeProps) {
+  const tr = useUITranslation();
   const { id, data, selected } = props;
   const updateNodeInternals = useUpdateNodeInternals();
   const customIndicators = useContext(CustomIndicatorsContext);
@@ -81,25 +83,25 @@ export function IndicatorNode(props: NodeProps) {
           className="nodrag flex-1 bg-transparent text-[11px] font-semibold leading-none outline-none"
           style={{ color: "var(--purple)" }}
         >
-          {config.customDefinition && !customIndicators.some(d=>`custom:${d.id}`===indicatorId) && <option value={indicatorId}>{config.customDefinition.name} (saved version)</option>}
-          {customIndicators.map(d=><option key={`custom:${d.id}`} value={`custom:${d.id}`}>{d.name} · Python</option>)}
+          {config.customDefinition && !customIndicators.some(d=>`custom:${d.id}`===indicatorId) && <option value={indicatorId}>{config.customDefinition.name} {tr("(saved version)")}</option>}
+          {customIndicators.map(d=><option key={`custom:${d.id}`} value={`custom:${d.id}`}>{d.name} {tr("· Python")}</option>)}
           {indicatorRegistry.getAll().map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name}
+              {tr(d.name)}
             </option>
           ))}
         </select>
       </div>
 
-      {config.customDefinition && <div className="nodrag px-2.5 py-1 text-[10px] text-ink-3">Python · saved version
-        {customIndicators.some(d=>d.id===config.customDefinition?.id && JSON.stringify(d)!==JSON.stringify(config.customDefinition)) && <button className="ml-1 text-accent" onClick={()=>changeIndicator(indicatorId)}>Update from library</button>}
+      {config.customDefinition && <div className="nodrag px-2.5 py-1 text-[10px] text-ink-3">{tr("Python · saved version")}
+        {customIndicators.some(d=>d.id===config.customDefinition?.id && JSON.stringify(d)!==JSON.stringify(config.customDefinition)) && <button className="ml-1 text-accent" onClick={()=>changeIndicator(indicatorId)}>{tr("Update from library")}</button>}
       </div>}
       {/* ── Params ── */}
       {def && def.parameters.length > 0 && (
         <div className="nodrag space-y-1 px-2.5 py-1.5 text-xs">
           {def.parameters.map((param) => (
             <div key={param.name} className="flex items-center gap-1.5">
-              <label className="node-label w-10 shrink-0 text-ink-3">{param.label}</label>
+              <label className="node-label w-10 shrink-0 text-ink-3">{config.customDefinition ? param.label : tr(param.label)}</label>
               {param.type === "select" && !config.customDefinition ? (
                 <select
                   value={String(params[param.name] ?? param.default)}
@@ -108,7 +110,7 @@ export function IndicatorNode(props: NodeProps) {
                 >
                   {param.options?.map((opt) => (
                     <option key={opt} value={opt}>
-                      {opt}
+                      {tr(opt)}
                     </option>
                   ))}
                 </select>
@@ -144,15 +146,15 @@ export function IndicatorNode(props: NodeProps) {
         >
           {outputs.map((out) => (
             <div key={out.name} className="relative py-0.5 text-right text-[10px] text-ink-3">
-              {out.label}
-              <Handle type="source" position={Position.Right} id={out.name} title={out.label} style={{ right: -18, top: "50%" }} />
+              {config.customDefinition ? out.label : tr(out.label)}
+              <Handle type="source" position={Position.Right} id={out.name} title={config.customDefinition ? out.label : tr(out.label)} style={{ right: -18, top: "50%" }} />
             </div>
           ))}
         </div>
       )}
 
       {/* ── Handles ── */}
-      {isSingle && <Handle type="source" position={Position.Right} id="out" title={outputs[0].label} />}
+      {isSingle && <Handle type="source" position={Position.Right} id="out" title={config.customDefinition ? outputs[0].label : tr(outputs[0].label)} />}
     </div>
   );
 }

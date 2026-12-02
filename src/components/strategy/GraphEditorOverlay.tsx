@@ -1,5 +1,6 @@
 "use client";
 
+import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 import { CustomIndicatorsContext } from "./CustomIndicatorsContext";
 import type { CustomIndicator } from "@/lib/indicators/custom-schema";
@@ -38,6 +39,7 @@ export function GraphEditorOverlay({
 }: Props) {
   const flushRef=useRef<(()=>Promise<boolean>)|null>(null);
   const [closing,setClosing]=useState(false);
+  const tr = useUITranslation();
   const [library,setLibrary] = useState<CustomIndicator[]>([]);
   useEffect(()=>{fetch("/api/indicators/custom").then(r=>r.json()).then(d=>setLibrary(d.indicators ?? [])).catch(()=>{});},[customIndicators]);
   const definitions = [...new Map([...library,...customIndicators].map(d=>[d.id,d])).values()];
@@ -48,11 +50,10 @@ export function GraphEditorOverlay({
       <header className="h-[46px] bg-surface border-b border-line flex items-center px-4 gap-3 shrink-0">
         <span className="text-ink-2 text-[16px]">◈</span>
         <span className="text-[14px] font-bold text-ink-1">
-          Edit Strategy Logic
+          {tr("Edit Strategy Logic")}
         </span>
         <span className="text-[11.5px] text-ink-3 ml-1">
-          Drag nodes from the palette · connect ports · ✕ or Delete removes a
-          node · changes autosave
+          {tr("Drag nodes from the palette · connect ports · ✕ or Delete removes a node · changes autosave")}
         </span>
         <div className="flex-1" />
         <button
@@ -61,7 +62,7 @@ export function GraphEditorOverlay({
           onClick={async()=>{setClosing(true);try{if(await flushRef.current?.())onClose();}finally{setClosing(false);}}}
           className="px-3.5 py-1.5 rounded-md bg-accent text-white text-[12px] font-semibold hover:brightness-95 transition-all"
         >
-          Done
+          {tr("Done")}
         </button>
       </header>
 

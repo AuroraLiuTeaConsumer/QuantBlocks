@@ -1,3 +1,4 @@
+import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES } from "@/lib/market-data/types";
@@ -35,6 +36,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     edges,
     language,
     pythonCode,
+    customIndicators,
     crossMarketKind,
     // `params` is already the route's own path-params promise, so the body
     // field is read under a distinct name.
@@ -42,6 +44,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     universe,
   } = body;
 
+  const parsedIndicators = customIndicators === undefined ? null : customIndicatorsSchema.safeParse(customIndicators);
+  if (parsedIndicators && !parsedIndicators.success) return NextResponse.json({error:parsedIndicators.error.message},{status:400});
+  if (pythonCode !== undefined && (typeof pythonCode !== "string" || pythonCode.length > 50000)) return NextResponse.json({error:"Python source must be a string up to 50,000 characters"},{status:400});
   if (language !== undefined && !isLanguage(language)) {
     return NextResponse.json(
       { error: "Invalid language. Must be one of: " + LANGUAGES.join(", ") },
@@ -63,7 +68,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
 
-  if (timeframe !== undefined && timeframe !== existing.timeframe) {
+  if ((timeframe !== undefined && timeframe !== existing.timeframe) ||
+      (language !== undefined && language !== existing.language) ||
+      nodes !== undefined || edges !== undefined || customIndicators !== undefined || pythonCode !== undefined ||
+      universe !== undefined || strategyParams !== undefined || crossMarketKind !== undefined) {
     const runningSession = await prisma.paperSession.findFirst({
       where: { strategyId: id, status: "running" },
       select: { id: true },
@@ -71,7 +79,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (runningSession) {
       return NextResponse.json(
         {
-          error: "Stop the active paper-trading session before changing timeframe.",
+          error: "Stop the active paper-trading session before changing markets, strategy settings or timeframe.",
           sessionId: runningSession.id,
         },
         { status: 409 },
@@ -85,12 +93,13 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   // inconsistent trio be saved.
   const effectiveLanguage = language ?? existing.language;
   const touchesCrossMarket =
-    crossMarketKind !== undefined || strategyParams !== undefined || universe !== undefined;
+    customIndicators !== undefined || crossMarketKind !== undefined || strategyParams !== undefined || universe !== undefined;
 
   let crossMarket: ReturnType<typeof parseCrossMarketConfig> | null = null;
   if (effectiveLanguage === "cross_market" && (touchesCrossMarket || language !== undefined)) {
     try {
       crossMarket = parseCrossMarketConfig({
+        customIndicators: customIndicators ?? existing.customIndicators,
         crossMarketKind: crossMarketKind ?? existing.crossMarketKind,
         params: strategyParams ?? existing.params,
         universe: universe ?? existing.universe,
@@ -111,6 +120,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       ...(edges !== undefined && { edges }),
       ...(language !== undefined && { language }),
       ...(pythonCode !== undefined && { pythonCode }),
+      ...(parsedIndicators?.success && { customIndicators: parsedIndicators.data }),
       ...(crossMarket
         ? {
             crossMarketKind: crossMarket.kind,

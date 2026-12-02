@@ -39,6 +39,7 @@ interface Policy {
 
 // ── Policies — evaluated in order; FIRST match wins ─────────────────────────
 const POLICIES: Policy[] = [
+  { test: (p) => p === "/api/market-data/live", category: "live-markets", limit: 600, windowMs: 60_000 },
   // ── Internal / admin routes — server-to-server only ─────────────────────
   // These do not exist yet but are classified now so adding them later
   // automatically gets the correct enforcement.

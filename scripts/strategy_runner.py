@@ -33,6 +33,8 @@ Deliberately kept to the standard library and Python 3.8 syntax; the user's
 own code may import anything the interpreter has (numpy, pandas, ...).
 """
 
+import os
+import runpy
 import io
 import json
 import sys
@@ -50,6 +52,9 @@ PROBE_TRIMS = (1, 2, 3, 20)
 # Tail scaling for the "reads the whole series" probe.
 PROBE_SCALE = 1.07
 
+INDICATORS = []
+calculator = runpy.run_path(os.path.join(os.path.dirname(__file__), "indicator_runtime.py"))["calculator"]
+
 VALID_ACTIONS = ("long", "short", "close", "risk")
 
 
@@ -65,7 +70,7 @@ def _fail(message, tb=None, captured=""):
 
 def _load_strategy(code):
     """Exec the user's source in a fresh namespace and hand back its callable."""
-    namespace = {"__name__": "user_strategy"}
+    namespace = {"__name__": "user_strategy", "indicator": calculator(INDICATORS)}
     exec(compile(code, "<strategy>", "exec"), namespace)  # noqa: S102
     fn = namespace.get("generate_signals")
     if fn is None:
@@ -253,6 +258,8 @@ def main():
     except Exception as exc:
         _fail("Could not read input: {}".format(exc))
 
+    global INDICATORS
+    INDICATORS = payload.get("indicators", [])
     code = payload.get("code") or ""
     bars = payload.get("bars") or []
     want_lookahead_check = bool(payload.get("lookaheadCheck", True))

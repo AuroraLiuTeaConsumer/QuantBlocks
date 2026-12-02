@@ -200,3 +200,134 @@ const strategy: CrossMarketStrategy = {
 
 `diagnostics` is free-form and is surfaced per rebalance in the run log and the
 UI — it is where a strategy explains what it just did.
+
+## Unified strategy workspace and paper trading (December 2026)
+
+Create every strategy from **Strategies → New Strategy**. Choose **Single market**
+for graph/Python strategies, or **Multiple markets** for a portfolio. Multiple
+markets can be an explicit searchable selection or all stored markets on one
+exchange. A portfolio requires at least two distinct symbols. New portfolios
+start with the equal-weight long template; Betting Against Beta remains available
+in strategy settings and needs a sufficiently broad eligible universe (20 by
+default). Selecting several symbols does not replicate a graph across them.
+
+All strategies open at `/strategies/[id]` with the same header and **Backtest /
+Paper Trading** tabs. The legacy `/cross-market` URL redirects to `/strategies`.
+Each portfolio opens its own saved parameters, market selection and latest
+completed backtest; there is no shared “saved run” selector that can overwrite a
+different strategy. Portfolio results retain attribution, costs, equity and
+rebalance detail. A session locks market/strategy settings until stopped.
+
+### Multi-market paper sessions
+
+The existing paper start/session/poll/stop/reset endpoints now dispatch portfolio
+strategies to `lib/paper/cross-market.ts`. No database migration is needed:
+`PaperSession.engineState` holds a versioned `cross-market-paper-v1` checkpoint.
+The checkpoint includes the frozen strategy/universe, capital and costs, signed
+positions, lots, pending next-bar orders, marks, equity history, trade episodes,
+funding/fees and the strategy's rebalance cursor. `mode = cross-market-poll`
+keeps these sessions out of the single-instrument worker.
+
+`runCrossMarketBacktest` remains the accounting implementation for both modes.
+Paper batches use `finalize: false` and restore its checkpoint; stopping invokes
+the same closing/fee path at the last processed bar. BAB restores its rebalance
+state as well as its accounting state. Decisions at a batch's last close remain
+pending until the next batch's first open. A missing candle does not imply a
+confirmed delisting: paper mode retains the position at its last mark instead of
+liquidating it. Backtest delisting behavior is unchanged.
+
+The client advances at most five closed slots every two seconds while the
+workspace is visible. It waits at the stored-data edge and continues when
+candles arrive. Refresh restores the session; closing/hiding the workspace pauses
+polling, not the saved state. This is historical paper replay with catch-up, not
+exchange order execution or an autonomous background portfolio worker. Warmup
+history must already exist; no automatic universe-wide ingestion is triggered.
+The symbol list is frozen when starting, including for an “all stored” selection.
+
+Updates use optimistic compare-and-swap on status, cursor and update timestamp.
+Overlapping polls re-read the state before retrying. Stop/reset races cannot
+resurrect a stopped/reset session. Double-starts are serialized on the Strategy
+row. Database failures leave the old checkpoint intact. Funding query errors are
+surfaced and retried rather than silently removing carry; absent stored funding
+events still contribute zero. Paper trades are retained with symbol-qualified
+reasons in the checkpoint and exposed via the existing trades endpoint, rather
+than misusing the single-instrument `PaperTrade` rows.
+
+Limitations: this implementation reloads the aligned history and stores cumulative
+checkpoint history, so long sessions over large universes are more expensive than
+a dedicated streaming worker. There is still no margin/liquidation model or
+cross-market out-of-sample split. Data gaps require ingestion; an entirely missing
+next slot waits rather than inventing bars.
+
+### Verification
+
+- Unit tests compare serialized multi-batch replay with one-shot backtests,
+  including costs, funding, next-open fills, stop liquidation, missing candles
+  and BAB rebalance timing.
+- `npm run test:cross-paper-db` uses an isolated temporary app schema and reads
+  existing Binance BTC/ETH daily history. It checks concurrent starts/polls,
+  settings locks, injected PostgreSQL update failure, stop and reset races.
+  It requires daily candles covering warmup before October 2026, and drops only
+  its own `cross_paper_verify_*` schema on completion.
+
+### Natural-language portfolio rules
+
+The multi-market workspace now includes AI Strategy Builder. `/api/ai/builder/message`
+accepts `mode: "cross_market"` and returns a validated complete `portfolioDraft`.
+Users can discuss revisions, inspect/edit the JSON preview, apply it, and save.
+The existing selected universe/timeframe remain authoritative. Chat is session-local;
+applied rules persist in `Strategy.params` with kind `custom-portfolio`.
+
+Custom portfolios rank and filter markets by momentum, close/SMA deviation,
+rolling log-return volatility or mean dollar volume. They support long/short
+basket counts, equal or inverse-volatility sizing, gross exposure and per-asset
+caps, and rebalance cadence in bars. Insufficient eligible assets means cash;
+unused capped allocation stays cash. Both legs share gross budget equally when
+present. Missing factor history excludes that market; signals execute next open.
+Backtests and paper sessions use the same implementation and checkpointed cadence.
+Paper startup loads the maximum required factor warmup and universe history.
+
+Unsupported requests (e.g. arbitrary pair spreads, cross-asset triggers, intrabar
+stops or funding factors) prompt clarification instead of pretending to implement
+them. AI output is never executed as code. Existing single-market builder behavior
+is unchanged. `custom-portfolio.test.ts` covers ranking, filtering, no future data,
+missing candles, strict validation and serialized execution parity.
+
+### Python portfolios and custom indicators
+
+Choose **Python portfolio** in Strategy settings to edit `decide(history)`.
+`history` maps each selected CCXT symbol to its aligned closed OHLCV history;
+missing slots are `None`. Return signed equity weights, `{}` to close the book,
+or `None` to keep it. The configured warmup and rebalance interval are measured
+in bars; weights are validated against gross and per-market caps (exceeding a
+cap fails visibly instead of silently rescaling). Decisions fill next open in
+the shared accounting engine. Python paper sessions replay from their fixed
+history origin; use deterministic code and no external mutable state.
+Execution has a 30-second timeout and a 1,000,000 market-bar input limit.
+
+The **Market & indicators** chart switches between the selected universe's
+markets. It shows the latest 500 closed slots of stored candles, selectable
+built-in overlays/panes and attached Python indicators. It is a research chart,
+independent of the backtest date window or paper replay cursor; refresh it to
+load newly ingested candles. No synthetic candles are used for cross-market charts.
+
+Use **Custom indicators** to create or revise Python manually or with AI,
+preview, and save to the reusable library. `update(bar, state, params)` returns
+`(outputs, next_state)`; state initially is `{}`, each declared output is a finite
+number or `None` during warmup. A missing bar resets indicator state. Strategies
+embed attached definition snapshots; updating the library does not alter them.
+Reattach to update a strategy. Running paper sessions block indicator/code edits.
+
+Single- and multi-market Python strategies can call
+`indicator("indicator_id", bars, optional_parameter_overrides)` to get one output
+dictionary per input bar. Custom indicators also appear in single-market chart
+responses and the dedicated indicator chart. Custom indicators also work as visual graph nodes with editable parameters and
+named output ports. Nodes embed a definition snapshot and can explicitly update
+from the library. AI Strategy Builder receives the available custom indicator
+metadata and generates nodes with the same snapshots and validated output ports.
+
+All Python execution retains the existing local-only gate:
+`QUANTBLOCKS_ENABLE_PYTHON=1` and non-production mode. AI generation never executes
+source; preview and execution require the gate. The new additive Prisma migration
+creates `CustomIndicator` and `Strategy.customIndicators`; run
+`npx prisma migrate deploy` and regenerate/restart the client on other installs.

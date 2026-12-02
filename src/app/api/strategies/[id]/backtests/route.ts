@@ -1,3 +1,5 @@
+import { prepareCustomGraph } from "@/lib/indicators/prepare-graph";
+import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateGraph } from "@/lib/strategy/validator";
@@ -241,12 +243,13 @@ export async function POST(
     let pythonStdout = "";
     let pythonWarnings: string[] = [];
     if (isPython) {
-      const py = await runPythonStrategy(strategy.pythonCode as string, candles);
+      const py = await runPythonStrategy(strategy.pythonCode as string, candles, {indicators: customIndicatorsSchema.parse(strategy.customIndicators ?? [])});
       pythonSignals = py.actions;
       pythonStdout = py.stdout;
       pythonWarnings = py.warnings;
     }
 
+    if (!isPython) Object.assign(runConfig, { customIndicators: await prepareCustomGraph(graph, candles, {}, runConfig.timeframeMs) });
     const result = pythonSignals
       ? runSignalBacktest(pythonSignals, candles, runConfig)
       : runBacktest(graph, candles, runConfig);
@@ -392,6 +395,7 @@ function segmentLog(segment: SplitSegment): SegmentLog {
 type StrategyRow = {
   id: string;
   language: string;
+  customIndicators?: unknown;
   crossMarketKind: string | null;
   params: unknown;
   universe: unknown;
@@ -422,6 +426,7 @@ async function runCrossMarketBacktest(req: NextRequest, strategy: StrategyRow) {
   let config;
   try {
     config = parseCrossMarketConfig({
+      customIndicators: strategy.customIndicators,
       crossMarketKind: strategy.crossMarketKind,
       params: body.params ?? strategy.params,
       universe: body.universe ?? strategy.universe,
@@ -530,6 +535,9 @@ async function runCrossMarketBacktest(req: NextRequest, strategy: StrategyRow) {
             slippageBps,
             language: "cross_market",
             fundingRatesLoaded: panelMeta.fundingEvents,
+            requestedStartTime: startTime.toISOString(),
+            requestedEndTime: endTime.toISOString(),
+            includeFunding,
             // A cross-market run has no train/test split yet: splitting a
             // panel needs the warmup to be re-primed per segment, which the
             // single-instrument splitter does not model. Saying so beats

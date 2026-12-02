@@ -6,7 +6,7 @@ services:
     image: timescale/timescaledb:latest-pg16
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: quantblocks
       POSTGRES_PASSWORD: quantblocks
@@ -19,7 +19,7 @@ services:
     container_name: quantblocks-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     command: redis-server --appendonly yes
@@ -28,6 +28,27 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  market-data:
+    profiles: [live]
+    build:
+      context: .
+      dockerfile: Dockerfile.market-data
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    environment:
+      DATABASE_URL: postgresql://quantblocks:quantblocks@postgres:5432/quantblocks?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - postgres
+      - redis
+    healthcheck:
+      test: ["CMD", "node", "--import", "tsx", "scripts/check-market-data.ts"]
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 3
 
 volumes:
   pgdata:

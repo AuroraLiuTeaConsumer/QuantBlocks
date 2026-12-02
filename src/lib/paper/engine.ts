@@ -7,6 +7,8 @@
  * - toSnapshot() for API responses
 */
 
+import { isCrossMarketPaperState } from "./cross-market-state";
+import type { CrossMarketPaperState } from "./cross-market-state";
 import type { BacktestMetrics } from "@/lib/backtest/metrics";
 import type { EngineState } from "@/lib/strategy/engine";
 import { computePaperMetrics } from "./metrics";
@@ -14,6 +16,15 @@ import { computePaperMetrics } from "./metrics";
 // ── Types ────────────────────────────────────────────────────
 
 export type SessionSnapshot = {
+  crossMarket?: {
+    positions: CrossMarketPaperState["openPositions"];
+    equityCurve: CrossMarketPaperState["checkpoint"]["equityCurve"];
+    rebalances: CrossMarketPaperState["checkpoint"]["rebalances"];
+    trades: CrossMarketPaperState["checkpoint"]["trades"];
+    costs: CrossMarketPaperState["costs"];
+    symbols: string[];
+    warnings: string[];
+  };
   id: string;
   strategyId: string;
   status: string;
@@ -85,6 +96,7 @@ export type SessionRow = {
 
 export function toSnapshot(row: SessionRow): SessionSnapshot {
   const engineState = row.engineState as EngineState | null | undefined;
+  const cross = isCrossMarketPaperState(row.engineState) ? row.engineState : null;
   const initialEquity = engineState?.initialEquity ?? 10_000;
   return {
     id: row.id,
@@ -107,12 +119,18 @@ export function toSnapshot(row: SessionRow): SessionSnapshot {
     updatedAt: row.updatedAt.toISOString(),
     mode: row.mode,
     replaySpeed: row.replaySpeed,
-    metrics: computePaperMetrics(
+    metrics: cross?.metrics ?? computePaperMetrics(
       engineState?.performance,
       initialEquity,
       row.equity,
       row.timeframe,
     ),
-    metricsHistoryAvailable: engineState?.performance != null,
+    metricsHistoryAvailable: cross != null || engineState?.performance != null,
+    ...(cross ? { crossMarket: {
+      positions: cross.openPositions, equityCurve: cross.checkpoint.equityCurve,
+      rebalances: cross.checkpoint.rebalances, trades: cross.checkpoint.trades,
+      costs: cross.costs, symbols: cross.config.universe.symbols ?? [],
+      warnings: cross.checkpoint.warnings,
+    } } : {}),
   };
 }

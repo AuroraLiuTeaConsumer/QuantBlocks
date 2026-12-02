@@ -1,3 +1,4 @@
+import { customIndicatorSchema } from "../indicators/custom-schema";
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
@@ -58,8 +59,9 @@ export const SetRiskNodeData = z.object({
 
 export const IndicatorNodeData = z.object({
   indicatorId: z.string(),
-  params: z.record(z.union([z.number(), z.string()])).default({}),
+  params: z.record(z.string(), z.union([z.number(), z.string()])).default({}),
   indicatorName: z.string().optional(),
+  customDefinition: customIndicatorSchema.optional(),
 });
 
 // ---------------------------------------------------------------------------

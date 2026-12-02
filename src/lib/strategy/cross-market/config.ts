@@ -8,6 +8,7 @@
  * as a confusing engine error several layers in.
  */
 
+import type { MarketGraph } from "./graph";
 import { z } from "zod";
 import { TIMEFRAMES } from "../../market-data/types";
 import type { Exchange, Timeframe } from "../../market-data/types";
@@ -26,7 +27,9 @@ export const universeSchema = z.object({
   exchange: z.enum(EXCHANGES).default("binance"),
   timeframe: z.enum(TIMEFRAMES).default("1d"),
   /** Explicit symbol list; omit to use everything stored for the exchange. */
-  symbols: z.array(z.string().min(1)).max(2000).optional(),
+  symbols: z.array(z.string().min(1)).min(2).max(2000)
+    .refine(symbols => new Set(symbols).size === symbols.length, "Markets must be unique")
+    .optional(),
   maxSymbols: z.number().int().min(2).max(2000).optional(),
   /** Minimum stored bars inside the window for an instrument to be included. */
   minBars: z.number().int().min(10).max(10_000).default(120),
@@ -61,6 +64,7 @@ export class CrossMarketConfigError extends Error {
  * key is something they can fix.
  */
 export function parseCrossMarketConfig(input: {
+  customIndicators?: unknown;
   crossMarketKind?: unknown;
   params?: unknown;
   universe?: unknown;
@@ -82,11 +86,19 @@ export function parseCrossMarketConfig(input: {
 
   let params: Record<string, unknown>;
   try {
-    params = getCrossMarketStrategy(kind).parseParams(input.params ?? {});
+    params = getCrossMarketStrategy(kind).parseParams(kind === "python-portfolio" && input.customIndicators !== undefined ? { ...(input.params as object ?? {}), indicators: input.customIndicators } : input.params ?? {});
   } catch (err) {
     throw new CrossMarketConfigError(`Invalid ${kind} parameters: ${describe(err)}`);
   }
 
+  if (kind === "graph-portfolio" && universe.symbols) {
+    const selected = new Set(universe.symbols);
+    for (const node of (params.graph as MarketGraph).nodes) {
+      if (node.symbol && !selected.has(node.symbol)) {
+        throw new CrossMarketConfigError("Graph market is outside the selected universe: " + node.symbol);
+      }
+    }
+  }
   return { kind, params, universe };
 }
 

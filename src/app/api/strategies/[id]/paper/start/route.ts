@@ -1,3 +1,4 @@
+import { startCrossMarketPaper } from "@/lib/paper/cross-market";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { toSnapshot } from "@/lib/paper/engine";
@@ -21,10 +22,12 @@ export async function POST(
   const { id } = await params;
 
   // Optional body: { replayFrom?: string (ISO date), replaySpeed?: number (bars/sec, max 600) }
+  let requestBody: Record<string, unknown> = {};
   let barCursor: Date | null = null;
   let replaySpeed: number | null = null;
   try {
     const body = await req.json() as Record<string, unknown>;
+    requestBody = body;
     if (typeof body.replayFrom === "string" && body.replayFrom) {
       const d = new Date(body.replayFrom);
       if (!isNaN(d.getTime())) barCursor = d;
@@ -45,6 +48,15 @@ export async function POST(
     }
     if (!strategy) {
       return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
+    }
+
+    if (strategy.language === "cross_market") {
+      try {
+        const session = await startCrossMarketPaper(id, requestBody);
+        return NextResponse.json(toSnapshot(session));
+      } catch (error) {
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to start multi-market paper trading" }, { status: 422 });
+      }
     }
 
     // If there's already a running session, return it — unless the caller

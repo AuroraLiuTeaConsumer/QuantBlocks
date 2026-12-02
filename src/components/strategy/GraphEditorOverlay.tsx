@@ -1,10 +1,15 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { CustomIndicatorsContext } from "./CustomIndicatorsContext";
+import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { NodePalette } from "./NodePalette";
 import { StrategyCanvas } from "./StrategyCanvas";
 import type { StrategyNode, StrategyEdge } from "@/lib/strategy/graphTypes";
 
 type Props = {
+  customIndicators?: CustomIndicator[];
+  onCreateIndicator?: () => void;
   strategyId: string;
   initialNodes: StrategyNode[];
   initialEdges: StrategyEdge[];
@@ -21,6 +26,7 @@ type Props = {
  * Closing with "Done" unmounts the canvas (auto-save debounce completes beforehand).
  */
 export function GraphEditorOverlay({
+  customIndicators = [], onCreateIndicator,
   strategyId,
   initialNodes,
   initialEdges,
@@ -30,7 +36,11 @@ export function GraphEditorOverlay({
   onSavingChange,
   onClose,
 }: Props) {
+  const [library,setLibrary] = useState<CustomIndicator[]>([]);
+  useEffect(()=>{fetch("/api/indicators/custom").then(r=>r.json()).then(d=>setLibrary(d.indicators ?? [])).catch(()=>{});},[customIndicators]);
+  const definitions = [...new Map([...library,...customIndicators].map(d=>[d.id,d])).values()];
   return (
+    <CustomIndicatorsContext.Provider value={definitions}>
     <div className="fixed inset-0 z-[1000] bg-[var(--bg)] flex flex-col animate-fade-in">
       {/* Header */}
       <header className="h-[46px] bg-surface border-b border-line flex items-center px-4 gap-3 shrink-0">
@@ -54,7 +64,7 @@ export function GraphEditorOverlay({
 
       {/* Canvas body */}
       <div className="flex min-h-0 flex-1">
-        <NodePalette />
+        <NodePalette onCreateIndicator={onCreateIndicator} />
         <StrategyCanvas
           strategyId={strategyId}
           initialNodes={initialNodes}
@@ -66,5 +76,6 @@ export function GraphEditorOverlay({
         />
       </div>
     </div>
+    </CustomIndicatorsContext.Provider>
   );
 }

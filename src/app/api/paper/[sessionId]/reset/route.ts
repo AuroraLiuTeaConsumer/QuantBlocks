@@ -1,3 +1,4 @@
+import { isCrossMarketPaperState } from "@/lib/paper/cross-market-state";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -57,7 +58,7 @@ export async function POST(
       data: {
         status: "idle",
         lastPrice: initialPrice,
-        equity: INITIAL_EQUITY,
+        equity: isCrossMarketPaperState(session.engineState) ? session.engineState.initialEquity : INITIAL_EQUITY,
         realizedPnl: 0,
         unrealizedPnl: 0,
         positionSide: null,

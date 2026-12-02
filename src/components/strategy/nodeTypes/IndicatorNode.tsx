@@ -1,7 +1,10 @@
 "use client";
 
+import { useContext, useEffect } from "react";
+import { CustomIndicatorsContext } from "../CustomIndicatorsContext";
+import { indicatorDefinition, customNodeData } from "@/lib/indicators/custom-node";
 import type { NodeProps } from "@xyflow/react";
-import { Handle, Position, useReactFlow } from "@xyflow/react";
+import { Handle, Position, useReactFlow, useUpdateNodeInternals } from "@xyflow/react";
 import { indicatorRegistry } from "@/lib/indicators/registry";
 import type { IndicatorNodeConfig } from "@/lib/indicators/types";
 
@@ -10,12 +13,14 @@ const NODE_WIDTH = 184;
 
 export function IndicatorNode(props: NodeProps) {
   const { id, data, selected } = props;
+  const updateNodeInternals = useUpdateNodeInternals();
+  const customIndicators = useContext(CustomIndicatorsContext);
   const { setNodes } = useReactFlow();
 
   const config = data as unknown as IndicatorNodeConfig;
   const indicatorId = config?.indicatorId ?? "sma";
   const params      = (config?.params as Record<string, number | string>) ?? {};
-  const def         = indicatorRegistry.get(indicatorId);
+  const def         = indicatorDefinition(config);
 
   function patchData(patch: Partial<IndicatorNodeConfig>) {
     setNodes((nds) =>
@@ -30,24 +35,25 @@ export function IndicatorNode(props: NodeProps) {
   }
 
   function changeIndicator(newId: string) {
+    const custom = customIndicators.find(d=>`custom:${d.id}`===newId);
+    if(custom) {patchData(customNodeData(custom));return;}
     const newDef = indicatorRegistry.get(newId);
     if (!newDef) return;
     const defaultParams = Object.fromEntries(
       newDef.parameters.map((p) => [p.name, p.default]),
     );
-    patchData({ indicatorId: newId, params: defaultParams, indicatorName: newDef.name });
+    patchData({ customDefinition: undefined, indicatorId: newId, params: defaultParams, indicatorName: newDef.name });
   }
 
   const outputs    = def?.outputs ?? [{ name: "value", label: "value", type: "number" as const }];
   const isSingle   = outputs.length === 1;
+  const outputKey = outputs.map(o=>o.name).join(",");
+  useEffect(()=>{updateNodeInternals(id);},[id,outputKey,updateNodeInternals]);
 
-  // Distribute output handles evenly along the right edge.
-  const handleTopPct = (i: number) =>
-    outputs.length === 1 ? 50 : ((i + 1) / (outputs.length + 1)) * 100;
 
   return (
     <div
-      className="overflow-hidden rounded-[9px] border bg-surface transition-shadow"
+      className="rounded-[9px] border bg-surface transition-shadow"
       style={{
         width: NODE_WIDTH,
         borderColor: selected ? "var(--purple)" : "var(--border)",
@@ -59,7 +65,7 @@ export function IndicatorNode(props: NodeProps) {
     >
       {/* ── Header ── */}
       <div
-        className="flex items-center gap-1.5 px-2.5 py-1.5"
+        className="flex items-center gap-1.5 rounded-t-[8px] px-2.5 py-1.5"
         style={{
           background: "var(--purple-bg)",
           borderBottom: "1px solid var(--border)",
@@ -75,6 +81,8 @@ export function IndicatorNode(props: NodeProps) {
           className="nodrag flex-1 bg-transparent text-[11px] font-semibold leading-none outline-none"
           style={{ color: "var(--purple)" }}
         >
+          {config.customDefinition && !customIndicators.some(d=>`custom:${d.id}`===indicatorId) && <option value={indicatorId}>{config.customDefinition.name} (saved version)</option>}
+          {customIndicators.map(d=><option key={`custom:${d.id}`} value={`custom:${d.id}`}>{d.name} · Python</option>)}
           {indicatorRegistry.getAll().map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
@@ -83,13 +91,16 @@ export function IndicatorNode(props: NodeProps) {
         </select>
       </div>
 
+      {config.customDefinition && <div className="nodrag px-2.5 py-1 text-[10px] text-ink-3">Python · saved version
+        {customIndicators.some(d=>d.id===config.customDefinition?.id && JSON.stringify(d)!==JSON.stringify(config.customDefinition)) && <button className="ml-1 text-accent" onClick={()=>changeIndicator(indicatorId)}>Update from library</button>}
+      </div>}
       {/* ── Params ── */}
       {def && def.parameters.length > 0 && (
         <div className="nodrag space-y-1 px-2.5 py-1.5 text-xs">
           {def.parameters.map((param) => (
             <div key={param.name} className="flex items-center gap-1.5">
               <label className="node-label w-10 shrink-0 text-ink-3">{param.label}</label>
-              {param.type === "select" ? (
+              {param.type === "select" && !config.customDefinition ? (
                 <select
                   value={String(params[param.name] ?? param.default)}
                   onChange={(e) => updateParam(param.name, e.target.value)}
@@ -103,12 +114,13 @@ export function IndicatorNode(props: NodeProps) {
                 </select>
               ) : (
                 <input
-                  type="number"
+                  type={typeof param.default === "string" ? "text" : "number"}
                   min={param.min}
                   max={param.max}
                   step={param.type === "float" ? "0.01" : "1"}
-                  value={Number(params[param.name] ?? param.default)}
+                  value={params[param.name] ?? param.default}
                   onChange={(e) => {
+                    if(typeof param.default === "string") {updateParam(param.name,e.target.value);return;}
                     const raw = Number(e.target.value);
                     if (Number.isNaN(raw)) return;
                     updateParam(
@@ -131,23 +143,16 @@ export function IndicatorNode(props: NodeProps) {
           style={{ paddingRight: 18 }} // leave room for handles
         >
           {outputs.map((out) => (
-            <div key={out.name} className="py-0.5 text-right text-[10px] text-ink-3">
+            <div key={out.name} className="relative py-0.5 text-right text-[10px] text-ink-3">
               {out.label}
+              <Handle type="source" position={Position.Right} id={out.name} title={out.label} style={{ right: -18, top: "50%" }} />
             </div>
           ))}
         </div>
       )}
 
       {/* ── Handles ── */}
-      {outputs.map((out, i) => (
-        <Handle
-          key={out.name}
-          type="source"
-          position={Position.Right}
-          id={isSingle ? "out" : out.name}
-          style={{ top: `${handleTopPct(i)}%` }}
-        />
-      ))}
+      {isSingle && <Handle type="source" position={Position.Right} id="out" title={outputs[0].label} />}
     </div>
   );
 }

@@ -1,7 +1,8 @@
+import { aiCustomIndicators } from "@/lib/ai/custom-indicators";
+import { draftToCustomGraph } from "@/lib/ai/custom-graph";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeDraft } from "@/lib/ai/ai-builder-state";
 import { validateStrategyDraft } from "@/lib/ai/validate-draft";
-import { draftToStrategyGraph } from "@/lib/ai/draft-to-graph";
 import { validateGraph } from "@/lib/strategy/validator";
 
 /**
@@ -35,7 +36,10 @@ export async function POST(req: NextRequest) {
   }
 
   // 2. Convert draft → graph (deterministic, no LLM)
-  const { graph, warnings } = draftToStrategyGraph(draft);
+  let catalog;
+  try { catalog = await aiCustomIndicators(body.strategyId); }
+  catch(e) { return NextResponse.json({error:e instanceof Error ? e.message : "Cannot load indicators"},{status:400}); }
+  const { graph, warnings } = draftToCustomGraph(draft, catalog);
 
   // 3. Double-check the generated graph passes schema + structural validation
   const graphValidation = validateGraph(graph);

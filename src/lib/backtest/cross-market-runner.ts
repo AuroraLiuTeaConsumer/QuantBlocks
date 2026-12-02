@@ -1,3 +1,4 @@
+import { createPortfolioStrategy } from "../strategy/cross-market/create";
 /**
  * Orchestration for a cross-market backtest: universe → panel → funding →
  * strategy → result.
@@ -161,7 +162,7 @@ export async function runCrossMarket(
   const tFunding = Date.now();
 
   // ── 4. Run ───────────────────────────────────────────────────────────────
-  const strategy = definition.create(panel, params);
+  const strategy = await createPortfolioStrategy(req.strategy, panel, params);
   const result = runCrossMarketBacktest(strategy, panel, {
     ...DEFAULT_CROSS_MARKET_CONFIG,
     initialCapital: req.initialCapital ?? DEFAULT_CROSS_MARKET_CONFIG.initialCapital,

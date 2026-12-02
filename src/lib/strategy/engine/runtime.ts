@@ -139,7 +139,16 @@ export function step(
 
     for (const nodeId of exec.order) {
       const node = exec.nodes[nodeId];
-      const val = evaluateNode(node, bar, s);
+      let val: number | boolean | null;
+      if (node.type === "indicator" && node.data.customDefinition) {
+        const row = exec.customIndicators?.values[nodeId]?.[String(bar.timeSec)];
+        const nextState = exec.customIndicators?.states[nodeId]?.[String(bar.timeSec)];
+        if (!row || !nextState) throw new Error(`Custom indicator ${nodeId} has not been prepared for this bar`);
+        for (const [field,value] of Object.entries(row)) s.nodeValues[`${nodeId}:${field}`] = value;
+        s.indicators.generic[nodeId] = nextState;
+        const definition = node.data.customDefinition as {outputs:string[]};
+        val = row[definition.outputs[0]] ?? null;
+      } else val = evaluateNode(node, bar, s);
       s.nodeValues[nodeId] = val;
 
       if (opts.trace) {

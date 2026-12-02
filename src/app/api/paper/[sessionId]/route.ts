@@ -1,3 +1,4 @@
+import { advanceCrossMarketPaper } from "@/lib/paper/cross-market";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { toSnapshot } from "@/lib/paper/engine";
@@ -22,6 +23,15 @@ export async function GET(
 
   if (!session) {
     return NextResponse.json({ error: "Session not found" }, { status: 404 });
+  }
+
+  if (session.mode === "cross-market-poll") {
+    try {
+      const current = await advanceCrossMarketPaper(sessionId);
+      return current ? NextResponse.json(toSnapshot(current)) : NextResponse.json({ error: "Session not found" }, { status: 404 });
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Portfolio replay failed; retry the request." }, { status: 503 });
+    }
   }
 
   if (session.status !== "running") {

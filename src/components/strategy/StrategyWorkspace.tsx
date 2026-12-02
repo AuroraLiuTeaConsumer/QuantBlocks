@@ -1,5 +1,10 @@
 "use client";
 
+import { IndicatorLibrary } from "./IndicatorLibrary";
+import { ResearchChart } from "./ResearchChart";
+import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
+import { CrossMarketWorkspace } from "../cross-market/CrossMarketWorkspace";
+import { ExecutionTabs } from "./ExecutionTabs";
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,6 +31,11 @@ export type StrategyWorkspaceStrategy = {
   edges: unknown;
   language: string;
   pythonCode: string | null;
+  customIndicators?: unknown;
+  crossMarketKind?: string | null;
+  params?: unknown;
+  universe?: unknown;
+  latestBacktest?: unknown;
 };
 
 const emptyGraph: StrategyGraph = { nodes: [], edges: [] };
@@ -136,6 +146,12 @@ function TimeframeStrip({
 
 export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStrategy }) {
   const router = useRouter();
+  const [pythonRequestKey, setPythonRequestKey] = useState(0);
+  const [indicatorLibraryOpen, setIndicatorLibraryOpen] = useState(false);
+  const [researchOpen, setResearchOpen] = useState(false);
+  const [attachedIndicators, setAttachedIndicators] = useState(() => customIndicatorsSchema.parse(strategy.customIndicators ?? []));
+  const isCrossMarket = strategy.language === "cross_market";
+  const selectedUniverse = strategy.universe as { symbols?: string[]; exchange?: string; timeframe?: string } | null;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -356,6 +372,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   };
 
   const onSaveSuccess = () => {
+    if (isCrossMarket) router.refresh();
     setSaveError(null);
     prevGraphRef.current = null;
     setHasPendingApply(false);
@@ -389,18 +406,18 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         <div className="h-[18px] w-px bg-line" />
         <span className="max-w-48 truncate text-sm font-bold text-ink-1">{strategy.name}</span>
         <div className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt px-2 py-1">
-          <span className="font-mono text-[11px] font-semibold text-ink-1">{strategy.instrument}</span>
+          <span className="font-mono text-[11px] font-semibold text-ink-1">{isCrossMarket ? `${selectedUniverse?.symbols?.length ?? "All"} markets` : strategy.instrument}</span>
         </div>
         <div className="min-w-0 flex-1">
-          <TimeframeStrip
+          {isCrossMarket ? <span className="text-xs text-ink-3">{selectedUniverse?.exchange} · {selectedUniverse?.timeframe} · Portfolio strategy</span> : <TimeframeStrip
             value={currentTimeframe}
             disabled={paperSessionBusy || isTimeframeSaving}
             paperSessionBusy={paperSessionBusy}
             onChange={handleTimeframeChange}
-          />
+          />}
         </div>
         <div className="shrink-0 flex items-center gap-3">
-          <div
+          {!isCrossMarket && <div
             className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt p-0.5"
             role="group"
             aria-label="Strategy language"
@@ -420,11 +437,15 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
                 {lang === "graph" ? "Graph" : "Python"}
               </button>
             ))}
-          </div>
+          </div>}
           <SaveStatus status={saveStatus} />
           <button
             type="button"
             onClick={() => {
+              if (isCrossMarket) {
+                setSaveRequestKey(k => (k ?? 0) + 1);
+                return;
+              }
               if (graphEditorOpen) {
                 // Canvas is mounted — deliver the save immediately.
                 setSaveRequestKey((k) => (k ?? 0) + 1);
@@ -541,7 +562,19 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         </div>
       )}
 
-      {/* Body */}
+      <div className="flex flex-wrap shrink-0 gap-3 border-b border-line px-4 py-2 text-xs">
+        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md bg-accent px-3 py-2 font-semibold text-white">＋ Create indicator · Python / AI</button>
+        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md border border-line px-3 py-2">Indicator library ({attachedIndicators.length})</button>
+        {isCrossMarket && <button disabled={paperSessionBusy} title={paperSessionBusy ? "Stop paper trading before editing Python strategy" : "Open the multi-market Python editor"} onClick={() => setPythonRequestKey(k=>k+1)} className="rounded-md border border-accent px-3 py-2 font-semibold text-accent disabled:opacity-50">Edit Python strategy</button>}
+        {!isCrossMarket && <button onClick={() => setResearchOpen(v => !v)}>{researchOpen ? "Hide" : "Show"} indicator charts</button>}
+      </div>
+      {indicatorLibraryOpen && <IndicatorLibrary strategyId={strategy.id} attached={attachedIndicators} disabled={paperSessionBusy} onClose={() => setIndicatorLibraryOpen(false)} onChange={async defs => { await persistStrategy({customIndicators:defs}); setAttachedIndicators(defs); }} />}
+      {researchOpen && !isCrossMarket && <div className="max-h-[55vh] shrink-0 overflow-auto"><ResearchChart strategyId={strategy.id} indicators={attachedIndicators}/></div>}
+      <ExecutionTabs value={bottomTab} onChange={setBottomTab} busy={paperSessionBusy} />
+      {isCrossMarket ? <CrossMarketWorkspace key={strategy.id}
+        strategy={{ id: strategy.id, name: strategy.name, customIndicators: attachedIndicators, crossMarketKind: strategy.crossMarketKind ?? null, params: strategy.params, universe: strategy.universe, latestBacktest: strategy.latestBacktest }}
+        pythonRequestKey={pythonRequestKey} activeTab={bottomTab} saveRequestKey={saveRequestKey}
+        onSaveSuccess={onSaveSuccess} onError={onSaveError} onBusyChange={setPaperSessionBusy} /> : (
       <div className="flex min-h-0 flex-1">
         {/* Center — Backtest / Paper panels */}
         <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
@@ -582,6 +615,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           <div className="flex-1 min-h-0 overflow-hidden">
             <ErrorBoundary label="AI Builder">
               <AiBuilderPanel
+                strategyId={strategy.id}
                 open={true}
                 onClose={() => {}}
                 onDraft={(g) => setDraftGraph(g)}
@@ -602,9 +636,13 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         </div>
       </div>
 
+      )}
+
       {/* Graph editor overlay */}
       {graphEditorOpen && (
         <GraphEditorOverlay
+          customIndicators={attachedIndicators}
+          onCreateIndicator={() => setIndicatorLibraryOpen(true)}
           strategyId={strategy.id}
           initialNodes={initialNodes}
           initialEdges={initialEdges}

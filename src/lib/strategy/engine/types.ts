@@ -1,3 +1,4 @@
+import type { CustomGraphBatch } from "../../indicators/custom-node";
 /**
  * Shared strategy engine types.
  * All types are plain objects (no Maps) so they can be JSON-serialized
@@ -33,6 +34,7 @@ export interface CompiledInput {
 }
 
 export interface ExecutableGraph {
+  customIndicators?: CustomGraphBatch;
   /** Node IDs in topological evaluation order */
   order: string[];
   /** Keyed by node ID */

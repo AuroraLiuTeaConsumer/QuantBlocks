@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { MarketGraphEditor } from "./MarketGraphEditor";
+import type { MarketGraph } from "@/lib/strategy/cross-market/graph";
+import { ResearchChart } from "../strategy/ResearchChart";
+import { PORTFOLIO_PYTHON_TEMPLATE, type CustomIndicator } from "@/lib/indicators/custom-schema";
+import { CrossMarketAIBuilder } from "./CrossMarketAIBuilder";
+import { DEFAULT_CUSTOM_PORTFOLIO, type CustomPortfolio } from "@/lib/strategy/cross-market/custom";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { MarketSelector } from "../strategy/MarketSelector";
+import { CrossMarketPaperPanel } from "./CrossMarketPaperPanel";
 import { CrossMarketEquityChart } from "./CrossMarketEquityChart";
 
 // ─── Types mirroring the API payloads ────────────────────────────────────────
@@ -95,6 +103,12 @@ type RunRecord = {
   endTime: string | null;
   metrics: Record<string, number | null> | null;
   log: {
+    requestedStartTime?: string;
+    requestedEndTime?: string;
+    initialCapital?: number;
+    feeBps?: number;
+    slippageBps?: number;
+    includeFunding?: boolean;
     equityCurve?: Array<{ time: string; equity: number }>;
     dataSourceLabel?: string;
     error?: string;
@@ -108,6 +122,8 @@ export type ExistingStrategy = {
   crossMarketKind: string | null;
   params: unknown;
   universe: unknown;
+  latestBacktest?: unknown;
+  customIndicators?: CustomIndicator[];
 };
 
 // ─── Form state ──────────────────────────────────────────────────────────────
@@ -122,6 +138,7 @@ type FormState = {
   minBars: number;
   minCoverage: number;
   maxSymbols: string;
+  symbols?: string[];
   initialCapital: number;
   feeBps: number;
   slippageBps: number;
@@ -139,7 +156,7 @@ type FormState = {
   minLegBeta: number;
 };
 
-const TIMEFRAMES = ["1h", "4h", "1d"] as const;
+const TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"] as const;
 
 function todayISO(offsetDays = 0): string {
   const d = new Date(Date.now() + offsetDays * 86_400_000);
@@ -191,20 +208,73 @@ const ticker = (symbol: string) => symbol.split("/")[0];
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export function CrossMarketWorkspace({
-  existing,
-}: {
-  existing: ExistingStrategy[];
+function initialForm(strategy: ExistingStrategy): FormState {
+  const p = (strategy.params ?? {}) as Record<string, unknown>;
+  const beta = (p.beta ?? {}) as Record<string, unknown>;
+  const u = (strategy.universe ?? {}) as Record<string, unknown>;
+  const form = { ...INITIAL_FORM, name: strategy.name, kind: strategy.crossMarketKind ?? "equal-weight" };
+  for (const key of Object.keys(form) as Array<keyof FormState>) {
+    if (typeof form[key] === "number") {
+      const value = beta[key] ?? p[key] ?? u[key];
+      if (typeof value === "number") Object.assign(form, { [key]: value });
+    }
+  }
+  if (form.kind === "equal-weight") {
+    form.minUniverseSize = typeof p.minUniverseSize === "number" ? p.minUniverseSize : 2;
+    form.maxGrossLeverage = typeof p.maxGrossLeverage === "number" ? p.maxGrossLeverage : 1;
+  }
+  if (typeof u.exchange === "string") form.exchange = u.exchange;
+  if (typeof u.timeframe === "string") form.timeframe = u.timeframe;
+  form.maxSymbols = typeof u.maxSymbols === "number" ? String(u.maxSymbols) : "";
+  form.symbols = Array.isArray(u.symbols) ? u.symbols as string[] : undefined;
+  const previous = strategy.latestBacktest as RunRecord | null | undefined;
+  const from = previous?.log?.requestedStartTime ?? previous?.log?.crossMarket?.panel.firstBar;
+  const to = previous?.log?.requestedEndTime;
+  if (from) form.from = from.slice(0, 10);
+  else if (form.kind === "equal-weight") form.from = todayISO(-365);
+  if (to) form.to = to.slice(0, 10);
+  else if (previous?.endTime) form.to = new Date(new Date(previous.endTime).getTime() + 86_400_000).toISOString().slice(0, 10);
+  if (previous?.log?.initialCapital != null) form.initialCapital = previous.log.initialCapital;
+  if (previous?.log?.feeBps != null) form.feeBps = previous.log.feeBps;
+  if (previous?.log?.slippageBps != null) form.slippageBps = previous.log.slippageBps;
+  if (previous?.log?.includeFunding != null) form.includeFunding = previous.log.includeFunding;
+  return form;
+}
+
+export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, saveRequestKey, onSaveSuccess, onError, onBusyChange }: {
+  strategy: ExistingStrategy;
+  pythonRequestKey?: number;
+  activeTab: "backtest" | "paper";
+  saveRequestKey?: number;
+  onSaveSuccess: () => void;
+  onError: (message: string) => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
-  const [form, setForm] = useState<FormState>(INITIAL_FORM);
+  const [form, setForm] = useState<FormState>(() => initialForm(strategy));
+  const [graphOpen,setGraphOpen]=useState(false);
+  const [graph,setGraph]=useState<MarketGraph>(()=>(strategy.params as {graph?:MarketGraph}|null)?.graph??{nodes:[],edges:[]});
+  const [pythonCode, setPythonCode] = useState(() => (strategy.params as {code?:string}|null)?.code ?? PORTFOLIO_PYTHON_TEMPLATE);
+  const [pythonWarmup, setPythonWarmup] = useState(() => (strategy.params as {warmupBars?:number}|null)?.warmupBars ?? 60);
+  const [paperBusy, setPaperBusy] = useState(false);
+  const [customRules, setCustomRules] = useState<CustomPortfolio>(() => strategy.crossMarketKind === "custom-portfolio" ? strategy.params as CustomPortfolio : DEFAULT_CUSTOM_PORTFOLIO);
   const [definitions, setDefinitions] = useState<StrategyDefinition[]>([]);
   const [universe, setUniverse] = useState<UniverseResponse | null>(null);
   const [universeError, setUniverseError] = useState<string | null>(null);
-  const [run, setRun] = useState<RunRecord | null>(null);
+  const [run, setRun] = useState<RunRecord | null>((strategy.latestBacktest as RunRecord) ?? null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [strategyId, setStrategyId] = useState<string | null>(existing[0]?.id ?? null);
+  const strategyId = strategy.id;
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const pythonEditorRef = useRef<HTMLTextAreaElement>(null);
+  const lastPythonRequest = useRef(pythonRequestKey);
+  useEffect(()=>{
+    if (pythonRequestKey === lastPythonRequest.current) return;
+    lastPythonRequest.current = pythonRequestKey;
+    if (running || paperBusy) { onError("Stop the current run before editing Python strategy."); return; }
+    setForm(f=>f.kind === "python-portfolio" ? f : ({...f,kind:"python-portfolio",minUniverseSize:2,maxGrossLeverage:1,maxWeightPerAsset:1}));
+  },[pythonRequestKey,running,paperBusy,onError]);
+  useEffect(()=>{if(form.kind === "python-portfolio" && pythonRequestKey) {pythonEditorRef.current?.scrollIntoView({block:"center"});pythonEditorRef.current?.focus();}},[form.kind,pythonRequestKey]);
 
   const set = useCallback(
     <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -264,11 +334,13 @@ export function CrossMarketWorkspace({
         timeframe: form.timeframe,
         minBars: form.minBars,
         minCoverage: form.minCoverage,
+        ...(form.symbols !== undefined ? { symbols: form.symbols } : {}),
         ...(form.maxSymbols.trim() !== "" && Number(form.maxSymbols) > 0
           ? { maxSymbols: Number(form.maxSymbols) }
           : {}),
       },
-      params: {
+      params: form.kind === "graph-portfolio" ? {graph,rebalanceEvery:form.rebalanceEvery,maxGrossLeverage:form.maxGrossLeverage,minUniverseSize:form.minUniverseSize} : form.kind === "python-portfolio" ? {code:pythonCode,warmupBars:pythonWarmup,rebalanceEvery:form.rebalanceEvery,minUniverseSize:form.minUniverseSize,maxGrossLeverage:form.maxGrossLeverage,maxWeightPerAsset:form.maxWeightPerAsset,indicators:strategy.customIndicators ?? []} : form.kind === "custom-portfolio" ? { ...customRules, rebalanceEvery: form.rebalanceEvery, minUniverseSize: form.minUniverseSize, maxGrossLeverage: form.maxGrossLeverage, maxWeightPerAsset: form.maxWeightPerAsset } : {
+        ...(strategy.params as Record<string, unknown> ?? {}),
         rebalanceEvery: form.rebalanceEvery,
         minUniverseSize: form.minUniverseSize,
         minDollarVolume: form.minDollarVolume,
@@ -276,6 +348,7 @@ export function CrossMarketWorkspace({
         maxWeightPerAsset: form.maxWeightPerAsset,
         minLegBeta: form.minLegBeta,
         beta: {
+          ...((strategy.params as { beta?: object } | null)?.beta ?? {}),
           volWindow: form.volWindow,
           corrWindow: form.corrWindow,
           corrOverlap: form.corrOverlap,
@@ -284,60 +357,34 @@ export function CrossMarketWorkspace({
         },
       },
     }),
-    [form],
+    [graph, form, strategy.params, strategy.customIndicators, customRules, pythonCode, pythonWarmup],
   );
 
-  /**
-   * Save the configuration as a strategy, then run it.
-   *
-   * The run is recorded against a real Strategy row rather than being
-   * anonymous, so it shows up in the strategies list and its parameters are
-   * recoverable later — a backtest whose settings are lost is not research.
-   */
+  const saveConfiguration = useCallback(async () => {
+    if (paperBusy) throw new Error("Stop paper trading before editing the strategy.");
+    if (form.symbols !== undefined && form.symbols.length < 2) throw new Error("Select at least two markets.");
+    const res = await fetch(`/api/strategies/${strategyId}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: form.name, language: "cross_market", crossMarketKind: form.kind,
+        params: payload.params, universe: payload.universe }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? "Could not save strategy");
+    onSaveSuccess();
+  }, [form, payload, strategyId, paperBusy, onSaveSuccess]);
+
+  const lastSaveRequest = useRef(saveRequestKey);
+  useEffect(() => {
+    if (saveRequestKey === lastSaveRequest.current) return;
+    lastSaveRequest.current = saveRequestKey;
+    void saveConfiguration().catch(e => onError(e.message));
+  }, [saveRequestKey, saveConfiguration, onError]);
+
   const handleRun = useCallback(async () => {
-    setRunning(true);
-    setError(null);
-    setRun(null);
-
+    setRunning(true); setError(null); setRun(null);
     try {
-      let id = strategyId;
-
-      const body = {
-        name: form.name.trim() || "Cross-market strategy",
-        language: "cross_market",
-        crossMarketKind: form.kind,
-        params: payload.params,
-        universe: payload.universe,
-      };
-
-      if (id) {
-        const res = await fetch(`/api/strategies/${id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          // The strategy may have been deleted since the page loaded.
-          if (res.status === 404) id = null;
-          else throw new Error(data.error ?? `Failed to save strategy (HTTP ${res.status})`);
-        }
-      }
-
-      if (!id) {
-        const res = await fetch("/api/strategies", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...body, nodes: [], edges: [] }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error ?? `Failed to create strategy (HTTP ${res.status})`);
-        }
-        id = data.id as string;
-        setStrategyId(id);
-      }
-
+      await saveConfiguration();
+      const id = strategyId;
       const res = await fetch(`/api/strategies/${id}/backtests`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -360,7 +407,7 @@ export function CrossMarketWorkspace({
     } finally {
       setRunning(false);
     }
-  }, [form, payload, strategyId]);
+  }, [form, payload, strategyId, saveConfiguration]);
 
   const cm = run?.log?.crossMarket ?? null;
   const metrics = run?.metrics ?? null;
@@ -369,38 +416,15 @@ export function CrossMarketWorkspace({
     [run],
   );
 
-  return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-5">
-      {/* ── Header ───────────────────────────────────────────────────────── */}
-      <div>
-        <h1 className="text-[17px] font-extrabold tracking-tight text-ink-1">
-          Cross-market research
-        </h1>
-        <p className="mt-1 max-w-3xl text-[12.5px] leading-relaxed text-ink-3">
-          Backtest a strategy that ranks a whole universe at once and holds many
-          instruments, long and short. Orders are decided on a bar&apos;s close and
-          filled at the next bar&apos;s open, fees and slippage hit every fill, and
-          perp funding is charged per bar — the same execution assumptions the
-          single-instrument engine uses.
-        </p>
-      </div>
-
+  const configuration = (
+    <fieldset disabled={running || paperBusy} className="min-w-0 disabled:opacity-60">
       {/* ── Configuration ────────────────────────────────────────────────── */}
       <section className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Strategy name" className="min-w-[260px] flex-1">
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => set("name", e.target.value)}
-              className="field-input"
-            />
-          </Field>
-
           <Field label="Strategy">
             <select
               value={form.kind}
-              onChange={(e) => set("kind", e.target.value)}
+              onChange={(e) => setForm(f => ({ ...f, kind: e.target.value, maxWeightPerAsset: e.target.value === "python-portfolio" ? 1 : f.maxWeightPerAsset, minUniverseSize: e.target.value !== "betting-against-beta" ? 2 : 20, maxGrossLeverage: e.target.value !== "betting-against-beta" ? 1 : 4 }))}
               className="field-input"
             >
               {(definitions.length > 0
@@ -414,20 +438,6 @@ export function CrossMarketWorkspace({
             </select>
           </Field>
 
-          <Field label="Saved run">
-            <select
-              value={strategyId ?? ""}
-              onChange={(e) => setStrategyId(e.target.value || null)}
-              className="field-input"
-            >
-              <option value="">New strategy</option>
-              {existing.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
         </div>
 
         {definition?.description && (
@@ -436,20 +446,12 @@ export function CrossMarketWorkspace({
           </p>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-4 border-t border-line pt-4 md:grid-cols-4 lg:grid-cols-6">
-          <Field label="Exchange">
-            <select
-              value={form.exchange}
-              onChange={(e) => set("exchange", e.target.value)}
-              className="field-input"
-            >
-              {["binance", "bybit", "okx", "hyperliquid"].map((x) => (
-                <option key={x} value={x}>
-                  {x}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <div className="mt-4 border-t border-line pt-4">
+          <MarketSelector value={{ mode: "multiple", exchange: form.exchange, instrument: "BTC-PERP", symbols: form.symbols }}
+            timeframe={form.timeframe} minBars={form.minBars} allowModeChange={false}
+            onChange={value => setForm(f => ({ ...f, exchange: value.exchange, symbols: value.symbols }))} />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-4 border-t border-line pt-4 ">
           <Field label="Bar size">
             <select
               value={form.timeframe}
@@ -462,22 +464,6 @@ export function CrossMarketWorkspace({
                 </option>
               ))}
             </select>
-          </Field>
-          <Field label="From">
-            <input
-              type="date"
-              value={form.from}
-              onChange={(e) => set("from", e.target.value)}
-              className="field-input"
-            />
-          </Field>
-          <Field label="To">
-            <input
-              type="date"
-              value={form.to}
-              onChange={(e) => set("to", e.target.value)}
-              className="field-input"
-            />
           </Field>
           <Field label="Capital">
             <input
@@ -514,7 +500,7 @@ export function CrossMarketWorkspace({
               className="field-input"
             />
           </Field>
-          <Field label="Max gross leverage" hint="both legs scale together">
+          <Field label="Max gross leverage" hint={form.kind === "betting-against-beta" ? "both legs scale together" : "total portfolio exposure"}>
             <input
               type="number"
               step={0.5}
@@ -524,6 +510,7 @@ export function CrossMarketWorkspace({
               className="field-input"
             />
           </Field>
+          {form.kind === "betting-against-beta" && <>
           <Field label="Min $ volume" hint="median over 30 bars">
             <input
               type="number"
@@ -534,6 +521,7 @@ export function CrossMarketWorkspace({
               className="field-input"
             />
           </Field>
+          </>}
           <Field label="Funding">
             <label className="flex h-[30px] items-center gap-2 text-[12px] text-ink-2">
               <input
@@ -562,11 +550,12 @@ export function CrossMarketWorkspace({
           onClick={() => setShowAdvanced((v) => !v)}
           className="mt-3 text-[11.5px] font-semibold text-accent hover:underline"
         >
-          {showAdvanced ? "Hide" : "Show"} beta estimation settings
+          {showAdvanced ? "Hide" : "Show"} advanced settings
         </button>
 
         {showAdvanced && (
-          <div className="mt-3 grid grid-cols-2 gap-4 border-t border-line pt-4 md:grid-cols-4 lg:grid-cols-6">
+          <div className="mt-3 grid grid-cols-2 gap-4 border-t border-line pt-4 ">
+            {form.kind === "betting-against-beta" && <>
             <Field label="Vol window" hint="bars of daily returns">
               <input
                 type="number"
@@ -611,6 +600,7 @@ export function CrossMarketWorkspace({
                 className="field-input"
               />
             </Field>
+            </>}
             <Field label="Min universe size">
               <input
                 type="number"
@@ -638,6 +628,7 @@ export function CrossMarketWorkspace({
                 className="field-input"
               />
             </Field>
+            {form.kind === "betting-against-beta" && <>
             <Field label="Max weight / asset">
               <input
                 type="number"
@@ -659,6 +650,7 @@ export function CrossMarketWorkspace({
                 className="field-input"
               />
             </Field>
+            </>}
           </div>
         )}
 
@@ -694,14 +686,7 @@ export function CrossMarketWorkspace({
               "Reading stored universe…"
             )}
           </div>
-          <button
-            type="button"
-            onClick={handleRun}
-            disabled={running || universe?.count === 0}
-            className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-[12.5px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {running ? "Running…" : "Run backtest"}
-          </button>
+
         </div>
 
         {running && (
@@ -717,6 +702,47 @@ export function CrossMarketWorkspace({
         )}
       </section>
 
+    </fieldset>
+  );
+
+  return <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
+    <main className="min-w-0 flex-none p-5 lg:flex-1 lg:overflow-auto">
+      <div className="mb-4"><ResearchChart strategyId={strategyId} universe={payload.universe} indicators={strategy.customIndicators ?? []}/></div>
+
+      <div style={activeTab === "backtest" ? undefined : { display: "none" }} className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4">
+          <Field label="From">
+            <input
+              type="date"
+              value={form.from}
+              onChange={(e) => set("from", e.target.value)}
+              className="field-input"
+            />
+          </Field>
+          <Field label="To">
+            <input
+              type="date"
+              value={form.to}
+              onChange={(e) => set("to", e.target.value)}
+              className="field-input"
+            />
+          </Field>
+          <button
+            type="button"
+            onClick={handleRun}
+            disabled={running || paperBusy || !universe || universe.count === 0 || (form.symbols !== undefined && form.symbols.length < 2) || activeTab === "paper"}
+            className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-[12.5px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {running ? "Running…" : "Run Backtest"}
+          </button>
+      </div>
+      {error && <p role="alert" className="rounded-md bg-loss-bg p-3 text-xs text-loss">{error}</p>}
+      {running && <p role="status" className="text-sm text-ink-3">Running portfolio backtest…</p>}
+      {!run && <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface p-8 text-center">
+        <span className="rounded-full bg-accent-bg px-3 py-1 text-xs font-semibold text-accent">Multiple markets · One portfolio</span>
+        <h2 className="mt-4 text-lg font-bold text-ink-1">Test your markets together</h2>
+        <p className="mt-2 max-w-md text-sm text-ink-3">Choose markets and strategy settings on the right, then run a backtest to see combined equity, costs and each market’s contribution.</p>
+      </div>}
       {/* ── Results ──────────────────────────────────────────────────────── */}
       {run && cm && metrics && (
         <>
@@ -796,7 +822,7 @@ export function CrossMarketWorkspace({
               const withWeights = [...cm.rebalances]
                 .reverse()
                 .find((r) => r.diagnostics != null);
-              if (!withWeights) return null;
+              if (!withWeights || cm.strategyKind !== "betting-against-beta") return null;
               const d = withWeights.diagnostics as Record<string, unknown>;
               const longs = (d.topLongs ?? []) as Array<{
                 symbol: string;
@@ -952,11 +978,11 @@ export function CrossMarketWorkspace({
             <ul className="list-disc space-y-1.5 pl-5 text-[12px] leading-relaxed text-ink-3">
               <li>
                 Fills are at the next bar&apos;s open with {run.log?.dataSourceLabel ? "" : ""}
-                {form.slippageBps} bps of slippage and {form.feeBps} bps of fees on
+                {run.log?.slippageBps ?? "—"} bps of slippage and {run.log?.feeBps ?? "—"} bps of fees on
                 every traded notional, both directions.
               </li>
               <li>
-                Funding is {form.includeFunding ? "charged" : "not charged"} per open
+                Funding is {run.log?.includeFunding === false ? "not charged" : "charged when stored"} per open
                 position per bar
                 {cm.panel.fundingEvents > 0
                   ? ` (${cm.panel.fundingEvents.toLocaleString()} events stored)`
@@ -1006,8 +1032,33 @@ export function CrossMarketWorkspace({
           {run.log?.error ?? "The run failed."}
         </section>
       )}
-    </div>
-  );
+      </div>
+      <div style={activeTab === "paper" ? undefined : { display: "none" }}>
+        <CrossMarketPaperPanel strategyId={strategyId} active={activeTab === "paper"}
+          onPrepare={saveConfiguration} initialCapital={form.initialCapital} feeBps={form.feeBps}
+          slippageBps={form.slippageBps} includeFunding={form.includeFunding}
+          onBusyChange={busy => { setPaperBusy(busy); onBusyChange(busy); }} />
+      </div>
+    </main>
+    <aside className="order-first lg:order-last w-full shrink-0 border-l border-line bg-surface p-3 lg:w-[380px] lg:overflow-y-auto">
+      <h2 className="mb-3 text-sm font-semibold text-ink-1">Strategy settings</h2>
+      {paperBusy && <p className="mb-3 text-xs text-ink-3">Stop paper trading to change markets or parameters.</p>}
+      <button disabled={running || paperBusy} className="mb-3 rounded-md border border-accent px-3 py-2 text-sm text-accent" onClick={()=>{if(form.kind!=="graph-portfolio")setForm(f=>({...f,kind:"graph-portfolio",rebalanceEvery:1,minUniverseSize:2,maxGrossLeverage:1}));setGraphOpen(true)}}>Edit multi-market graph · Manual / AI</button>
+      {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onClose={()=>setGraphOpen(false)}/>}
+      {form.kind!=="graph-portfolio" && <CrossMarketAIBuilder disabled={running || paperBusy} context={{ kind: form.kind, ...payload }} onApply={rules => {
+        setCustomRules(rules);
+        setForm(f => ({ ...f, kind: "custom-portfolio", rebalanceEvery: rules.rebalanceEvery, minUniverseSize: rules.minUniverseSize, maxGrossLeverage: rules.maxGrossLeverage, maxWeightPerAsset: rules.maxWeightPerAsset }));
+      }} />}
+      {form.kind === "python-portfolio" && <fieldset disabled={running || paperBusy} className="mb-3 space-y-2">
+        <label className="block text-xs">Python portfolio · decide(history)<textarea ref={pythonEditorRef} aria-label="Portfolio Python source" className="field-input mt-2 h-80 w-full font-mono text-xs" spellCheck={false} value={pythonCode} onChange={e => setPythonCode(e.target.value)} /></label>
+        <label className="block text-xs">Warmup bars<input aria-label="Python warmup bars" type="number" min={1} max={2000} className="field-input ml-2 w-24" value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></label>
+        <label className="block text-xs">Per-market weight cap<input aria-label="Python per-market cap" type="number" min={0.001} max={1} step={0.05} className="field-input ml-2 w-24" value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></label>
+        <p className="text-xs text-ink-3">Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use <code>{'indicator("id", history[symbol])'}</code> for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.</p>
+      </fieldset>}
+      {form.kind === "custom-portfolio" && <details className="mb-3 text-xs text-ink-2"><summary>Current portfolio rules</summary><pre className="mt-2 overflow-auto">{JSON.stringify(payload.params,null,2)}</pre><p>Apply a revised AI draft to change ranking, filters or sizing. Save to persist changes.</p></details>}
+      {configuration}
+    </aside>
+  </div>;
 }
 
 // ─── Small presentational pieces ─────────────────────────────────────────────

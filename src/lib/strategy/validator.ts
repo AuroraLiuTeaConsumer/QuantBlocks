@@ -1,3 +1,4 @@
+import { indicatorDefinition } from "../indicators/custom-node";
 import {
   StrategyGraphSchema,
   NodeDataSchemas,
@@ -64,6 +65,19 @@ export function validateGraph(graph: unknown): ValidationResult {
         message: `Invalid data for node "${node.id}" (${node.type}): ${dataResult.error.issues.map((i) => i.message).join(", ")}`,
         nodeId: node.id,
       });
+    }
+  }
+
+  for (const node of nodes) {
+    if (node.type !== "indicator") continue;
+    const def = indicatorDefinition(node.data);
+    if (!def || (node.data.customDefinition && node.data.indicatorId !== `custom:${node.data.customDefinition.id}`)) {
+      errors.push({code:"UNKNOWN_INDICATOR",nodeId:node.id,message:`Unknown or mismatched indicator on ${node.id}`});
+      continue;
+    }
+    for (const edge of edges.filter(e=>e.source===node.id)) {
+      const handle = edge.sourceHandle;
+      if (handle && !(handle === "out" && def.outputs.length === 1) && !def.outputs.some(o=>o.name===handle)) errors.push({code:"INVALID_OUTPUT",nodeId:node.id,edgeId:edge.id,message:`Indicator ${def.name} has no output ${handle}`});
     }
   }
 

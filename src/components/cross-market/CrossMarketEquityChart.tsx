@@ -30,10 +30,12 @@ export function CrossMarketEquityChart({
   equityCurve,
   benchmarkCurve,
   height = 320,
+  normalize = true,
 }: {
   equityCurve: CurvePoint[];
   benchmarkCurve: CurvePoint[];
   height?: number;
+  normalize?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -43,29 +45,31 @@ export function CrossMarketEquityChart({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    const style = getComputedStyle(document.documentElement);
+    const color = (token: string, fallback: string) => style.getPropertyValue(token).trim() || fallback;
     const chart = createChart(containerRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: "#0f1117" },
-        textColor: "#9ca3af",
+        background: { type: ColorType.Solid, color: color("--surface", "#ffffff") },
+        textColor: color("--text-2", "#6b7280"),
         fontSize: 12,
       },
       grid: {
-        vertLines: { color: "#1f2937" },
-        horzLines: { color: "#1f2937" },
+        vertLines: { color: color("--border", "#e1e4ec") },
+        horzLines: { color: color("--border", "#e1e4ec") },
       },
       crosshair: {
         vertLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
         horzLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
       },
       rightPriceScale: {
-        borderColor: "#1f2937",
+        borderColor: color("--border", "#e1e4ec"),
         // Logarithmic, because the universe index can move an order of
         // magnitude over a few years while a market-neutral book moves tens of
         // percent. On a linear scale the strategy is a flat line along the
         // bottom and the comparison is unreadable.
-        mode: PriceScaleMode.Logarithmic,
+        mode: normalize ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
       },
-      timeScale: { borderColor: "#1f2937", timeVisible: false, secondsVisible: false },
+      timeScale: { borderColor: color("--border", "#e1e4ec"), timeVisible: false, secondsVisible: false },
       width: containerRef.current.clientWidth,
       height,
     });
@@ -98,17 +102,17 @@ export function CrossMarketEquityChart({
       strategyRef.current = null;
       benchmarkRef.current = null;
     };
-  }, [height]);
+  }, [height, normalize]);
 
   useEffect(() => {
     const strategy = strategyRef.current;
     const benchmark = benchmarkRef.current;
     if (!strategy || !benchmark) return;
 
-    strategy.setData(rebase(equityCurve));
+    strategy.setData(rebase(equityCurve, normalize));
     benchmark.setData(rebase(benchmarkCurve));
     chartRef.current?.timeScale().fitContent();
-  }, [equityCurve, benchmarkCurve]);
+  }, [equityCurve, benchmarkCurve, normalize]);
 
   return (
     <div className="relative">
@@ -118,11 +122,11 @@ export function CrossMarketEquityChart({
           <span className="inline-block h-[2px] w-4 bg-[#10b981]" />
           Strategy
         </span>
-        <span className="flex items-center gap-1.5">
+        {benchmarkCurve.length > 0 && <span className="flex items-center gap-1.5">
           <span className="inline-block h-[1px] w-4 bg-[#6b7280]" />
           Equal-weight universe
-        </span>
-        <span>both rebased to 100</span>
+        </span>}
+        <span>{normalize ? "indexed to 100" : "equity in USD"}</span>
       </div>
     </div>
   );
@@ -135,7 +139,7 @@ export function CrossMarketEquityChart({
  * library rejects an unsorted or non-monotonic series outright, which would
  * blank the whole panel rather than skip one bad point.
  */
-function rebase(points: CurvePoint[]): Array<{ time: Time; value: number }> {
+function rebase(points: CurvePoint[], normalize = true): Array<{ time: Time; value: number }> {
   if (points.length === 0) return [];
   const base = points.find((p) => Number.isFinite(p.value) && p.value !== 0)?.value;
   if (base == null) return [];
@@ -147,12 +151,12 @@ function rebase(points: CurvePoint[]): Array<{ time: Time; value: number }> {
     // Non-positive values have no place on a log scale, and an equity curve
     // only reaches one if the account was wiped out — which the engine stops
     // on and reports separately.
-    if (!Number.isFinite(p.value) || p.value <= 0) continue;
+    if (!Number.isFinite(p.value) || (normalize && p.value <= 0)) continue;
     const t = Math.floor(new Date(p.time).getTime() / 1000);
     if (!Number.isFinite(t)) continue;
     if (lastTime != null && t <= lastTime) continue;
     lastTime = t;
-    out.push({ time: toUTCTimestamp(p.time), value: (p.value / base) * 100 });
+    out.push({ time: toUTCTimestamp(p.time), value: normalize ? (p.value / base) * 100 : p.value });
   }
 
   return out;

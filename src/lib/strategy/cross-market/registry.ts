@@ -1,3 +1,6 @@
+import { graphParams } from "./graph";
+import { pythonPortfolioSchema } from "../../python/portfolio-schema";
+import { PORTFOLIO_PYTHON_TEMPLATE } from "../../indicators/custom-schema";
 /**
  * Registry of cross-market strategies.
  *
@@ -8,6 +11,7 @@
  * run all name the same strategy and get the same behaviour.
  */
 
+import { createCustomPortfolio, customPortfolioSchema, DEFAULT_CUSTOM_PORTFOLIO } from "./custom";
 import { z } from "zod";
 import type { CrossMarketStrategy } from "../../backtest/cross-market";
 import type { Panel } from "../../backtest/panel";
@@ -44,7 +48,7 @@ const babParamsSchema = z
 
 // ─── Registry ────────────────────────────────────────────────────────────────
 
-export const CROSS_MARKET_STRATEGIES = ["betting-against-beta"] as const;
+export const CROSS_MARKET_STRATEGIES = ["betting-against-beta", "equal-weight", "custom-portfolio", "python-portfolio","graph-portfolio"] as const;
 export type CrossMarketStrategyKind = (typeof CROSS_MARKET_STRATEGIES)[number];
 
 export function isCrossMarketStrategyKind(v: unknown): v is CrossMarketStrategyKind {
@@ -66,6 +70,50 @@ export interface CrossMarketStrategyDefinition {
 }
 
 const definitions: Record<CrossMarketStrategyKind, CrossMarketStrategyDefinition> = {
+  "graph-portfolio": {kind:"graph-portfolio",label:"Multi-market graph",description:"Connect market indicators to portfolio targets.",defaults:{},parseParams:raw=>graphParams.parse(raw),create(){throw Error("Market graphs require async preparation")}},
+  "python-portfolio": {
+    kind: "python-portfolio", label: "Python portfolio", description: "Write decide(history) to allocate across selected markets.",
+    defaults: pythonPortfolioSchema.parse({code: PORTFOLIO_PYTHON_TEMPLATE}),
+    parseParams: raw => pythonPortfolioSchema.parse(raw),
+    create() { throw new Error("Python portfolios require async preparation"); },
+  },
+  "custom-portfolio": {
+    kind: "custom-portfolio", label: "Custom AI portfolio",
+    description: "Rank, filter and allocate markets using your own portfolio rules.",
+    defaults: DEFAULT_CUSTOM_PORTFOLIO,
+    parseParams: raw => customPortfolioSchema.parse(raw),
+    create: (panel, params) => createCustomPortfolio(panel, params),
+  },
+  "equal-weight": {
+    kind: "equal-weight", label: "Equal-weight portfolio",
+    description: "Hold the selected markets long with equal weights. Rebalance on the chosen bar interval.",
+    defaults: { rebalanceEvery: 20, maxGrossLeverage: 1, minUniverseSize: 2 },
+    parseParams(raw) {
+      return z.object({
+        rebalanceEvery: z.number().int().min(1).max(365).default(20),
+        maxGrossLeverage: z.number().positive().max(20).default(1),
+        minUniverseSize: z.number().int().min(2).max(2000).default(2),
+      }).parse(raw ?? {});
+    },
+    create(_panel, raw) {
+      const p = this.parseParams(raw) as { rebalanceEvery: number; maxGrossLeverage: number; minUniverseSize: number };
+      let last: number | null = null;
+      return {
+        name: "equal-weight", warmupBars: 1,
+        snapshot: () => last,
+        restore: value => { last = typeof value === "number" ? value : null; },
+        decide(ctx) {
+          if (last !== null && ctx.index - last < p.rebalanceEvery) return null;
+          last = ctx.index;
+          const eligible = ctx.tradable;
+          const weights = eligible.length >= p.minUniverseSize
+            ? Object.fromEntries(eligible.map(symbol => [symbol, p.maxGrossLeverage / eligible.length])) : {};
+          return { weights, diagnostics: { universeSize: eligible.length,
+            reason: eligible.length < p.minUniverseSize ? "Not enough quoted markets; holding cash" : "Equal-weight rebalance" } };
+        },
+      };
+    },
+  },
   "betting-against-beta": {
     kind: "betting-against-beta",
     label: "Betting Against Beta",

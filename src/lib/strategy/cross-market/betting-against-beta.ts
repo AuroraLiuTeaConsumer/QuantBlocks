@@ -158,6 +158,8 @@ export function createBabStrategy(
   return {
     name: "betting-against-beta",
     warmupBars,
+    snapshot: () => lastRebalanceIndex,
+    restore: (state) => { lastRebalanceIndex = typeof state === "number" ? state : null; },
 
     decide(ctx: CrossMarketContext): TargetPortfolio | null {
       if (

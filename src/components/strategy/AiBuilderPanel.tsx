@@ -21,6 +21,7 @@ import { AiDraftCard } from "./AiDraftCard";
 // ---------------------------------------------------------------------------
 
 type AiBuilderPanelProps = {
+  strategyId?: string;
   open: boolean;
   onClose: () => void;
   onDraft: (graph: StrategyGraph) => void;
@@ -59,7 +60,7 @@ function createInitialConversation(): AIBuilderConversation {
 // Component
 // ---------------------------------------------------------------------------
 
-export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }: AiBuilderPanelProps) {
+export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, canvasGraph }: AiBuilderPanelProps) {
   const [conversation, setConversation] = useState<AIBuilderConversation>(createInitialConversation);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -158,7 +159,7 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
       const res = await fetch("/api/ai/builder/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: messagesWithUser, currentDraft, canvasContext: canvasGraph }),
+        body: JSON.stringify({ strategyId, messages: messagesWithUser, currentDraft, canvasContext: canvasGraph }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -243,7 +244,7 @@ export function AiBuilderPanel({ open, onClose, onDraft, onError, canvasGraph }:
       const res = await fetch("/api/ai/builder/generate-graph", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ draft: conversation.draft }),
+        body: JSON.stringify({ strategyId, draft: conversation.draft }),
       });
 
       const data = await res.json().catch(() => ({}));

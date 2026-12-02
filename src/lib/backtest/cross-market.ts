@@ -84,11 +84,18 @@ export interface CrossMarketStrategy {
    * rebalance date" without paying turnover.
    */
   decide(ctx: CrossMarketContext): TargetPortfolio | null;
+  snapshot?(): unknown;
+  restore?(state: unknown): void;
 }
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
 export interface CrossMarketConfig {
+  /** Keep the book open and return a checkpoint for paper replay. */
+  finalize?: boolean;
+  initialState?: CrossMarketCheckpoint;
+  /** Paper data gaps must not be mistaken for confirmed delistings. */
+  retireMissing?: boolean;
   initialCapital: number;
   /** Taker fee in basis points, charged on absolute notional traded. */
   feeBps: number;
@@ -152,6 +159,8 @@ export interface SymbolAttribution {
 }
 
 export interface CrossMarketResult {
+  checkpoint: CrossMarketCheckpoint;
+  openPositions: Array<{ symbol: string; qty: number; entryPrice: number; markPrice: number; unrealizedPnl: number }>;
   metrics: BacktestMetrics;
   equityCurve: EquityPoint[];
   /** One record per symbol position episode (zero → position → zero). */
@@ -197,18 +206,45 @@ interface Lot {
   exitQty: number;
 }
 
+/** JSON-serializable accounting and strategy state, shared by backtest and paper. */
+export interface CrossMarketCheckpoint {
+  nextIndex: number;
+  scoreStartIndex: number;
+  cash: number;
+  positions: Record<string, number>;
+  lots: Record<string, Lot>;
+  lastMark: Record<string, number>;
+  trades: TradeRecord[];
+  equityCurve: EquityPoint[];
+  rebalances: RebalanceRecord[];
+  attribution: Record<string, SymbolAttribution>;
+  pendingWeights: Record<string, number> | null;
+  pendingDiagnostics?: Record<string, unknown>;
+  totalFees: number;
+  totalFunding: number;
+  grossSum: number;
+  grossMax: number;
+  netSum: number;
+  positionCountSum: number;
+  warnings: string[];
+  strategyState?: unknown;
+}
+
 export function runCrossMarketBacktest(
   strategy: CrossMarketStrategy,
   panel: Panel,
   config: CrossMarketConfig = DEFAULT_CROSS_MARKET_CONFIG,
 ): CrossMarketResult {
-  const warnings: string[] = [];
+  const prior = config.initialState ? structuredClone(config.initialState) : undefined;
+  if (prior) strategy.restore?.(prior.strategyState);
+  const warnings: string[] = prior?.warnings ?? [];
   const n = panel.timeline.length;
 
-  const startIndex = Math.max(0, config.startIndex ?? strategy.warmupBars);
+  const startIndex = prior?.nextIndex ?? Math.max(0, config.startIndex ?? strategy.warmupBars);
+  const scoreStartIndex = prior?.scoreStartIndex ?? startIndex;
   const endIndex = Math.min(n - 1, config.endIndex ?? n - 1);
 
-  if (n === 0 || startIndex > endIndex) {
+  if (n === 0 || (!prior && startIndex > endIndex)) {
     throw new Error(
       `Cross-market backtest has no scorable bars: panel has ${n} slots, ` +
         `scoring window [${startIndex}, ${endIndex}]. ` +
@@ -221,25 +257,25 @@ export function runCrossMarketBacktest(
   const fundingBySlot = bucketFunding(panel, config.fundingRates);
 
   // ── Book state ───────────────────────────────────────────────────────────
-  let cash = config.initialCapital;
-  const positions: Record<string, number> = {};
-  const lots: Record<string, Lot> = {};
+  let cash = prior?.cash ?? config.initialCapital;
+  const positions: Record<string, number> = prior?.positions ?? {};
+  const lots: Record<string, Lot> = prior?.lots ?? {};
   /** Last price each held symbol could be marked at, for stale marks. */
-  const lastMark: Record<string, number> = {};
+  const lastMark: Record<string, number> = prior?.lastMark ?? {};
 
-  const trades: TradeRecord[] = [];
-  const equityCurve: EquityPoint[] = [];
-  const rebalances: RebalanceRecord[] = [];
-  const attribution: Record<string, SymbolAttribution> = {};
+  const trades: TradeRecord[] = prior?.trades ?? [];
+  const equityCurve: EquityPoint[] = prior?.equityCurve ?? [];
+  const rebalances: RebalanceRecord[] = prior?.rebalances ?? [];
+  const attribution: Record<string, SymbolAttribution> = prior?.attribution ?? {};
 
-  let pendingWeights: Record<string, number> | null = null;
-  let pendingDiagnostics: Record<string, unknown> | undefined;
-  let totalFees = 0;
-  let totalFunding = 0;
-  let grossSum = 0;
-  let grossMax = 0;
-  let netSum = 0;
-  let positionCountSum = 0;
+  let pendingWeights: Record<string, number> | null = prior?.pendingWeights ?? null;
+  let pendingDiagnostics: Record<string, unknown> | undefined = prior?.pendingDiagnostics;
+  let totalFees = prior?.totalFees ?? 0;
+  let totalFunding = prior?.totalFunding ?? 0;
+  let grossSum = prior?.grossSum ?? 0;
+  let grossMax = prior?.grossMax ?? 0;
+  let netSum = prior?.netSum ?? 0;
+  let positionCountSum = prior?.positionCountSum ?? 0;
   let stopped = false;
 
   for (let i = startIndex; i <= endIndex; i++) {
@@ -278,6 +314,7 @@ export function runCrossMarketBacktest(
     // ── 3. Retire positions whose instrument stopped trading ──────────────
     for (const symbol of Object.keys(positions)) {
       if (positions[symbol] === 0) continue;
+      if (config.retireMissing === false) continue;
       const series = panel.series[symbol];
       const hasBar = series?.bars[i] != null;
       if (hasBar) continue;
@@ -333,7 +370,7 @@ export function runCrossMarketBacktest(
     }
 
     // ── 5. Decide the next book, to be filled at the next bar's open ──────
-    if (i < endIndex) {
+    if (i < endIndex || config.finalize === false) {
       const tradable = panel.symbols.filter((s) => panel.series[s].bars[i] != null);
       const decision = strategy.decide({
         index: i,
@@ -351,9 +388,10 @@ export function runCrossMarketBacktest(
   }
 
   // ── Close the book at the final scored bar ───────────────────────────────
-  const finalIndex = stopped ? equityCurve.length + startIndex - 1 : endIndex;
+  const finalIndex = stopped ? equityCurve.length + scoreStartIndex - 1 : endIndex;
   const finalTime = panel.timeline[finalIndex];
   for (const symbol of Object.keys(positions)) {
+    if (config.finalize === false && !stopped) break;
     if (positions[symbol] === 0) continue;
     const exit = closeAt(panel, symbol, finalIndex) ?? lastMark[symbol];
     if (exit == null) continue;
@@ -377,7 +415,7 @@ export function runCrossMarketBacktest(
   );
   const marketReturns = equalWeightMarketReturns(panel, minAssets);
   const fullIndex = indexFromReturns(panel, marketReturns, 100);
-  const benchmark = fullIndex.slice(startIndex, finalIndex + 1);
+  const benchmark = fullIndex.slice(scoreStartIndex, finalIndex + 1);
 
   const barCount = equityCurve.length;
   const metrics = computeMetrics(
@@ -390,6 +428,16 @@ export function runCrossMarketBacktest(
   );
 
   return {
+    checkpoint: {
+      nextIndex: finalIndex + 1, scoreStartIndex, cash, positions, lots, lastMark,
+      trades, equityCurve, rebalances, attribution, pendingWeights, pendingDiagnostics,
+      totalFees, totalFunding, grossSum, grossMax, netSum, positionCountSum, warnings,
+      strategyState: strategy.snapshot?.(),
+    },
+    openPositions: Object.entries(positions).filter(([, qty]) => qty !== 0).map(([symbol, qty]) => ({
+      symbol, qty, entryPrice: lots[symbol].avgEntry, markPrice: lastMark[symbol],
+      unrealizedPnl: qty * (lastMark[symbol] - lots[symbol].avgEntry),
+    })),
     metrics,
     equityCurve,
     trades,
@@ -412,7 +460,7 @@ export function runCrossMarketBacktest(
       ),
     },
     warnings,
-    scoredFrom: panel.timeline[startIndex],
+    scoredFrom: panel.timeline[scoreStartIndex],
     scoredTo: finalTime,
     barCount,
   };

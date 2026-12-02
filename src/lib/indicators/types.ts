@@ -1,3 +1,4 @@
+import type { CustomIndicator } from "./custom-schema";
 /**
  * Core indicator system types.
  * All state types are JSON-serializable (no Maps, Sets, or class instances)
@@ -102,6 +103,7 @@ export interface IndicatorNodeConfig {
   params: Record<string, number | string>;
   /** Cached display name — used by the UI, ignored by the engine. */
   indicatorName?: string;
+  customDefinition?: CustomIndicator;
 }
 
 /** Central registry contract. */

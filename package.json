@@ -18,23 +18,25 @@
     "db:compact-funding": "tsx scripts/compact-funding-chunks.ts",
     "ws:ingest": "tsx src/server/jobs/ws-ingest.job.ts",
     "paper:worker": "tsx src/server/jobs/paper-worker.job.ts",
-    "test:paper-db": "node --import tsx scripts/verify-paper-database.ts"
+    "test:paper-db": "node --import tsx scripts/verify-paper-database.ts",
+    "test:cross-paper-db": "node --import tsx scripts/verify-cross-market-paper.ts",
+    "market:live": "node --import tsx src/server/jobs/market-data.job.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.99.0",
-    "@prisma/client": "^6.3.0",
+    "@prisma/client": "6.19.3",
     "@xyflow/react": "^12.10.0",
     "ccxt": "^4.5.54",
     "ioredis": "^5.11.1",
     "lightweight-charts": "^5.1.0",
-    "next": "^15.1.0",
+    "next": "^15.5.29",
     "pg": "^8.21.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -43,13 +45,28 @@
     "@types/react-dom": "^19.0.0",
     "autoprefixer": "^10.4.0",
     "eslint": "^9.0.0",
-    "eslint-config-next": "^15.1.0",
-    "postcss": "^8.4.0",
+    "eslint-config-next": "^15.5.29",
+    "postcss": "^8.5.34",
     "prettier": "^3.4.0",
-    "prisma": "^6.3.0",
+    "prisma": "6.19.3",
     "tailwindcss": "^3.4.0",
-    "tsx": "^4.19.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "$postcss"
+    },
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.2",
+      "effect": "^3.22.6"
+    },
+    "ccxt": {
+      "ws": "^8.23.0"
+    },
+    "@anthropic-ai/sdk": {
+      "standardwebhooks": "1.0.0"
+    }
   }
 }

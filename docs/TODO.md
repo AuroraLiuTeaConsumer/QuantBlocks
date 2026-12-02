@@ -73,3 +73,13 @@ See `docs/ROADMAP.md` for the full architecture, risks, and implementation detai
 | 34 | Strategy templates / examples |
 | 36 | Keyboard shortcuts for canvas |
 | 37 | Mobile/responsive improvements |
+
+## Unified market workflow — December 2026
+
+- Resolved: single/multiple market creation now shares Strategies and one strategy URL.
+- Resolved: shared Backtest / Paper Trading navigation, saved portfolio settings and latest results.
+- Resolved: multi-market paper replay with persistent positions, costs, funding, restore,
+  stop/reset and concurrency protection; equal-weight portfolio supports two-market starts.
+- Remaining: autonomous portfolio worker, incremental market-history loading and bounded
+  checkpoint archival for long-running large universes. See `CROSS_MARKET.md` for behavior
+  and database verification commands.

@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { CustomIndicatorsContext } from "./CustomIndicatorsContext";
+import { customNodeData } from "@/lib/indicators/custom-node";
+import { useContext, useState } from "react";
 import type { NodeType } from "@/lib/strategy/graphTypes";
 
 type Category = {
@@ -80,7 +82,8 @@ export function serializePaletteNode(node: PaletteNode): string {
   return JSON.stringify({ type: node.type, label: node.label, data: node.defaultData });
 }
 
-export function NodePalette() {
+export function NodePalette({onCreateIndicator}:{onCreateIndicator?:()=>void}) {
+  const custom = useContext(CustomIndicatorsContext);
   const [open, setOpen] = useState<Record<string, boolean>>({
     "Data Sources": true,
     "Indicators": true,
@@ -97,6 +100,12 @@ export function NodePalette() {
       </div>
 
       <div className="flex-1 overflow-y-auto pb-2 pt-1.5">
+        <div className="border-b border-line p-2">
+          <button onClick={onCreateIndicator} className="mb-2 w-full rounded bg-accent px-2 py-2 text-xs font-semibold text-white">＋ Create indicator</button>
+          <p className="px-1 text-[10px] font-bold uppercase text-ink-3">Custom indicators</p>
+          {custom.length === 0 && <p className="p-1 text-xs text-ink-3">Create with Python or AI, then drag it here.</p>}
+          {custom.map(d=><PaletteEntry key={d.id} node={{type:"indicator",label:d.name,desc:d.outputs.join(" · "),defaultData:customNodeData(d),icon:"Py"}} colorVar="var(--purple)" colorBgVar="var(--purple-bg)"/>)}
+        </div>
         {CATEGORIES.map((cat) => {
           const isOpen = open[cat.name];
           return (

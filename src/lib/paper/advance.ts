@@ -1,3 +1,5 @@
+import { prepareCustomGraph } from "@/lib/indicators/prepare-graph";
+import { customIndicatorsSchema, type CustomIndicator } from "@/lib/indicators/custom-schema";
 import { prisma } from "@/lib/prisma";
 import { compileGraph, step, stepSignals, createInitialState } from "@/lib/strategy/engine";
 import type { Action, EngineState, Bar } from "@/lib/strategy/engine";
@@ -111,6 +113,7 @@ async function pythonSignalsForBars(
   instrument: string,
   timeframe: string,
   bars: AdvanceBar[],
+  indicators: CustomIndicator[] = [],
 ): Promise<Action[][] | null> {
   const mapping = resolveInstrument(instrument);
   if (!mapping || !isTimeframe(timeframe)) return null;
@@ -143,7 +146,7 @@ async function pythonSignalsForBars(
     })),
     // The probes cost extra passes and the backtest already runs them; paying
     // for that on every poll would be wasteful.
-    { lookaheadCheck: false, timeoutMs: PYTHON_PAPER_TIMEOUT_MS },
+    { lookaheadCheck: false, timeoutMs: PYTHON_PAPER_TIMEOUT_MS, indicators },
   );
 
   const indexByTime = new Map<number, number>();
@@ -210,6 +213,7 @@ export async function advanceSession(
           session.instrument,
           session.timeframe,
           filteredBars,
+          customIndicatorsSchema.parse(session.strategy.customIndicators ?? []),
         );
       } catch (err) {
         return {
@@ -225,6 +229,12 @@ export async function advanceSession(
       if (!compiled.ok) {
         return { kind: "skipped", reason: "compile-error", errors: compiled.errors };
       }
+    }
+
+    if (compiled?.ok) {
+      try {
+        compiled.value.customIndicators = await prepareCustomGraph(graph, filteredBars.map(b => ({time:b.openTime.toISOString(),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume ?? 0})), (session.engineState as unknown as EngineState | null)?.indicators.generic ?? {}, TIMEFRAME_MS[session.timeframe as Timeframe], cursorMs);
+      } catch (e) { return {kind:"skipped",reason:"python-error",message:e instanceof Error ? e.message : "Custom indicator execution failed"}; }
     }
 
     // Collect indicator node descriptors once per advance call so we can

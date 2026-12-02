@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketSelector, DEFAULT_MARKET_SELECTION, type MarketSelection } from "@/components/strategy/MarketSelector";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { GlobalNav } from "@/components/nav/GlobalNav";
@@ -273,7 +274,7 @@ export default function StrategiesPage() {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newTimeframe, setNewTimeframe] = useState<string>("1h");
-  const [newInstrument, setNewInstrument] = useState("BTC-PERP");
+  const [markets, setMarkets] = useState<MarketSelection>(DEFAULT_MARKET_SELECTION);
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<"launched" | "testing" | "trash">("testing");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -292,7 +293,7 @@ export default function StrategiesPage() {
     }
     const instrParam = params.get("instrument");
     if (instrParam && instrParam in INSTRUMENT_MAP) {
-      setNewInstrument(instrParam);
+      setMarkets({ mode: "single", instrument: instrParam, exchange: INSTRUMENT_MAP[instrParam].exchange });
     }
   }, []);
 
@@ -419,11 +420,11 @@ export default function StrategiesPage() {
     setCreating(false);
     setNewName("");
     setNewTimeframe("1h");
-    setNewInstrument("BTC-PERP");
+    setMarkets(DEFAULT_MARKET_SELECTION);
   };
 
   const submit = async () => {
-    if (!newName.trim() || submitting) return;
+    if (!newName.trim() || submitting || (markets.mode === "multiple" && markets.symbols !== undefined && markets.symbols.length < 2)) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -435,7 +436,11 @@ export default function StrategiesPage() {
           nodes: [],
           edges: [],
           timeframe: newTimeframe,
-          instrument: newInstrument,
+          instrument: markets.instrument,
+          ...(markets.mode === "multiple" ? {
+            language: "cross_market", crossMarketKind: "equal-weight", params: {},
+            universe: { exchange: markets.exchange, timeframe: newTimeframe, symbols: markets.symbols },
+          } : {}),
         }),
       });
       const data = await res.json();
@@ -524,18 +529,6 @@ export default function StrategiesPage() {
                     </option>
                   ))}
                 </select>
-                <select
-                  value={newInstrument}
-                  onChange={(e) => setNewInstrument(e.target.value)}
-                  disabled={submitting}
-                  className="rounded-md border border-line-strong bg-surface px-2 py-1.5 text-[12px] text-ink-1 outline-none transition-colors focus:border-accent"
-                >
-                  {Object.keys(INSTRUMENT_MAP).map((instr) => (
-                    <option key={instr} value={instr}>
-                      {instr}
-                    </option>
-                  ))}
-                </select>
                 <button
                   type="button"
                   onClick={resetCreateForm}
@@ -546,11 +539,15 @@ export default function StrategiesPage() {
                 <button
                   type="button"
                   onClick={submit}
-                  disabled={!newName.trim() || submitting}
+                  disabled={!newName.trim() || submitting || (markets.mode === "multiple" && markets.symbols !== undefined && markets.symbols.length < 2)}
                   className="rounded-md bg-accent px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submitting ? "Creating…" : t("strategies.create.create")}
                 </button>
+              </div>
+              <div className="mt-4 border-t border-line pt-4">
+                <MarketSelector value={markets} onChange={setMarkets} timeframe={newTimeframe} disabled={submitting} />
+                {markets.mode === "multiple" && <p className="mt-3 text-xs text-ink-3">Start with an equal-weight portfolio, or choose Betting Against Beta in the workspace. Select at least two markets.</p>}
               </div>
             </div>
           )}
@@ -743,12 +740,10 @@ export default function StrategiesPage() {
 /**
  * Where a strategy opens.
  *
- * A cross-market strategy has no single instrument, chart or paper session, so
- * the single-instrument workspace cannot render it — it opens on the
- * cross-market research page instead.
+ * Every strategy opens its own unified workspace, preserving its identity.
  */
 function strategyHref(s: EnrichedStrategy): string {
-  return s.language === "cross_market" ? "/cross-market" : `/strategies/${s.id}`;
+  return `/strategies/${s.id}`;
 }
 
 /** Instrument line for most strategies; the universe for a cross-market one. */

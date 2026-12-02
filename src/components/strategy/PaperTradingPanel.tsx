@@ -959,25 +959,6 @@ export function PaperTradingPanel({
       {/* Bottom bar: tabs, status, controls, metrics */}
       <div className="shrink-0 border-t border-line bg-surface">
         <div className="flex min-h-[54px] items-center gap-3 overflow-x-auto whitespace-nowrap px-4 py-2">
-          <div className="flex h-10 shrink-0 items-end gap-1">
-            {(["backtest", "paper"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => onTabChange?.(t)}
-                className={`flex h-full items-center gap-1.5 border-b-2 px-2.5 text-sm font-semibold transition ${
-                  activeTab === t
-                    ? "border-accent text-ink-1"
-                    : "border-transparent text-ink-3 hover:text-ink-2"
-                }`}
-              >
-                {t === "paper" && isRunning && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-soft-pulse" />
-                )}
-                {t === "backtest" ? "Backtest" : "Paper Trading"}
-              </button>
-            ))}
-          </div>
 
           <span
             className="inline-flex max-w-[240px] shrink items-center gap-1.5 truncate rounded-full border px-2.5 py-1 text-[11px] font-semibold"

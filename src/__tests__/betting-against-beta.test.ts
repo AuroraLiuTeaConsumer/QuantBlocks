@@ -381,3 +381,15 @@ describe("BAB strategy", () => {
     }
   });
 });
+
+it("restores BAB rebalance timing after a serialized paper checkpoint", () => {
+  const panel = panelFromReturns(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [String(i), noise(180, 0.02, i + 1)])));
+  const params = { beta: { volWindow: 30, corrWindow: 30, corrOverlap: 1, minObservations: 20 }, minUniverseSize: 4, minHistoryBars: 30, minDollarVolume: 0, rebalanceEvery: 20 };
+  const config = { initialCapital: 100_000, feeBps: 5, slippageBps: 10 };
+  const full = runCrossMarketBacktest(createBabStrategy(panel, params), panel, config);
+  const first = runCrossMarketBacktest(createBabStrategy(panel, params), panel, { ...config, endIndex: 76, finalize: false });
+  const second = runCrossMarketBacktest(createBabStrategy(panel, params), panel, { ...config, initialState: JSON.parse(JSON.stringify(first.checkpoint)) });
+  expect(second.rebalances).toEqual(full.rebalances);
+  expect(second.equityCurve).toEqual(full.equityCurve);
+  expect(second.metrics).toEqual(full.metrics);
+});

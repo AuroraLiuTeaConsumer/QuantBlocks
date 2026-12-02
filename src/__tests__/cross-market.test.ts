@@ -380,3 +380,69 @@ describe("cross-market execution", () => {
     expect(result.metrics.benchmarkReturnPct).toBeCloseTo(25, 0); // mean of +100% and -50%
   });
 });
+
+// Paper replay must use exactly the same accounting, including queued fills.
+import { getCrossMarketStrategy } from "../lib/strategy/cross-market/registry";
+
+describe("cross-market paper checkpoints", () => {
+  const panel = makePanel({ A: [100, 102, 98, 108, 110, 105, 112, 115], B: [50, 49, 51, 53, 50, 54, 56, 55] });
+  const definition = getCrossMarketStrategy("equal-weight");
+  const params = { rebalanceEvery: 2, maxGrossLeverage: 1.5 };
+  const config = { initialCapital: 10_000, feeBps: 5, slippageBps: 10, retireMissing: false,
+    fundingRates: { A: [2, 4, 6].map(i => ({ exchange: "binance" as const, symbol: "A", fundingTime: new Date(panel.timeline[i]), fundingRate: 0.001, markPrice: 100 })) },
+  };
+
+  it("serializes across polls with identical fills, costs and equity to a backtest", () => {
+    const full = runCrossMarketBacktest(definition.create(panel, params), panel, config);
+    let partial = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 2, finalize: false });
+    expect(partial.openPositions).toHaveLength(2);
+    const original = JSON.stringify(partial.checkpoint);
+    partial = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 4, finalize: false, initialState: JSON.parse(original) });
+    const final = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, initialState: JSON.parse(JSON.stringify(partial.checkpoint)) });
+    expect(final.trades).toEqual(full.trades);
+    expect(final.equityCurve).toEqual(full.equityCurve);
+    expect(final.costs).toEqual(full.costs);
+    expect(final.metrics).toEqual(full.metrics);
+    expect(final.rebalances).toEqual(full.rebalances);
+    expect(final.openPositions).toHaveLength(0);
+  });
+
+  it("keeps the final decision pending until the NEXT poll's bar open", () => {
+    const first = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 1, finalize: false });
+    expect(first.openPositions).toHaveLength(0);
+    expect(first.checkpoint.pendingWeights).not.toBeNull();
+    const before = JSON.stringify(first.checkpoint);
+    const second = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 2, finalize: false, initialState: first.checkpoint });
+    expect(second.openPositions).toHaveLength(2);
+    expect(second.rebalances[0].time).toBe(panel.timeline[2]);
+    expect(JSON.stringify(first.checkpoint)).toBe(before);
+  });
+
+  it("stops at the current cursor, closes positions once and charges exit costs", () => {
+    const partial = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 4, finalize: false });
+    const closed = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 4, initialState: partial.checkpoint });
+    const full = runCrossMarketBacktest(definition.create(panel, params), panel, { ...config, endIndex: 4 });
+    expect(closed.equityCurve).toEqual(full.equityCurve);
+    expect(closed.costs).toEqual(full.costs);
+    expect(closed.openPositions).toHaveLength(0);
+    expect(closed.costs.feesPaid).toBeGreaterThan(partial.costs.feesPaid);
+  });
+
+  it("does not liquidate a paper position when a symbol's next candle is missing", () => {
+    const missing = makePanel({ A: [100, 100, 100, null], B: [50, 50, 50, 51] });
+    const r = runCrossMarketBacktest(definition.create(missing, { rebalanceEvery: 20 }), missing, { ...config, finalize: false });
+    expect(r.openPositions.map(p => p.symbol)).toEqual(["A", "B"]);
+    expect(r.warnings).toHaveLength(0);
+  });
+});
+
+it("closes a bankrupt paper book instead of leaving stopped positions open", () => {
+  const panel = makePanel({ A: [100, 100, 1], B: [100, 100, 1] });
+  const definition = getCrossMarketStrategy("equal-weight");
+  const result = runCrossMarketBacktest(definition.create(panel, { maxGrossLeverage: 3 }), panel, {
+    initialCapital: 10_000, feeBps: 5, slippageBps: 10, finalize: false,
+  });
+  expect(result.metrics.totalReturnPct).toBeLessThan(-100);
+  expect(result.openPositions).toHaveLength(0);
+  expect(result.trades).toHaveLength(2);
+});

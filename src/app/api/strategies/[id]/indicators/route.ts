@@ -1,3 +1,8 @@
+import { prepareCustomGraph } from "@/lib/indicators/prepare-graph";
+import { indicatorDefinition } from "@/lib/indicators/custom-node";
+import type { IndicatorDefinition } from "@/lib/indicators/types";
+import { customSeries } from "@/lib/indicators/custom-series";
+import { TIMEFRAME_MS } from "@/lib/market-data/types";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { resolveStrategyBars } from "@/lib/market-data/strategy-bars";
@@ -99,6 +104,10 @@ export async function GET(
     } satisfies IndicatorsResponse);
   }
 
+  let customGroups: IndicatorSeriesGroup[];
+  try { customGroups = await customSeries(strategy.customIndicators, bars, TIMEFRAME_MS[timeframe as keyof typeof TIMEFRAME_MS]); }
+  catch (e) { return NextResponse.json({error:e instanceof Error ? e.message : "Custom indicator failed"},{status:422}); }
+
   // ── Compile the strategy graph ────────────────────────────────────────────
 
   const graph: StrategyGraph = {
@@ -117,6 +126,7 @@ export async function GET(
   // ── Collect indicator node descriptors ────────────────────────────────────
 
   type IndicatorDescriptor = {
+    definition: IndicatorDefinition;
     nodeId: string;
     indicatorId: string;
     params: Record<string, number | string>;
@@ -128,12 +138,13 @@ export async function GET(
   for (const node of graph.nodes) {
     if (node.type === "indicator") {
       const { indicatorId, params } = node.data;
-      const def = indicatorRegistry.get(indicatorId);
+      const def = indicatorDefinition(node.data);
       if (!def) {
         console.warn(`[indicators] Unknown indicatorId "${indicatorId}" on node ${node.id}`);
         continue;
       }
       descriptors.push({
+        definition: def,
         nodeId: node.id,
         indicatorId,
         params: params ?? {},
@@ -146,6 +157,7 @@ export async function GET(
         continue;
       }
       descriptors.push({
+        definition: def,
         nodeId: node.id,
         indicatorId: "rsi",
         params: { period: (node.data as { period?: number }).period ?? 14 },
@@ -158,7 +170,7 @@ export async function GET(
     return NextResponse.json({
       timeframe,
       times,
-      indicators: [],
+      indicators: customGroups,
       source,
     } satisfies IndicatorsResponse);
   }
@@ -169,7 +181,7 @@ export async function GET(
   // Map: nodeId → fieldName → number[]
   const valueBuffers = new Map<string, Map<string, (number | null)[]>>();
   for (const d of descriptors) {
-    const def = indicatorRegistry.get(d.indicatorId)!;
+    const def = d.definition;
     const fieldMap = new Map<string, (number | null)[]>();
     if (d.isLegacyRsi) {
       fieldMap.set("value", []);
@@ -180,6 +192,9 @@ export async function GET(
     }
     valueBuffers.set(d.nodeId, fieldMap);
   }
+
+  try { compiled.value.customIndicators = await prepareCustomGraph(graph, bars.map(b=>({...b,time:new Date(b.time*1000).toISOString(),volume:b.volume ?? 0})), {}, TIMEFRAME_MS[timeframe as keyof typeof TIMEFRAME_MS]); }
+  catch (e) { return NextResponse.json({error:e instanceof Error ? e.message : "Custom indicator failed"},{status:422}); }
 
   let engineState = createInitialState(10_000);
 
@@ -204,7 +219,7 @@ export async function GET(
         const v: number | null = typeof raw === "number" ? raw : null;
         fieldMap.get("value")!.push(v);
       } else {
-        const def = indicatorRegistry.get(d.indicatorId)!;
+        const def = d.definition;
         for (const f of def.outputs) {
           const raw = engineState.nodeValues[`${d.nodeId}:${f.name}`];
           const v: number | null = typeof raw === "number" ? raw : null;
@@ -219,7 +234,7 @@ export async function GET(
   const indicatorGroups: IndicatorSeriesGroup[] = [];
 
   for (const d of descriptors) {
-    const def = indicatorRegistry.get(d.indicatorId)!;
+    const def = d.definition;
     const fieldMap = valueBuffers.get(d.nodeId)!;
 
     // Build a human-readable name: "RSI (14)" or "SMA (20,close)"
@@ -259,7 +274,7 @@ export async function GET(
   return NextResponse.json({
     timeframe,
     times,
-    indicators: indicatorGroups,
+    indicators: [...indicatorGroups, ...customGroups],
     source,
   } satisfies IndicatorsResponse);
 }

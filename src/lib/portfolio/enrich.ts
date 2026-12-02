@@ -151,7 +151,7 @@ export function enrichStrategies(input: {
       id: s.id,
       name: s.name,
       description: s.description,
-      instrument: s.instrument,
+      instrument: language === "cross_market" ? "Multiple markets" : s.instrument,
       timeframe: s.timeframe,
       language,
       universeLabel:
@@ -173,7 +173,7 @@ export function enrichStrategies(input: {
         const equity = snapshot.equity;
         const pnlAbs = equity - allocated;
         const roi = allocated > 0 ? (pnlAbs / allocated) * 100 : 0;
-        const spark = buildPaperSpark(session.id, allocated, paperTradesBySession);
+        const spark = snapshot.crossMarket ? downsample(snapshot.crossMarket.equityCurve.map(p => p.equity)) : buildPaperSpark(session.id, allocated, paperTradesBySession);
         return {
           ...base,
           status: "launched" as StrategyStatus,
@@ -230,7 +230,7 @@ export function enrichStrategies(input: {
         const snapshot = toSnapshot(session);
         const initialEquity =
           (session.engineState as Record<string, unknown> | null)?.initialEquity as number ?? 10_000;
-        const spark = buildPaperSpark(session.id, initialEquity, paperTradesBySession);
+        const spark = snapshot.crossMarket ? downsample(snapshot.crossMarket.equityCurve.map(p => p.equity)) : buildPaperSpark(session.id, initialEquity, paperTradesBySession);
         return {
           ...base,
           status: "testing" as StrategyStatus,

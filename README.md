@@ -41,6 +41,10 @@ Vision: **TradingView + Hyperliquid + AI Strategy Builder**.
 | Data access | `pg` Pool (TimescaleDB); Prisma (app tables) |
 | Engine | Custom strategy runtime (`lib/strategy/engine`) |
 
+## 受邀内测部署
+
+共享工作区使用独立的 [内测部署手册](docs/BETA_DEPLOY.md) 和 compose.beta.yml，涵盖数据库迁移、后台服务、SSH 邀请、验收及恢复。以下为开发环境。
+
 ## Local Development
 
 ```bash
@@ -104,9 +108,9 @@ cleanup, its temporary schema starts with `paper_verify_`.
 | Route | Purpose |
 |-------|---------|
 | `/` | Home |
-| `/strategies` | List strategies; create via **New Strategy** (name only) |
-| `/strategies/[id]` | Strategy workspace: canvas, AI panel, backtest + paper tabs |
-| `/cross-market` | Cross-market research: universe selection, betting-against-beta, portfolio results |
+| `/strategies` | List strategies; **New Strategy** selects one or multiple trading markets |
+| `/strategies/[id]` | Shared strategy workspace with Backtest / Paper Trading tabs; graph/Python for one market, portfolio settings and positions for multiple markets |
+| `/cross-market` | Legacy link; redirects to `/strategies` |
 | `/market-data` | Data coverage dashboard: candles, funding rates, open interest, ingestion jobs |
 
 ## Known Limitations
@@ -143,3 +147,9 @@ cleanup, its temporary schema starts with `paper_verify_`.
 | 5 | Redis pub/sub for live session broadcast, multi-session UI | Planned |
 | 6 | Cross-market engine: universes, panels, portfolio backtests, betting-against-beta | ✅ Done |
 | 7 | Walk-forward / out-of-sample scoring for cross-market runs | Planned |
+
+### 持续真实行情（Binance / Hyperliquid）
+
+`docker compose --profile live up -d --build market-data` 启动自动重启的采集服务。
+它覆盖数据库中仍在交易的市场和全部 8 个周期，持久化补缺游标；首页与 Markets 页通过本地 API 展示真实报价。
+首次历史补齐期间可在 Markets 查看进度、缺口和过期状态。运行方式、恢复边界及真实数据库验证见 [LIVE_MARKET_DATA.md](docs/LIVE_MARKET_DATA.md)。

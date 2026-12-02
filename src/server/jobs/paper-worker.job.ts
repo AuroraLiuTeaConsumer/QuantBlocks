@@ -11,7 +11,8 @@ import { advanceSession } from "../../lib/paper/advance";
 import type { LastBar } from "../../lib/paper/advance";
 import { runReplayPump } from "../../lib/paper/replay";
 import { getTimescaleRepo } from "../../lib/market-data/storage/timescale.repo";
-import { resolveInstrument, isTimeframe } from "../../lib/market-data/types";
+import { contiguousBars } from "../../lib/market-data/live/ordered-bars";
+import { resolveInstrument, isTimeframe, TIMEFRAME_MS } from "../../lib/market-data/types";
 import type { Exchange, Timeframe } from "../../lib/market-data/types";
 
 const CATCH_UP_LIMIT = 50;
@@ -111,14 +112,6 @@ subscriber.on("message", async (_channel: string, raw: string) => {
     const { exchange, symbol, timeframe } = msg;
     const sessionIds = await getActiveSessions(exchange, symbol, timeframe);
 
-    const bar = {
-      openTime: new Date(msg.openTime),
-      open: msg.open,
-      high: msg.high,
-      low: msg.low,
-      close: msg.close,
-      volume: msg.volume,
-    };
 
     for (const sessionId of sessionIds) {
       trackStart();
@@ -126,7 +119,14 @@ subscriber.on("message", async (_channel: string, raw: string) => {
         // advanceSession is the single source of truth for concurrency — the
         // sweep and this handler may race the same session; the optimistic lock
         // in advanceSession ensures only one writer wins per bar.
-        const result = await advanceSession(sessionId, [bar]);
+        const session=await prisma.paperSession.findUnique({where:{id:sessionId}});
+        if(!session || !isTimeframe(timeframe))continue;
+        const candles=await getTimescaleRepo().queryCandles({
+          exchange: exchange as Exchange, symbol, timeframe,
+          startTime:new Date((session.barCursor?.getTime() ?? 0)+1),
+          endTime:new Date(msg.openTime+1),limit:CATCH_UP_LIMIT,
+        });
+        const result = await advanceSession(sessionId, contiguousBars(candles, session.barCursor, TIMEFRAME_MS[timeframe]));
         if (result.kind === "advanced") {
           publishAdvanced(sessionId, result.updatedAt, result.lastBar, result.bars);
         }
@@ -189,7 +189,7 @@ async function catchUpSweep(): Promise<void> {
 
       trackStart();
       try {
-        const result = await advanceSession(session.id, bars);
+        const result = await advanceSession(session.id, contiguousBars(bars, session.barCursor, TIMEFRAME_MS[session.timeframe]));
         if (result.kind === "advanced") {
           publishAdvanced(session.id, result.updatedAt, result.lastBar, result.bars);
         }

@@ -1,3 +1,4 @@
+import { advanceCrossMarketPaper } from "@/lib/paper/cross-market";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { toSnapshot } from "@/lib/paper/engine";
@@ -12,6 +13,16 @@ export async function POST(
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
   const { sessionId } = await params;
+
+  const current = await prisma.paperSession.findUnique({ where: { id: sessionId } });
+  if (current?.mode === "cross-market-poll") {
+    try {
+      const stopped = await advanceCrossMarketPaper(sessionId, true);
+      return stopped ? NextResponse.json(toSnapshot(stopped)) : NextResponse.json({ error: "Session not found" }, { status: 404 });
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to close portfolio" }, { status: 503 });
+    }
+  }
 
   return prisma.$transaction(async (tx) => {
     // Use the same session-first lock order as advanceSession. Read only after

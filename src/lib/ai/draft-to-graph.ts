@@ -71,6 +71,7 @@ function indicatorSourceHandle(id: string): string {
 
 // Sensible default params per indicator — keys must match what the indicator builtins read.
 function defaultIndicatorParams(name: string): Record<string, number | string> {
+  if (name.toLowerCase().startsWith("custom:")) return {};
   switch (name.toUpperCase()) {
     case "MACD": return { fast: 12, slow: 26, signal: 9 };
     case "BOLLINGER": case "BB": return { period: 20, mult: 2 };       // builtin reads `mult`

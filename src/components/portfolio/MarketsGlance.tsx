@@ -1,61 +1,67 @@
+"use client";
 import Link from "next/link";
-import { MARKETS, fmtPrice, fmtSigned } from "@/lib/mock/markets";
+import { useLiveMarkets, price, signed } from "../markets/useLiveMarkets";
 import { CoinBadge } from "./CoinBadge";
 import { Sparkline } from "./Sparkline";
-
-/** "Markets · Top movers" glance card strip sorted by absolute 24h change. */
 export function MarketsGlance() {
-  const topMovers = [...MARKETS]
-    .sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg))
+  const { rows, error, loading } = useLiveMarkets();
+  const movers = [...rows]
+    .filter((r) => !r.stale && r.changePct !== null)
+    .sort((a, b) => Math.abs(b.changePct!) - Math.abs(a.changePct!))
     .slice(0, 4);
-
   return (
-    <div>
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-[15px] font-bold text-ink-1">
-          Markets{" "}
-          <span className="text-ink-3 font-normal">· Top movers</span>
+    <section>
+      <div className="flex justify-between mb-3">
+        <span className="font-bold">
+          Markets · Top movers{" "}
+          <span className="text-xs font-normal text-ink-3">Crypto & equity perpetuals · 24h</span>
         </span>
-        <Link
-          href="/markets"
-          className="text-[12px] text-accent font-semibold hover:underline"
-        >
+        <Link className="text-accent text-xs" href="/markets">
           View all →
         </Link>
       </div>
-
-      <div className="grid grid-cols-4 gap-3">
-        {topMovers.map((row) => (
+      {error && (
+        <p role="alert" className="text-loss text-xs mb-3">
+          {error}
+        </p>
+      )}
+      {loading && <p className="text-ink-3 text-sm">Loading exchange quotes…</p>}
+      {!loading && !movers.length && (
+        <p className="text-ink-3 text-sm">
+          No fresh quotes. Waiting for the market-data collector.
+        </p>
+      )}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {movers.map((row) => (
           <Link
-            key={row.sym}
-            href="/markets"
-            className="bg-surface border border-line rounded-xl p-3 flex items-center gap-2.5 cursor-pointer hover:shadow-card-hover transition-shadow"
+            key={`${row.exchange}:${row.symbol}`}
+            href={`/markets?exchange=${row.equity ? "stocks" : row.exchange}`}
+            className="bg-surface border border-line rounded-xl p-3 flex gap-2 items-center"
           >
-            <CoinBadge sym={row.sym} size={28} />
-            <div className="min-w-0 flex-1">
-              <div className="font-mono font-semibold text-[12.5px] text-ink-1">
-                {row.sym}
+            <CoinBadge sym={row.coin} />
+            <div className="flex-1">
+              <div className="font-semibold text-sm">{row.coin}</div>
+              <div className="text-[10px] text-ink-3">
+                {row.exchange} · {row.equity ? "Equity perp" : row.priceKind}
               </div>
-              <div className="font-mono text-[11.5px] text-ink-2">
-                {fmtPrice(row.price)}
-              </div>
+              <div className="font-mono text-xs">${price(row.price)}</div>
             </div>
-            <div className="shrink-0 text-right">
-              <div
-                className={`font-mono text-[11.5px] font-semibold ${row.chg >= 0 ? "text-profit" : "text-loss"}`}
-              >
-                {fmtSigned(row.chg)}
+            <div>
+              <div className={`text-xs ${(row.changePct ?? 0) >= 0 ? "text-profit" : "text-loss"}`}>
+                {signed(row.changePct)}
               </div>
-              <Sparkline
-                data={row.spark}
-                positive={row.chg >= 0}
-                width={44}
-                height={20}
-              />
+              {row.spark.length > 1 && (
+                <Sparkline
+                  data={row.spark}
+                  positive={(row.changePct ?? 0) >= 0}
+                  width={44}
+                  height={20}
+                />
+              )}
             </div>
           </Link>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

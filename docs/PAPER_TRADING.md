@@ -94,3 +94,21 @@ Trade deduplication:
 - `OPENED` → buffer new record (exitTime=null)
 - `CLOSED` same-batch → fill in-place (one DB record)
 - `CLOSED` cross-poll → `findFirst` open trade by ID, then `update` that row
+
+## Portfolio strategies
+
+Cross-market strategies now use the same strategy workspace and paper endpoint
+family. Their `cross-market-poll` sessions persist a multi-position checkpoint
+and replay closed, aligned market bars through the cross-market backtest engine.
+Start, polling, restore, stop/close and reset are implemented. Polling requires a
+visible workspace; the single-instrument background worker does not drive these
+sessions. See [CROSS_MARKET.md](CROSS_MARKET.md#unified-strategy-workspace-and-paper-trading-december-2026)
+for accounting, concurrency behavior, data requirements and verification.
+
+Python multi-market sessions use the same checkpointed portfolio engine as custom
+and BAB portfolios. Attached custom indicator definitions are frozen into session
+configuration. Python decisions are prepared asynchronously from closed aligned
+history; stops can close existing holdings without re-running user Python code.
+Single-market Python paper signals also receive the strategy's attached indicators.
+
+Graph strategies can contain custom Python indicator nodes. New closed bars are evaluated from each node’s persisted state; values and state snapshots are keyed by candle time. Successful advances persist the consumed state through the existing cursor/CAS transaction. Gaps reset indicator state, and Python failures leave the cursor unchanged. Graph edits are blocked while paper trading is running.

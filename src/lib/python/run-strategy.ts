@@ -15,6 +15,7 @@
  * and it refuses to run when NODE_ENV is "production".
  */
 
+import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import type { Action } from "@/lib/strategy/engine";
@@ -126,6 +127,7 @@ function toAction(sig: PySignal): Action | null {
 // ---------------------------------------------------------------------------
 
 export interface RunPythonOptions {
+  indicators?: CustomIndicator[];
   timeoutMs?: number;
   /** Run the lookahead probes. Costs a few extra passes over a short window. */
   lookaheadCheck?: boolean;
@@ -149,6 +151,7 @@ export async function runPythonStrategy(
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const payload = JSON.stringify({
     code,
+    indicators: opts.indicators ?? [],
     // The script sees plain OHLCV dicts; no engine or position state. Keeping
     // the surface this small is what lets the TS side own all the accounting.
     bars: candles.map((c) => ({
@@ -198,12 +201,12 @@ export async function runPythonStrategy(
   };
 }
 
-function execRunner(payload: string, timeoutMs: number): Promise<string> {
+export function execRunner(payload: string, timeoutMs: number, runner = RUNNER): Promise<string> {
   return new Promise((resolve, reject) => {
     // -I isolates the interpreter: no user site-packages, no cwd on sys.path,
     // no PYTHON* env influence. Installed libraries (numpy, pandas) still
     // import normally; a stray module next to the project does not.
-    const child = spawn(pythonInterpreter(), ["-I", RUNNER], {
+    const child = spawn(pythonInterpreter(), ["-I", runner], {
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -244,7 +247,7 @@ function execRunner(payload: string, timeoutMs: number): Promise<string> {
     });
 
     child.stderr.on("data", (chunk: Buffer) => {
-      err += chunk.toString();
+      err = (err + chunk.toString()).slice(-4000);
     });
 
     child.on("error", (e: NodeJS.ErrnoException) => {

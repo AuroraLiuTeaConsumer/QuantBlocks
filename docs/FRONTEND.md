@@ -78,3 +78,24 @@
 - Draft apply triggers save with `initialNodes/initialEdges`; depends on sync order of `setAppliedGraph` and canvas props.
 - Chart streaming uses refs; if TwoPaneChart unmounts during poll, append calls no-op.
 - Error boundaries added (`ErrorBoundary.tsx`): wraps StrategyCanvas, AiBuilderPanel, BacktestPanel, PaperTradingPanel independently in `StrategyWorkspace`; Next.js `error.tsx` covers `/strategies`, `/strategies/[id]`, `/market-data` routes.
+
+## Unified execution navigation (December 2026)
+
+`StrategyWorkspace` owns the shared `ExecutionTabs` for every strategy. The
+single-market backtest/paper panels no longer render duplicate tab controls.
+`MarketSelector` is shared by the Strategies creation form and portfolio settings;
+creation supports single-market graph strategies or multi-market portfolios with
+explicit symbols or an all-stored universe. Existing portfolios open by their own
+ID with stored settings and their latest completed backtest. Portfolio paper
+controls use the same endpoint family and display combined equity, positions,
+costs and rebalance history. On narrow viewports the settings rail stacks below
+results instead of squeezing the main panel out of view.
+
+Custom indicators (December 2026): the strategy header opens `IndicatorLibrary`
+for Python editing, AI generation, preview and snapshot attachment. `ResearchChart`
+is shared by the single-market indicator view, library previews and multi-market
+workspace, with market selection, built-in toggles, price overlays and separate
+panes. Cross-market authoring now includes a Python portfolio option with code,
+warmup and per-market weight cap controls.
+
+Custom indicator creation is exposed in the strategy toolbar as **Create indicator · Python / AI** and in the graph palette. The palette lists reusable and attached indicators; dragging one creates a versioned Python indicator node with editable parameters and output ports. Multi-market strategies expose **Edit Python strategy** in the same toolbar, opening and focusing the portfolio code editor.

@@ -1,0 +1,90 @@
+name: quantblocks-beta
+
+x-app: &app
+  image: quantblocks-beta-app:${QB_RELEASE:?set QB_RELEASE}
+  build:
+    context: .
+    dockerfile: Dockerfile.beta
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 45s
+  environment: &app-env
+    DATABASE_URL: postgresql://quantblocks:${POSTGRES_PASSWORD:?set a random hex password}@postgres:5432/quantblocks?schema=public
+    REDIS_URL: redis://redis:6379
+    NODE_ENV: production
+    QUANTBLOCKS_ENABLE_PYTHON: "0"
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    redis: {condition: service_healthy}
+
+services:
+  postgres:
+    image: timescale/timescaledb@sha256:87f39af0a38cb42e4add367d9dfad2087a53fe5c9b24b5bc0dc66bd204b0665f
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quantblocks
+      POSTGRES_DB: quantblocks
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a random hex password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "quantblocks", "-d", "quantblocks"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["sh", "-ec", "./node_modules/.bin/prisma migrate deploy && npm run setup:timescale"]
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:${QB_WEB_PORT:-3000}:3000"
+    environment:
+      <<: *app-env
+      QUANTBLOCKS_API_KEY: ${QUANTBLOCKS_API_KEY:?set a random API key}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/market-data/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  market-data:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/server/jobs/market-data.job.ts"]
+    healthcheck:
+      test: ["CMD", "node", "--import", "tsx", "scripts/check-market-data.ts"]
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 3
+
+  paper-worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/server/jobs/paper-worker.job.ts"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "new (require('ioredis'))(process.env.REDIS_URL).ttl('paper-worker:heartbeat').then(t=>process.exit(t>0?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:
+  redis-data:

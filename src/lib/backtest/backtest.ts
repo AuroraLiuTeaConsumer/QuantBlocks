@@ -1,3 +1,4 @@
+import type { CustomGraphBatch } from "../indicators/custom-node";
 import type { StrategyGraph } from "../strategy/graphTypes";
 import {
   compileGraph,
@@ -37,6 +38,7 @@ export interface Candle {
 // ---------------------------------------------------------------------------
 
 export interface BacktestConfig {
+  customIndicators?: CustomGraphBatch;
   initialCapital: number;
   feeBps: number;          // taker fee in basis points (e.g. 5 = 0.05%)
   /**
@@ -115,6 +117,7 @@ export function runBacktest(
   if (!compiled.ok) {
     throw new Error(compiled.errors.map((e) => e.message).join("; "));
   }
+  compiled.value.customIndicators = config.customIndicators;
   const stepOpts = { slippageBps: config.slippageBps };
   return simulate(
     (bar, state) => step(compiled.value, bar, state, stepOpts),

@@ -24,6 +24,8 @@ model Strategy {
   /// holds many instruments at once, so it cannot run through the
   /// single-instrument path the other two share.
   language    String        @default("graph")
+  /// Snapshots of attached custom Python indicators (copied, not linked).
+  customIndicators Json @default("[]")
   /// User-authored Python source. Only meaningful when language = "python".
   pythonCode  String?
   /// Registry key of the portfolio strategy, e.g. "betting-against-beta".
@@ -146,4 +148,12 @@ model IngestionJob {
 
   @@index([status])
   @@index([exchange, symbol, dataType, startTime])
+}
+
+/// Reusable Python indicator source. Strategies embed snapshots on attachment.
+model CustomIndicator {
+  id String @id
+  definition Json
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
 }

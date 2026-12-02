@@ -1,5 +1,7 @@
 "use client";
 
+import { useT } from "@/lib/i18n/I18nProvider";
+
 import { useEffect, useRef, useState } from "react";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import type {
@@ -24,6 +26,7 @@ type AiBuilderPanelProps = {
   strategyId?: string;
   open: boolean;
   onClose: () => void;
+  onPython: (code:string)=>void;
   onDraft: (graph: StrategyGraph) => void;
   onError: (message: string) => void;
   canvasGraph?: StrategyGraph;
@@ -60,7 +63,8 @@ function createInitialConversation(): AIBuilderConversation {
 // Component
 // ---------------------------------------------------------------------------
 
-export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, canvasGraph }: AiBuilderPanelProps) {
+export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, onError, canvasGraph }: AiBuilderPanelProps) {
+  const t = useT();
   const [conversation, setConversation] = useState<AIBuilderConversation>(createInitialConversation);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -69,9 +73,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, ca
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  // Tracks whether we have already seeded the draft from canvasGraph this session.
-  // Reset to false each time the panel closes so re-opening a new session can import again.
-  const sessionInitialized = useRef(false);
+  const importedGraph = useRef<string | null>(null);
 
   // Auto-scroll to latest message
   useEffect(() => {
@@ -89,14 +91,12 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, ca
   // draft from the existing graph and skip straight to revision mode.
   useEffect(() => {
     if (!open) {
-      sessionInitialized.current = false; // reset so next open can re-import
       return;
     }
-    if (sessionInitialized.current) return;
-
-    if (!canvasGraph || canvasGraph.nodes.length === 0) return;
-
-    sessionInitialized.current = true;
+    const revision=JSON.stringify(canvasGraph??null);
+    if(revision===importedGraph.current)return;
+    importedGraph.current=revision;
+    if (!canvasGraph?.nodes.length){setConversation(createInitialConversation());return;}
 
     const importedDraft = graphToStrategyDraft(canvasGraph);
     const revisionWelcome: AIBuilderMessage = {
@@ -234,7 +234,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, ca
   // previously left the button permanently disabled despite a ready draft.
   const canGenerate = isDraftReady(conversation.draft);
 
-  const handleGenerateGraph = async () => {
+  const handleGenerateGraph = async (format:"graph"|"python") => {
     if (!canGenerate || isGenerating) return;
 
     setApiError(null);
@@ -244,7 +244,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, ca
       const res = await fetch("/api/ai/builder/generate-graph", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ strategyId, draft: conversation.draft }),
+        body: JSON.stringify({ strategyId, format, draft: conversation.draft }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -256,6 +256,7 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, ca
         return;
       }
 
+      if(format==="python"){onPython(data.pythonCode);onClose();return;}
       const { graph } = data as { graph: unknown; warnings: string[] };
       if (!graph || typeof graph !== "object") {
         setApiError("Server returned an invalid graph.");
@@ -379,11 +380,12 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onError, ca
         <div ref={messagesEndRef} />
       </div>
 
+      <button type="button" className="desk-button mx-4" disabled={!canGenerate||isGenerating} onClick={()=>handleGenerateGraph("python")}>{t("Generate Python")}</button>
       {/* Generate Graph button */}
       <div className="shrink-0 px-4 py-2">
         <button
           type="button"
-          onClick={handleGenerateGraph}
+          onClick={()=>handleGenerateGraph("graph")}
           disabled={!canGenerate || isGenerating}
           title={canGenerate ? "Generate the strategy canvas graph" : "Complete the draft to enable"}
           className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"

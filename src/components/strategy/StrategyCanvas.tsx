@@ -29,6 +29,7 @@ function persistGraph(
   edges: Edge[]
 ): Promise<Response> {
   const payload = {
+    language: "graph",
     nodes: nodes.map((n) => ({
       id: n.id,
       type: n.type,
@@ -63,6 +64,7 @@ function FlowCanvas({
   initialNodes,
   initialEdges,
   onSaveSuccess,
+  flushRef,
   onSaveError,
   onSavingChange,
   saveRequestKey,
@@ -70,7 +72,8 @@ function FlowCanvas({
   strategyId: string;
   initialNodes: StrategyNode[];
   initialEdges: StrategyEdge[];
-  onSaveSuccess?: () => void;
+  flushRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
+  onSaveSuccess?: (graph: import("@/lib/strategy/graphTypes").StrategyGraph) => void;
   onSaveError?: (message: string) => void;
   onSavingChange?: (saving: boolean) => void;
   saveRequestKey?: number;
@@ -89,7 +92,10 @@ function FlowCanvas({
   const hasUserChangedRef = useRef(false);
   const lastSaveRequestKeyRef = useRef(saveRequestKey ?? -1);
 
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const save = useCallback(async () => {
+    hasUserChangedRef.current = false;
+    const task = queue.current.then(async () => {
     setSaving(true);
     try {
       const res = await persistGraph(strategyId, nodes, edges);
@@ -99,15 +105,27 @@ function FlowCanvas({
           ? body.details.map((e: { message?: string }) => e.message).join("; ")
           : body.error ?? "Save failed";
         onSaveError?.(message);
-        return;
+        return false;
       }
-      onSaveSuccess?.();
+      onSaveSuccess?.(await res.json());
+      return true;
     } catch (err) {
       onSaveError?.(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
-    }
+      return false;
+    } finally { setSaving(false); }
+    });
+    queue.current=task;
+    return task;
   }, [strategyId, nodes, edges, onSaveSuccess, onSaveError]);
+
+  useEffect(() => {
+    if(!flushRef)return;
+    flushRef.current=async()=>{
+      if(autosaveTimerRef.current)clearTimeout(autosaveTimerRef.current);
+      return save();
+    };
+    return ()=>{flushRef.current=null;};
+  },[flushRef,save]);
 
   useEffect(() => {
     if (!hasUserChangedRef.current) return;
@@ -132,31 +150,9 @@ function FlowCanvas({
     const key = saveRequestKey ?? -1;
     if (key !== lastSaveRequestKeyRef.current && key >= 0) {
       lastSaveRequestKeyRef.current = key;
-      (async () => {
-        setSaving(true);
-        try {
-          const res = await persistGraph(
-            strategyId,
-            initialNodes as Node[],
-            initialEdges as Edge[]
-          );
-          if (!res.ok) {
-            const body = await res.json().catch(() => ({}));
-            const message = body.details?.length
-              ? body.details.map((e: { message?: string }) => e.message).join("; ")
-              : body.error ?? "Save failed";
-            onSaveError?.(message);
-            return;
-          }
-          onSaveSuccess?.();
-        } catch (err) {
-          onSaveError?.(err instanceof Error ? err.message : "Save failed");
-        } finally {
-          setSaving(false);
-        }
-      })();
+      void save();
     }
-  }, [saveRequestKey, strategyId, initialNodes, initialEdges, onSaveSuccess, onSaveError]);
+  }, [saveRequestKey, save]);
 
   const onNodesChangeWithDirty = useCallback(
     (changes: Parameters<typeof onNodesChange>[0]) => {
@@ -244,7 +240,8 @@ export function StrategyCanvas(props: {
   strategyId: string;
   initialNodes: StrategyNode[];
   initialEdges: StrategyEdge[];
-  onSaveSuccess?: () => void;
+  flushRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
+  onSaveSuccess?: (graph: import("@/lib/strategy/graphTypes").StrategyGraph) => void;
   onSaveError?: (message: string) => void;
   onSavingChange?: (saving: boolean) => void;
   saveRequestKey?: number;

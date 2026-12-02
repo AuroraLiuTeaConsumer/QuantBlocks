@@ -171,6 +171,10 @@ export const dictionaries: Record<Lang, Record<string, string>> = {
     "action.addStrategy": "+ Stratégie",
   },
   zh: {
+    "Generate Python": "生成 Python",
+    "Edit rule parameters in build_strategy(qb), then save to sync the graph.": "在 build_strategy(qb) 中编辑规则参数，保存后即可同步逻辑图。",
+    "This Python source cannot be represented as a graph. Your code is preserved.": "此 Python 源码无法转换为逻辑图。原代码已保留。",
+
     "nav.portfolio": "投资组合",
     "nav.strategies": "策略",
     "nav.crossMarket": "跨市场",

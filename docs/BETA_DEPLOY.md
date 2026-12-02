@@ -21,14 +21,14 @@ umask 077
 )
 qb() { docker compose --env-file .env.beta -f compose.beta.yml "$@"; }
 qb config -q
-qb build web
+qb build web python-runner
 qb up -d --no-build --wait --wait-timeout 360
 qb ps -a
 ```
 
 每次打开新终端后，进入安装目录，重新定义上述 qb 函数。构建需要访问系统软件源、npm、镜像仓库和 Prisma 引擎下载地址。容器启动顺序为数据库健康、Prisma 与行情表迁移成功、Web 与两个后台进程启动。migrate 退出码应为 0。查看错误用 `qb logs --tail=100 migrate web market-data paper-worker`。
 
-如开放 AI Builder，在 .env.beta 增加 ANTHROPIC_API_KEY 并执行 `qb up -d --no-build web`。先设置供应商费用额度并实际生成一次草稿。生产环境关闭用户 Python 执行，首批使用图形策略和内置组合。
+如开放 AI Builder，在 .env.beta 增加 ANTHROPIC_API_KEY 并执行 `qb up -d --no-build web`。先设置供应商费用额度并实际生成一次草稿。单市场规则由 Python 计算交易信号。手写 Python 与自定义指标通过 Unix 套接字送到隔离的 python-runner，Web 和 paper-worker 均需挂载 python-socket。首次升级此版本时一起更新这些服务。
 
 ## 预热与验收
 

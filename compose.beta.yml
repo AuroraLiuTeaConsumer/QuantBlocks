@@ -52,12 +52,38 @@ services:
       postgres: {condition: service_healthy}
     command: ["sh", "-ec", "./node_modules/.bin/prisma migrate deploy && npm run setup:timescale"]
 
+  python-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 12
+    mem_limit: 768m
+    cpus: 1
+    tmpfs: ["/tmp:size=134217728,mode=1777"]
+    volumes: ["python-socket:/run/qb"]
+    healthcheck:
+      test: ["CMD","test","-S","/run/qb/python.sock"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   web:
     <<: *app
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      python-runner: {condition: service_healthy}
+    volumes: ["python-socket:/run/qb:ro"]
     ports:
       - "127.0.0.1:${QB_WEB_PORT:-3000}:3000"
     environment:
       <<: *app-env
+      QB_PYTHON_SOCKET: /run/qb/python.sock
       QUANTBLOCKS_API_KEY: ${QUANTBLOCKS_API_KEY:?set a random API key}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     healthcheck:
@@ -78,6 +104,14 @@ services:
 
   paper-worker:
     <<: *app
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      python-runner: {condition: service_healthy}
+    volumes: ["python-socket:/run/qb:ro"]
+    environment:
+      <<: *app-env
+      QB_PYTHON_SOCKET: /run/qb/python.sock
     command: ["node", "--import", "tsx", "src/server/jobs/paper-worker.job.ts"]
     healthcheck:
       test: ["CMD", "node", "-e", "new (require('ioredis'))(process.env.REDIS_URL).ttl('paper-worker:heartbeat').then(t=>process.exit(t>0?0:1))"]
@@ -86,5 +120,6 @@ services:
       retries: 3
 
 volumes:
+  python-socket:
   pgdata:
   redis-data:

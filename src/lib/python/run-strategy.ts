@@ -18,6 +18,7 @@
 import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { spawn } from "node:child_process";
 import path from "node:path";
+import {isolatedJob} from "./isolated";
 import type { Action } from "@/lib/strategy/engine";
 import type { Candle } from "@/lib/backtest/backtest";
 
@@ -38,7 +39,7 @@ export function pythonInterpreter(): string {
 }
 
 export function pythonEnabled(): boolean {
-  return (
+  return !!process.env.QB_PYTHON_SOCKET || (
     process.env.QUANTBLOCKS_ENABLE_PYTHON === "1" &&
     process.env.NODE_ENV !== "production"
   );
@@ -202,6 +203,8 @@ export async function runPythonStrategy(
 }
 
 export function execRunner(payload: string, timeoutMs: number, runner = RUNNER): Promise<string> {
+  const socket=process.env.QB_PYTHON_SOCKET;
+  if(socket && (runner===RUNNER || path.basename(runner)==="research_runner.py"))return isolatedJob(socket,runner===RUNNER?"strategy":"research",payload,timeoutMs);
   return new Promise((resolve, reject) => {
     // -I isolates the interpreter: no user site-packages, no cwd on sys.path,
     // no PYTHON* env influence. Installed libraries (numpy, pandas) still

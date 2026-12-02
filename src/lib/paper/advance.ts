@@ -1,7 +1,8 @@
-import { prepareCustomGraph } from "@/lib/indicators/prepare-graph";
+import { ruleSignals } from "@/lib/python/rule-signals";
+import { readPythonRules } from "@/lib/python/read-rules";
 import { customIndicatorsSchema, type CustomIndicator } from "@/lib/indicators/custom-schema";
 import { prisma } from "@/lib/prisma";
-import { compileGraph, step, stepSignals, createInitialState } from "@/lib/strategy/engine";
+import { stepSignals, createInitialState } from "@/lib/strategy/engine";
 import type { Action, EngineState, Bar } from "@/lib/strategy/engine";
 import { runPythonStrategy } from "@/lib/python/run-strategy";
 import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
@@ -191,18 +192,17 @@ export async function advanceSession(
       return { kind: "noop" };
     }
 
-    const graph: StrategyGraph = {
+    const storedGraph: StrategyGraph = {
       nodes: session.strategy.nodes as StrategyGraph["nodes"],
       edges: session.strategy.edges as StrategyGraph["edges"],
     };
     const isPython = session.strategy.language === "python";
 
-    // Graph strategies compile up front; Python strategies produce their
-    // orders for this batch in one call before the bar loop.
-    let compiled: ReturnType<typeof compileGraph> | null = null;
-    let pySignals: Action[][] | null = null;
-
-    if (isPython) {
+    const rules = isPython ? await readPythonRules(session.strategy.pythonCode ?? "") : storedGraph;
+    const graph = rules ?? {nodes:[],edges:[]};
+    let batch: Awaited<ReturnType<typeof ruleSignals>> | undefined;
+    let pySignals: Action[][] | null;
+    if (!rules) {
       const code = session.strategy.pythonCode;
       if (!code || !code.trim()) {
         return { kind: "skipped", reason: "python-error", message: "This strategy has no Python code." };
@@ -225,16 +225,10 @@ export async function advanceSession(
       // No history window yet — leave the cursor alone and retry next poll.
       if (!pySignals) return { kind: "noop" };
     } else {
-      compiled = compileGraph(graph);
-      if (!compiled.ok) {
-        return { kind: "skipped", reason: "compile-error", errors: compiled.errors };
-      }
-    }
-
-    if (compiled?.ok) {
       try {
-        compiled.value.customIndicators = await prepareCustomGraph(graph, filteredBars.map(b => ({time:b.openTime.toISOString(),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume ?? 0})), (session.engineState as unknown as EngineState | null)?.indicators.generic ?? {}, TIMEFRAME_MS[session.timeframe as Timeframe], cursorMs);
-      } catch (e) { return {kind:"skipped",reason:"python-error",message:e instanceof Error ? e.message : "Custom indicator execution failed"}; }
+        batch = await ruleSignals(rules, filteredBars.map(b=>({...b,time:b.openTime.toISOString(),volume:b.volume??0})),TIMEFRAME_MS[session.timeframe as Timeframe],(session.engineState as unknown as EngineState|null)??undefined,cursorMs);
+        pySignals=batch.actions;
+      } catch(e){return {kind:"skipped",reason:"python-error",message:e instanceof Error?e.message:String(e)};}
     }
 
     // Collect indicator node descriptors once per advance call so we can
@@ -274,11 +268,9 @@ export async function advanceSession(
       newBarCursor = rb.openTime;
 
       const previousEquity = engineState.equity;
-      const result =
-        pySignals !== null
-          ? stepSignals(bar, engineState, pySignals[barIdx] ?? [])
-          : step((compiled as { ok: true; value: import("@/lib/strategy/engine").ExecutableGraph }).value, bar, engineState);
+      const result = stepSignals(bar,engineState,pySignals[barIdx]);
       engineState = result.state;
+      if(batch) engineState.nodeValues=batch.rows[barIdx];
       engineState.performance = recordPaperBar(
         engineState.performance,
         engineState.initialEquity,
@@ -355,6 +347,7 @@ export async function advanceSession(
       }
     }
 
+    if(batch){engineState.nodeValues=batch.last;engineState.indicators=batch.indicators;engineState.prevBooleans={};engineState.prevSeries={};}
     let unrealizedPnl = 0;
     if (engineState.position) {
       const diff = lastPrice - engineState.position.entryPrice;

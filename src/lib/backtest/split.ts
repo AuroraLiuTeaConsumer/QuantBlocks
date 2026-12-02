@@ -151,6 +151,7 @@ export function runSignalSplitBacktest(
   candles: Candle[],
   config: BacktestConfig = DEFAULT_CONFIG,
   trainFraction: number = DEFAULT_TRAIN_FRACTION,
+  testSignals?: Action[][],
 ): SplitBacktestResult {
   if (signals.length !== candles.length) {
     throw new Error(
@@ -171,7 +172,7 @@ export function runSignalSplitBacktest(
     ...config,
     warmupBars: 0,
   });
-  const test = runSignalBacktest(signals.slice(splitIndex - warmupBars), testCandles, {
+  const test = runSignalBacktest(testSignals ?? signals.slice(splitIndex - warmupBars), testCandles, {
     ...config,
     warmupBars,
   });

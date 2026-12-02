@@ -1,3 +1,4 @@
+import { graphToPython } from "@/lib/strategy/python-source";
 import { aiCustomIndicators } from "@/lib/ai/custom-indicators";
 import { draftToCustomGraph } from "@/lib/ai/custom-graph";
 import { NextRequest, NextResponse } from "next/server";
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({
-    graph,
+    ...(body.format==="python"?{pythonCode:graphToPython(graph)}:{graph}),
     // warnings = converter notes, already seeded with the LLM's own draft.warnings
     // inside draftToStrategyGraph(); draftValidation.warnings = structural checks.
     // Do NOT spread draft.warnings again here or LLM warnings would be duplicated.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CustomIndicatorsContext } from "./CustomIndicatorsContext";
 import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { NodePalette } from "./NodePalette";
@@ -14,7 +14,7 @@ type Props = {
   initialNodes: StrategyNode[];
   initialEdges: StrategyEdge[];
   saveRequestKey: number | undefined;
-  onSaveSuccess: () => void;
+  onSaveSuccess: (graph: import("@/lib/strategy/graphTypes").StrategyGraph) => void;
   onSaveError: (message: string) => void;
   onSavingChange: (saving: boolean) => void;
   onClose: () => void;
@@ -36,6 +36,8 @@ export function GraphEditorOverlay({
   onSavingChange,
   onClose,
 }: Props) {
+  const flushRef=useRef<(()=>Promise<boolean>)|null>(null);
+  const [closing,setClosing]=useState(false);
   const [library,setLibrary] = useState<CustomIndicator[]>([]);
   useEffect(()=>{fetch("/api/indicators/custom").then(r=>r.json()).then(d=>setLibrary(d.indicators ?? [])).catch(()=>{});},[customIndicators]);
   const definitions = [...new Map([...library,...customIndicators].map(d=>[d.id,d])).values()];
@@ -55,7 +57,8 @@ export function GraphEditorOverlay({
         <div className="flex-1" />
         <button
           type="button"
-          onClick={onClose}
+          disabled={closing}
+          onClick={async()=>{setClosing(true);try{if(await flushRef.current?.())onClose();}finally{setClosing(false);}}}
           className="px-3.5 py-1.5 rounded-md bg-accent text-white text-[12px] font-semibold hover:brightness-95 transition-all"
         >
           Done
@@ -69,6 +72,7 @@ export function GraphEditorOverlay({
           strategyId={strategyId}
           initialNodes={initialNodes}
           initialEdges={initialEdges}
+          flushRef={flushRef}
           saveRequestKey={saveRequestKey}
           onSaveSuccess={onSaveSuccess}
           onSaveError={onSaveError}

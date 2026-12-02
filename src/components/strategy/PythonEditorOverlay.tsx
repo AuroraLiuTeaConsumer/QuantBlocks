@@ -1,5 +1,7 @@
 "use client";
 
+import { useT } from "@/lib/i18n/I18nProvider";
+
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -101,6 +103,7 @@ export function PythonEditorOverlay({
   onSave,
   onClose,
 }: Props) {
+  const t = useT();
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [helpOpen, setHelpOpen] = useState(true);
 
@@ -178,6 +181,7 @@ export function PythonEditorOverlay({
         </button>
       </header>
 
+      {code.includes("def build_strategy(") && <p className="px-4 py-2 text-xs text-ink-2">{t("Edit rule parameters in build_strategy(qb), then save to sync the graph.")}</p>}
       {error && (
         <div className="shrink-0 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
           {error}

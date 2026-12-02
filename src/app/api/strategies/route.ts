@@ -1,3 +1,5 @@
+import {readPythonRules} from "@/lib/python/read-rules";
+import { graphSource } from "@/lib/strategy/python-source";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP } from "@/lib/market-data/types";
@@ -73,6 +75,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  let synced;
+  if(language!=="cross_market"){
+    if(pythonCode!=null && typeof pythonCode!=="string")return NextResponse.json({error:"Invalid Python source"},{status:400});
+    try {synced=language==="python"?{pythonCode:pythonCode??"",...(await readPythonRules(pythonCode??"")??{nodes:[],edges:[]})}:graphSource(nodes??[],edges??[]);}
+    catch{return NextResponse.json({error:"Invalid strategy rules"},{status:400});}
+  }
   const strategy = await prisma.strategy.create({
     data: {
       name,
@@ -85,6 +93,7 @@ export async function POST(req: NextRequest) {
       edges: edges ?? [],
       language: language ?? "graph",
       pythonCode: typeof pythonCode === "string" ? pythonCode : null,
+      ...(synced ? JSON.parse(JSON.stringify(synced)) : {}),
       crossMarketKind: crossMarket ? crossMarket.kind : null,
       // Prisma's Json input type does not accept a bare Record, so the
       // validated objects are passed through a JSON round-trip.

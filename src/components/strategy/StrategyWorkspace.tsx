@@ -1,5 +1,7 @@
 "use client";
 
+import { useT } from "@/lib/i18n/I18nProvider";
+
 import { IndicatorLibrary } from "./IndicatorLibrary";
 import { ResearchChart } from "./ResearchChart";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
@@ -10,8 +12,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AiBuilderPanel } from "./AiBuilderPanel";
 import { StrategyLogicPanel } from "./StrategyLogicPanel";
-import { GraphEditorOverlay } from "./GraphEditorOverlay";
-import { PythonEditorOverlay, PYTHON_TEMPLATE } from "./PythonEditorOverlay";
+import dynamic from "next/dynamic";
+const GraphEditorOverlay=dynamic(()=>import("./GraphEditorOverlay").then(m=>m.GraphEditorOverlay),{ssr:false});
+import { graphToPython, pythonToGraph } from "@/lib/strategy/python-source";
+import { PythonEditorOverlay } from "./PythonEditorOverlay";
 import { BacktestPanel } from "./BacktestPanel";
 import { PaperTradingPanel } from "./PaperTradingPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -41,6 +45,7 @@ export type StrategyWorkspaceStrategy = {
 const emptyGraph: StrategyGraph = { nodes: [], edges: [] };
 
 function parseStrategyGraph(strategy: StrategyWorkspaceStrategy): StrategyGraph {
+  if(strategy.language==="python" && !strategy.pythonCode?.includes("build_strategy"))return emptyGraph;
   const parsed = StrategyGraphSchema.safeParse({
     nodes: strategy.nodes,
     edges: strategy.edges,
@@ -145,9 +150,11 @@ function TimeframeStrip({
 }
 
 export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStrategy }) {
+  const t = useT();
   const router = useRouter();
   const [pythonRequestKey, setPythonRequestKey] = useState(0);
   const [indicatorLibraryOpen, setIndicatorLibraryOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
   const [attachedIndicators, setAttachedIndicators] = useState(() => customIndicatorsSchema.parse(strategy.customIndicators ?? []));
   const isCrossMarket = strategy.language === "cross_market";
@@ -162,6 +169,9 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const [isCanvasSaving, setIsCanvasSaving] = useState(false);
   const [hasPendingApply, setHasPendingApply] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>("backtest");
+  const pythonEditedRef = useRef(false);
+  const savedPythonRef=useRef(strategy.pythonCode??"");
+  const savedGraphRef=useRef<StrategyGraph|null>(null);
   const [graphEditorOpen, setGraphEditorOpen] = useState(false);
   const [language, setLanguage] = useState(strategy.language ?? "graph");
   const [pythonCode, setPythonCode] = useState(strategy.pythonCode ?? "");
@@ -185,7 +195,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const parsedFromServer = useMemo(
     () => parseStrategyGraph(strategy),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [strategy.nodes, strategy.edges]
+    [strategy.nodes, strategy.edges, strategy.language, strategy.pythonCode]
   );
 
   const displayGraph = appliedGraph ?? parsedFromServer;
@@ -201,41 +211,16 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     if (isCanvasSaving) setSaveStatus("saving");
   }, [isCanvasSaving]);
 
-  const prevGraphRef = useRef<StrategyGraph | null>(null);
-  const pendingApplyRef = useRef(false);
-  const pendingSaveRef = useRef(false);
-
-  const handleApplyDraft = () => {
-    if (!draftGraph) return;
-    setSaveError(null);
-    prevGraphRef.current = displayGraph;
-    setAppliedGraph(draftGraph);
-    setDraftGraph(null);
+  const handleApplyDraft = async () => {
+    if(!draftGraph)return;
     setHasPendingApply(true);
-    if (graphEditorOpen) {
-      // Canvas already mounted — bumping the key now delivers the save request.
-      setSaveRequestKey((k) => (k ?? 0) + 1);
-    } else {
-      // Canvas is unmounted. If we bump the key in the same render that opens
-      // the overlay, the freshly-mounted StrategyCanvas initializes its
-      // lastSaveRequestKeyRef to the already-incremented value and never fires
-      // the save (hasPendingApply would stick, blocking Run). Instead, open the
-      // overlay first and defer the key bump until the canvas has mounted with
-      // the OLD key as its baseline.
-      pendingApplyRef.current = true;
-      setGraphEditorOpen(true);
-    }
+    try {
+      await persistStrategy({...draftGraph,language:"graph"});
+      setAppliedGraph(draftGraph);setPythonCode(graphToPython(draftGraph));setLanguage("graph");
+      setDraftGraph(null);setSaveError(null);setSaveStatus("saved");
+    }catch(e){setSaveError(e instanceof Error?e.message:String(e));}
+    finally{setHasPendingApply(false);}
   };
-
-  // Deliver deferred saves once the overlay (and StrategyCanvas) mounts.
-  // Covers both apply-draft and the header Save button when the editor was closed.
-  useEffect(() => {
-    if (graphEditorOpen && (pendingApplyRef.current || pendingSaveRef.current)) {
-      pendingApplyRef.current = false;
-      pendingSaveRef.current = false;
-      setSaveRequestKey((k) => (k ?? 0) + 1);
-    }
-  }, [graphEditorOpen]);
 
   const handleCancelDraft = () => setDraftGraph(null);
 
@@ -249,21 +234,29 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(data.error ?? `Save failed (${res.status})`);
     }
+    return await res.json() as StrategyWorkspaceStrategy;
   };
 
   const handleSavePython = async () => {
-    if (pythonSaving) return;
+    if (pythonSaving) return false;
     setPythonSaving(true);
     setPythonError(null);
     setSaveStatus("saving");
     try {
-      await persistStrategy({ language: "python", pythonCode });
+      const saved=await persistStrategy({ language: "python", pythonCode });
+      const graph=pythonToGraph(pythonCode) ?? (Array.isArray(saved.nodes) && saved.nodes.length ? parseStrategyGraph(saved):null);
+      savedPythonRef.current=pythonCode;
+      setAppliedGraph(graph??emptyGraph);
+      setSaveError(graph ? null : t("This Python source cannot be represented as a graph. Your code is preserved."));
       setLanguage("python");
+      setPythonError(graph? null : t("This Python source cannot be represented as a graph. Your code is preserved."));
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus("idle"), 2500);
+      return true;
     } catch (e) {
       setPythonError(e instanceof Error ? e.message : "Save failed");
       setSaveStatus("error");
+      return false;
     } finally {
       setPythonSaving(false);
     }
@@ -275,26 +268,16 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
    * back and forth never discards either one.
    */
   const handleLanguageChange = async (next: "graph" | "python") => {
-    if (next === language) return;
-    const previous = language;
-    setLanguage(next);
-    setSaveError(null);
-    setSaveStatus("saving");
-    try {
-      const seeded = next === "python" && !pythonCode.trim();
-      if (seeded) setPythonCode(PYTHON_TEMPLATE);
-      await persistStrategy({
-        language: next,
-        ...(seeded ? { pythonCode: PYTHON_TEMPLATE } : {}),
-      });
-      setSaveStatus("saved");
-      setTimeout(() => setSaveStatus("idle"), 2500);
-      if (next === "python") setPythonEditorOpen(true);
-    } catch (e) {
-      setLanguage(previous);
-      setSaveError(e instanceof Error ? e.message : "Failed to switch language");
-      setSaveStatus("error");
+    if(next==="python"){
+      if(language!=="python" && (!pythonCode || pythonCode===savedPythonRef.current))setPythonCode(graphToPython(displayGraph));
+      setPythonEditorOpen(true);return;
     }
+    if(language==="python"){
+      const graph=pythonToGraph(pythonCode) ?? (pythonCode===savedPythonRef.current && pythonCode.includes("build_strategy") && displayGraph.nodes.length ? displayGraph:null);
+      if(!graph){setSaveError(t("This Python source cannot be represented as a graph. Your code is preserved."));return;}
+      setAppliedGraph(graph);
+    }
+    setGraphEditorOpen(true);
   };
 
   const handleTimeframeChange = async (newTf: string) => {
@@ -374,7 +357,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const onSaveSuccess = () => {
     if (isCrossMarket) router.refresh();
     setSaveError(null);
-    prevGraphRef.current = null;
+
     setHasPendingApply(false);
     setSaveStatus("saved");
     setTimeout(() => setSaveStatus("idle"), 2500);
@@ -382,10 +365,6 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
 
   const onSaveError = (msg: string) => {
     setSaveError(msg);
-    if (prevGraphRef.current) {
-      setAppliedGraph(prevGraphRef.current);
-      prevGraphRef.current = null;
-    }
     setHasPendingApply(false);
     setSaveStatus("error");
   };
@@ -449,11 +428,10 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
               if (graphEditorOpen) {
                 // Canvas is mounted — deliver the save immediately.
                 setSaveRequestKey((k) => (k ?? 0) + 1);
+              } else if(language==="python") {
+                void handleSavePython();
               } else {
-                // Canvas is unmounted inside the closed overlay. Open the overlay
-                // first; the useEffect above will bump the key once it mounts.
-                pendingSaveRef.current = true;
-                setGraphEditorOpen(true);
+                void persistStrategy({...displayGraph,language:"graph"}).then(onSaveSuccess).catch(e=>onSaveError(e.message));
               }
             }}
             className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3.5 py-1.5 text-[12px] font-semibold text-ink-2 transition hover:bg-surface-alt"
@@ -563,6 +541,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       )}
 
       <div className="flex flex-wrap shrink-0 gap-3 border-b border-line px-4 py-2 text-xs">
+        {!isCrossMarket && <button aria-expanded={builderOpen} onClick={() => setBuilderOpen(v => !v)} className="rounded-md border border-line px-3 py-2 font-semibold">AI Builder</button>}
         <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md bg-accent px-3 py-2 font-semibold text-white">＋ Create indicator · Python / AI</button>
         <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md border border-line px-3 py-2">Indicator library ({attachedIndicators.length})</button>
         {isCrossMarket && <button disabled={paperSessionBusy} title={paperSessionBusy ? "Stop paper trading before editing Python strategy" : "Open the multi-market Python editor"} onClick={() => setPythonRequestKey(k=>k+1)} className="rounded-md border border-accent px-3 py-2 font-semibold text-accent disabled:opacity-50">Edit Python strategy</button>}
@@ -610,29 +589,30 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         </div>
 
         {/* Right rail */}
-        <div className="w-[440px] shrink-0 border-l border-line bg-surface flex flex-col min-h-0">
+        <div className={`w-[440px] shrink-0 border-l border-line bg-surface flex-col min-h-0 ${builderOpen ? "flex" : "hidden"}`}>
           {/* AI Builder — always open, fills available height */}
           <div className="flex-1 min-h-0 overflow-hidden">
             <ErrorBoundary label="AI Builder">
               <AiBuilderPanel
                 strategyId={strategy.id}
-                open={true}
-                onClose={() => {}}
+                open={builderOpen}
+                onClose={() => setBuilderOpen(false)}
                 onDraft={(g) => setDraftGraph(g)}
+                onPython={(code)=>{pythonEditedRef.current=true;setPythonCode(code);setPythonEditorOpen(true);}}
                 onError={setSaveError}
                 canvasGraph={displayGraph}
               />
             </ErrorBoundary>
           </div>
           {/* Strategy Logic Panel — collapsible, at bottom */}
-          <StrategyLogicPanel
+          {builderOpen && <StrategyLogicPanel
             graph={displayGraph}
             onEdit={() =>
               language === "python"
                 ? setPythonEditorOpen(true)
                 : setGraphEditorOpen(true)
             }
-          />
+          />}
         </div>
       </div>
 
@@ -647,10 +627,10 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           initialNodes={initialNodes}
           initialEdges={initialEdges}
           saveRequestKey={saveRequestKey}
-          onSaveSuccess={onSaveSuccess}
+          onSaveSuccess={(graph) => {savedGraphRef.current={nodes:graph.nodes,edges:graph.edges};savedPythonRef.current=graphToPython(graph);setPythonCode(savedPythonRef.current);setLanguage("graph");onSaveSuccess();}}
           onSaveError={onSaveError}
           onSavingChange={setIsCanvasSaving}
-          onClose={() => setGraphEditorOpen(false)}
+          onClose={() => {setGraphEditorOpen(false);if(savedGraphRef.current)setAppliedGraph(savedGraphRef.current);savedGraphRef.current=null;}}
         />
       )}
 
@@ -660,9 +640,17 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           code={pythonCode}
           saving={pythonSaving}
           error={pythonError}
-          onChange={setPythonCode}
+          onChange={(code) => {
+            pythonEditedRef.current = true;
+            setPythonCode(code);
+          }}
           onSave={handleSavePython}
-          onClose={() => setPythonEditorOpen(false)}
+          onClose={async () => {
+            if (pythonSaving) return;
+            if (pythonEditedRef.current && pythonCode !== savedPythonRef.current && !(await handleSavePython())) return;
+            pythonEditedRef.current = false;
+            setPythonEditorOpen(false);
+          }}
         />
       )}
     </div>

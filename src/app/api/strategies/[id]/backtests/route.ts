@@ -1,9 +1,10 @@
-import { prepareCustomGraph } from "@/lib/indicators/prepare-graph";
+import { ruleSignals } from "@/lib/python/rule-signals";
+import { readPythonRules } from "@/lib/python/read-rules";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateGraph } from "@/lib/strategy/validator";
-import { runBacktest, runSignalBacktest, DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import { runSignalBacktest, DEFAULT_CONFIG } from "@/lib/backtest/backtest";
 import {
   runPythonStrategy,
   PythonDisabledError,
@@ -11,12 +12,12 @@ import {
 } from "@/lib/python/run-strategy";
 import type { Action } from "@/lib/strategy/engine";
 import {
-  runSplitBacktest,
   runSignalSplitBacktest,
   canSplit,
   splitIndexFor,
   MIN_SEGMENT_BARS,
   DEFAULT_TRAIN_FRACTION,
+  DEFAULT_WARMUP_BARS,
 } from "@/lib/backtest/split";
 import type { SplitSegment } from "@/lib/backtest/split";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
@@ -242,17 +243,16 @@ export async function POST(
     let pythonSignals: Action[][] | null = null;
     let pythonStdout = "";
     let pythonWarnings: string[] = [];
-    if (isPython) {
+    const rules = isPython ? await readPythonRules(strategy.pythonCode ?? "") : graph;
+    if (!rules) {
       const py = await runPythonStrategy(strategy.pythonCode as string, candles, {indicators: customIndicatorsSchema.parse(strategy.customIndicators ?? [])});
       pythonSignals = py.actions;
       pythonStdout = py.stdout;
       pythonWarnings = py.warnings;
     }
 
-    if (!isPython) Object.assign(runConfig, { customIndicators: await prepareCustomGraph(graph, candles, {}, runConfig.timeframeMs) });
-    const result = pythonSignals
-      ? runSignalBacktest(pythonSignals, candles, runConfig)
-      : runBacktest(graph, candles, runConfig);
+    else pythonSignals = (await ruleSignals(rules, candles, runConfig.timeframeMs)).actions;
+    const result = runSignalBacktest(pythonSignals, candles, runConfig);
 
     // ── In-sample / out-of-sample segments ────────────────────────────────
     // Scored independently of the full-period run above, which stays the
@@ -262,9 +262,9 @@ export async function POST(
 
     if (wantSplit) {
       if (canSplit(candles.length, trainFraction)) {
-        const split = pythonSignals
-          ? runSignalSplitBacktest(pythonSignals, candles, runConfig, trainFraction)
-          : runSplitBacktest(graph, candles, runConfig, trainFraction);
+        const start=Math.max(0,splitIndexFor(candles.length,trainFraction)-DEFAULT_WARMUP_BARS);
+        const testSignals=rules && start>0?(await ruleSignals(rules,candles.slice(start),runConfig.timeframeMs)).actions:undefined;
+        const split = runSignalSplitBacktest(pythonSignals, candles, runConfig, trainFraction,testSignals);
         splitLog = {
           trainFraction: split.trainFraction,
           splitTime: split.splitTime,

@@ -1,3 +1,5 @@
+import {readPythonRules} from "@/lib/python/read-rules";
+import { graphSource } from "@/lib/strategy/python-source";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -91,7 +93,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   // whenever the strategy is (or becomes) a cross-market one: the three fields
   // only make sense together, so validating them in isolation would let an
   // inconsistent trio be saved.
-  const effectiveLanguage = language ?? existing.language;
+  const effectiveLanguage = language ?? (pythonCode!==undefined ? "python" : existing.language);
   const touchesCrossMarket =
     customIndicators !== undefined || crossMarketKind !== undefined || strategyParams !== undefined || universe !== undefined;
 
@@ -110,6 +112,16 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   }
 
+  let synced;
+  if(effectiveLanguage!=="cross_market" && (pythonCode!==undefined || nodes!==undefined || edges!==undefined || language!==undefined)){
+    if(language==="graph" && existing.language==="python" && nodes===undefined && !(await readPythonRules(existing.pythonCode??"")))
+      return NextResponse.json({error:"This Python source cannot be represented as a graph. Your code is preserved."},{status:422});
+    try {
+      const source=pythonCode ?? (effectiveLanguage==="python" && nodes===undefined && edges===undefined ? existing.pythonCode??undefined : undefined);
+      synced=source===undefined?graphSource(nodes??existing.nodes,edges??existing.edges):{pythonCode:source,...(await readPythonRules(source)??{nodes:[],edges:[]})};
+    }
+    catch {return NextResponse.json({error:"Invalid strategy rules"},{status:400});}
+  }
   const strategy = await prisma.strategy.update({
     where: { id },
     data: {
@@ -118,8 +130,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       ...(timeframe !== undefined && { timeframe }),
       ...(nodes !== undefined && { nodes }),
       ...(edges !== undefined && { edges }),
-      ...(language !== undefined && { language }),
+      ...((language !== undefined || pythonCode!==undefined) && { language:effectiveLanguage }),
       ...(pythonCode !== undefined && { pythonCode }),
+      ...(synced ? JSON.parse(JSON.stringify(synced)) : {}),
       ...(parsedIndicators?.success && { customIndicators: parsedIndicators.data }),
       ...(crossMarket
         ? {

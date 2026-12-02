@@ -74,7 +74,16 @@ const definitions: Record<CrossMarketStrategyKind, CrossMarketStrategyDefinition
   "python-portfolio": {
     kind: "python-portfolio", label: "Python portfolio", description: "Write decide(history) to allocate across selected markets.",
     defaults: pythonPortfolioSchema.parse({code: PORTFOLIO_PYTHON_TEMPLATE}),
-    parseParams: raw => pythonPortfolioSchema.parse(raw),
+    parseParams: raw => {
+      const code = (raw as {code?: unknown} | null)?.code;
+      if (typeof code === "string" && /^def build_portfolio\s*\(/m.test(code))
+        return pythonPortfolioSchema.extend({
+          warmupBars: z.number().int().min(0).max(2000).default(0),
+          maxGrossLeverage: z.number().positive().max(20).default(1),
+          rebalanceEvery: z.number().int().min(1).max(365).default(1),
+        }).parse(raw);
+      return pythonPortfolioSchema.parse(raw);
+    },
     create() { throw new Error("Python portfolios require async preparation"); },
   },
   "custom-portfolio": {

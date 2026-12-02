@@ -1,11 +1,10 @@
-import { createPortfolioStrategy } from "../strategy/cross-market/create";
-import { customWarmup, customPortfolioSchema } from "../strategy/cross-market/custom";
+import { createPortfolioStrategy, resolvePortfolio } from "../strategy/cross-market/create";
+import { portfolioWarmup } from "../strategy/cross-market/warmup";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { loadPanel } from "../backtest/panel";
 import { runCrossMarketBacktest, type CrossMarketResult } from "../backtest/cross-market";
 import { parseCrossMarketConfig } from "../strategy/cross-market/config";
-import { DEFAULT_BETA_CONFIG } from "../strategy/cross-market/beta";
 import { loadStoredUniverse } from "../market-data/universe";
 import { TIMEFRAME_MS, type FundingRate } from "../market-data/types";
 import { getTimescaleRepo } from "../market-data/storage/timescale.repo";
@@ -24,8 +23,10 @@ function stateWithResult(
   state: Omit<CrossMarketPaperState, "checkpoint" | "metrics" | "openPositions" | "costs">,
   result: CrossMarketResult,
 ): CrossMarketPaperState {
+  const {cash, positions, lots, lastMark, pendingWeights, strategyState, totalFees, totalFunding} = result.checkpoint;
   return {
     ...state,
+    resumeBook: JSON.stringify({cash, positions, lots, lastMark, pendingWeights, strategyState, totalFees, totalFunding}),
     checkpoint: result.checkpoint,
     metrics: result.metrics,
     openPositions: result.openPositions,
@@ -74,18 +75,15 @@ export async function startCrossMarketPaper(strategyId: string, raw: unknown) {
     where: { strategyId, status: "running" },
   });
   if (existing) return existing;
-  const config = parseCrossMarketConfig(strategy);
+  const storedConfig = parseCrossMarketConfig(strategy);
+  const config = {...storedConfig, ...await resolvePortfolio(storedConfig.kind, storedConfig.params)};
   const tfMs = TIMEFRAME_MS[config.universe.timeframe];
   const replayFrom = new Date(options.replayFrom ?? Date.now() - 90 * 86_400_000);
   const firstMs = Math.ceil(replayFrom.getTime() / tfMs) * tfMs;
   const closedBoundary = Math.floor(Date.now() / tfMs) * tfMs;
   if (firstMs >= closedBoundary)
     throw new Error("Replay start must be before the latest closed bar.");
-  const beta = { ...DEFAULT_BETA_CONFIG, ...((config.params.beta as object) ?? {}) };
-  const warmup =
-    config.kind === "python-portfolio" ? Math.max(config.universe.minBars, Number(config.params.warmupBars)) : config.kind === "custom-portfolio" ? Math.max(config.universe.minBars, customWarmup(customPortfolioSchema.parse(config.params))) : (config.kind === "equal-weight" || config.kind === "graph-portfolio")
-      ? Math.max(config.universe.minBars, 1)
-      : Math.max(beta.volWindow, beta.corrWindow + beta.corrOverlap) + 1;
+  const warmup = portfolioWarmup(config.kind, config.params, config.universe.minBars);
   const historyFrom = new Date(firstMs - warmup * tfMs);
   const endTime = new Date(firstMs + tfMs);
   const stored = await loadStoredUniverse({ ...config.universe });
@@ -191,7 +189,7 @@ export async function advanceCrossMarketPaper(sessionId: string, stop = false) {
       feeBps: state.feeBps,
       slippageBps: state.slippageBps,
       fundingRates: await funding(state, new Date(origin), endTime),
-      initialState: state.checkpoint,
+      initialState: {...state.checkpoint, ...(state.resumeBook ? JSON.parse(state.resumeBook) : {})},
       endIndex: last,
       finalize: stop,
       retireMissing: false,

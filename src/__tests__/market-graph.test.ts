@@ -118,3 +118,24 @@ it("resolves the generated graph against the catalog and rejects an unselected m
   ).toBe("price");
   expect((await POST(request(["BTC"]))).status).toBe(422);
 });
+
+it("round trips each portfolio model without changing allocation parameters", async () => {
+  const { resolvePortfolio } = await import("../lib/strategy/cross-market/create");
+  const { portfolioSource } = await import("../lib/strategy/cross-market/python-source");
+  const { getCrossMarketStrategy } = await import("../lib/strategy/cross-market/registry");
+  for (const kind of ["equal-weight","betting-against-beta","custom-portfolio"] as const) {
+    const def = getCrossMarketStrategy(kind);
+    const settings = def.parseParams(def.defaults);
+    const graph = graphShape.parse({nodes:[{kind:"portfolio",model:kind,settings,id:"model",x:0,y:0}],edges:[]});
+    const source = portfolioSource(graph);
+    expect(await resolvePortfolio("python-portfolio",{code:source})).toEqual({kind,params:settings});
+    expect(await resolvePortfolio("graph-portfolio",{graph})).toEqual({kind,params:settings});
+  }
+});
+it("declines a partial or lossy graph import without executing the source", async () => {
+  const {readPortfolioSource} = await import("../lib/strategy/cross-market/read-source");
+  const {portfolioSource} = await import("../lib/strategy/cross-market/python-source");
+  expect(await readPortfolioSource("def decide(history):\n    return {}")).toBeNull();
+  expect(await readPortfolioSource(portfolioSource(graph)+"raise Exception('side effect')")).toBeNull();
+  expect(await readPortfolioSource(portfolioSource(graph).replace('"symbol":"BTC"', '"symbol":"BTC","typo":1'))).toBeNull();
+});

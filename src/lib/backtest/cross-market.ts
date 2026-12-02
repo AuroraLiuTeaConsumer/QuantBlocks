@@ -90,7 +90,15 @@ export interface CrossMarketStrategy {
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
+export interface PortfolioFill {
+  time: string;
+  symbol: string;
+  quantity: number;
+  price: number;
+  fee: number;
+}
 export interface CrossMarketConfig {
+  onFill?: (fill: PortfolioFill) => void;
   /** Keep the book open and return a checkpoint for paper replay. */
   finalize?: boolean;
   initialState?: CrossMarketCheckpoint;
@@ -297,7 +305,7 @@ export function runCrossMarketBacktest(
     }
 
     // ── 2. Funding on open positions ──────────────────────────────────────
-    for (const symbol of Object.keys(positions)) {
+    for (const symbol of Object.keys(positions).sort()) {
       const qty = positions[symbol];
       if (qty === 0) continue;
       const rate = fundingBySlot[symbol]?.[i];
@@ -312,7 +320,7 @@ export function runCrossMarketBacktest(
     }
 
     // ── 3. Retire positions whose instrument stopped trading ──────────────
-    for (const symbol of Object.keys(positions)) {
+    for (const symbol of Object.keys(positions).sort()) {
       if (positions[symbol] === 0) continue;
       if (config.retireMissing === false) continue;
       const series = panel.series[symbol];
@@ -342,7 +350,7 @@ export function runCrossMarketBacktest(
     let gross = 0;
     let net = 0;
     let count = 0;
-    for (const symbol of Object.keys(positions)) {
+    for (const symbol of Object.keys(positions).sort()) {
       const qty = positions[symbol];
       if (qty === 0) continue;
       const mark = closeAt(panel, symbol, i) ?? lastMark[symbol];
@@ -390,7 +398,7 @@ export function runCrossMarketBacktest(
   // ── Close the book at the final scored bar ───────────────────────────────
   const finalIndex = stopped ? equityCurve.length + scoreStartIndex - 1 : endIndex;
   const finalTime = panel.timeline[finalIndex];
-  for (const symbol of Object.keys(positions)) {
+  for (const symbol of Object.keys(positions).sort()) {
     if (config.finalize === false && !stopped) break;
     if (positions[symbol] === 0) continue;
     const exit = closeAt(panel, symbol, finalIndex) ?? lastMark[symbol];
@@ -508,7 +516,8 @@ export function runCrossMarketBacktest(
       ...Object.keys(targetWeights),
     ]);
 
-    for (const symbol of touched) {
+    // Postgres JSONB can reorder checkpoint keys between paper polls.
+    for (const symbol of [...touched].sort()) {
       const openPrice = panel.series[symbol]?.bars[i]?.open ?? null;
       const targetWeight = targetWeights[symbol] ?? 0;
 
@@ -594,6 +603,7 @@ export function runCrossMarketBacktest(
       return;
     }
 
+    config.onFill?.({ time, symbol, quantity: deltaQty, price: fillPrice, fee });
     cash -= deltaQty * fillPrice;
     cash -= fee;
     totalFees += fee;
@@ -691,7 +701,7 @@ function markEquity(
   which: "open" | "close",
 ): number {
   let marked = cash;
-  for (const symbol of Object.keys(positions)) {
+  for (const symbol of Object.keys(positions).sort()) {
     const qty = positions[symbol];
     if (qty === 0) continue;
     const bar = panel.series[symbol]?.bars[i];

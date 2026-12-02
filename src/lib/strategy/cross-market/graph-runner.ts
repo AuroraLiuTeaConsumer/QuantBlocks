@@ -1,3 +1,5 @@
+import path from "node:path";
+import { execRunner } from "../../python/run-strategy";
 import type { Panel } from "../../backtest/panel";
 import type { CrossMarketStrategy } from "../../backtest/cross-market";
 import { indicatorDefinition } from "../../indicators/custom-node";
@@ -16,8 +18,7 @@ export async function createGraphPortfolio(
     if (n.symbol && !panel.series[n.symbol]) throw Error("Market missing from panel: " + n.symbol);
     const parent = (port: string) =>
       graph.edges.find((e) => e.to === n.id && e.port === port)?.from;
-    const a = columns.get(parent("a") ?? ""),
-      b = columns.get(parent("b") ?? "");
+
     if (n.kind === "indicator") {
       const market = nodes.find((m) => m.id === parent("a"))!;
       const bars = panel.series[market.symbol!].bars;
@@ -54,33 +55,45 @@ export async function createGraphPortfolio(
       }
       continue;
     }
-    columns.set(
-      n.id,
-      panel.timeline.map((_, i) => {
-        if (n.kind === "market") return panel.series[n.symbol!].bars[i]?.close ?? null;
-        if (n.kind === "constant") return n.value!;
-        const l = a?.[i],
-          r = b?.[i];
-        if (n.kind === "target") return l === 1 ? n.value! : 0;
-        if (n.kind === "or") return Number(l === 1 || r === 1);
-        if (l == null || r == null) return null;
-        if (n.kind === "and") return Number(l === 1 && r === 1);
-        return Number(
-          n.op === "<" ? l < r : n.op === ">=" ? l >= r : n.op === "<=" ? l <= r : l > r,
-        );
-      }),
-    );
+    if (n.kind === "market")
+      columns.set(
+        n.id,
+        panel.series[n.symbol!].bars.map((bar) => bar?.close ?? null),
+      );
   }
+  const program = nodes.map((node) => ({
+    id: node.id,
+    kind: node.kind,
+    value: node.value,
+    symbol: node.symbol,
+    op: node.op,
+    ...Object.fromEntries(
+      graph.edges.filter((edge) => edge.to === node.id).map((edge) => [edge.port, edge.from]),
+    ),
+  }));
+  const output = await execRunner(
+    JSON.stringify({
+      program,
+      length: panel.timeline.length,
+      sources: Object.fromEntries(columns),
+    }),
+    30000,
+    path.resolve("scripts/portfolio_targets.py"),
+  );
+  const targetWeights: Record<string, number[]> = JSON.parse(output);
   return {
     name: "graph-portfolio",
-    warmupBars: 0,
+    warmupBars: settings.warmupBars,
     decide(ctx) {
       if (ctx.index % settings.rebalanceEvery) return null;
       const weights: Record<string, number> = {};
       if (ctx.tradable.length >= settings.minUniverseSize)
         for (const n of targets) {
           if (ctx.tradable.includes(n.symbol!))
-            weights[n.symbol!] = columns.get(n.id)![ctx.index] ?? 0;
+            weights[n.symbol!] = Math.max(
+              -settings.maxWeightPerAsset,
+              Math.min(settings.maxWeightPerAsset, targetWeights[n.symbol!][ctx.index]),
+            );
         }
       const gross = Object.values(weights).reduce((s, v) => s + Math.abs(v), 0);
       if (gross > settings.maxGrossLeverage)

@@ -2,10 +2,12 @@ import { z } from "zod";
 import { customIndicatorSchema } from "../../indicators/custom-schema";
 import { indicatorDefinition } from "../../indicators/custom-node";
 
-export const kinds = ["market", "indicator", "constant", "compare", "and", "or", "target"] as const;
+export const kinds = ["market", "indicator", "constant", "compare", "and", "or", "target", "portfolio"] as const;
 const node = z.object({
   id: z.string().min(1).max(100),
   kind: z.enum(kinds),
+  model: z.enum(["equal-weight","betting-against-beta","custom-portfolio"]).optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
   x: z.number().finite(),
   y: z.number().finite(),
   symbol: z.string().optional(),
@@ -35,6 +37,12 @@ export function inputs(kind: MarketNode["kind"]): ("a" | "b")[] {
   return kind === "indicator" || kind === "target" ? ["a"] : [];
 }
 export function orderedNodes(graph: MarketGraph) {
+  if (graph.nodes.some(n => n.kind === "portfolio")) {
+    const [node] = graph.nodes;
+    if (graph.nodes.length !== 1 || graph.edges.length || !node.model || !node.settings)
+      throw Error("A portfolio model must be a standalone node with settings.");
+    return [node];
+  }
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   if (byId.size !== graph.nodes.length) throw Error("Duplicate node ID");
   const ordered: MarketNode[] = [],
@@ -101,6 +109,8 @@ export function orderedNodes(graph: MarketGraph) {
 export const graphParams = z
   .object({
     graph: graphShape,
+    warmupBars: z.number().int().min(0).max(2000).default(0),
+    maxWeightPerAsset: z.number().positive().max(1).default(1),
     rebalanceEvery: z.number().int().min(1).max(365).default(1),
     maxGrossLeverage: z.number().positive().max(20).default(1),
     minUniverseSize: z.number().int().min(2).default(2),

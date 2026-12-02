@@ -4,13 +4,13 @@ import json
 import sys
 
 
-def read(source):
+def read(source, portfolio=False):
     body = ast.parse(source).body
     if len(body) != 1 or not isinstance(body[0], ast.FunctionDef):
         return None
     fn = body[0]
     args = fn.args
-    if (fn.name != "build_strategy" or fn.decorator_list or fn.returns or args.vararg
+    if (fn.name != ("build_portfolio" if portfolio else "build_strategy") or fn.decorator_list or fn.returns or args.vararg
             or args.kwarg or args.kwonlyargs or args.posonlyargs or args.defaults or len(args.args) != 1
             or args.args[0].annotation):
         return None
@@ -44,7 +44,12 @@ def read(source):
         params = [literal(arg) for arg in call.args]
         if call.func.attr == "connect" and len(params) == 1:
             edges.append(params[0])
-        elif len(params) == 3:
+        elif portfolio and len(params) == 3:
+            node_id, data, pos = params
+            if set(pos) != {"x", "y"} or set(data) & {"id", "kind", "x", "y"}:
+                return None
+            nodes.append(dict(data, id=node_id, kind=call.func.attr, **pos))
+        elif not portfolio and len(params) == 3:
             nodes.append(dict(type=call.func.attr, id=params[0], data=params[1], position=params[2]))
         else:
             return None
@@ -52,6 +57,6 @@ def read(source):
 
 
 try:
-    print(json.dumps(read(sys.stdin.read()), allow_nan=False))
+    print(json.dumps(read(sys.stdin.read(), sys.argv[1:] == ["portfolio"]), allow_nan=False))
 except (ValueError, TypeError, KeyError, SyntaxError, RecursionError):
     print("null")

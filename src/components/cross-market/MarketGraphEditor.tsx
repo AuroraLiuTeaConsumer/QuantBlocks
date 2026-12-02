@@ -28,7 +28,7 @@ function Card({ data, selected }: NodeProps) {
     >
       <strong className="block text-xs uppercase text-accent">{tr(n.kind)}</strong>
       <span>
-        {[n.symbol, n.indicatorId, n.field, n.op, n.value].filter((v) => v != null).join(" · ")}
+        {[n.model, n.symbol, n.indicatorId, n.field, n.op, n.value].filter((v) => v != null).join(" · ")}
       </span>
       {ports.map((port, i) => (
         <Handle
@@ -40,7 +40,7 @@ function Card({ data, selected }: NodeProps) {
           style={{ top: ports.length === 1 ? "50%" : i ? "75%" : "25%" }}
         />
       ))}
-      {n.kind !== "target" && <Handle type="source" position={Position.Right} />}
+      {n.kind !== "target" && n.kind !== "portfolio" && <Handle type="source" position={Position.Right} />}
     </div>
   );
 }
@@ -52,15 +52,19 @@ export function MarketGraphEditor({
   attached,
   strategyId,
   onClose,
+  onDismiss,
 }: {
   graph: MarketGraph;
   onChange: (g: MarketGraph) => void;
   symbols: string[];
   attached: CustomIndicator[];
   strategyId: string;
-  onClose: () => void;
+  onClose: () => Promise<void>;
+  onDismiss: () => void;
 }) {
   const tr = useUITranslation();
+  const [invalidParameters, setInvalidParameters] = useState(false);
+  const [saving, setSaving] = useState(false);
   const flowLabels = useFlowLabels();
   const [selected, select] = useState(""),
     [prompt, setPrompt] = useState(""),
@@ -128,12 +132,17 @@ export function MarketGraphEditor({
     >
       <header className="flex items-center justify-between border-b p-3">
         <strong>{tr("Multi-market strategy graph")}</strong>
-        <button onClick={onClose}>{tr("Done")}</button>
+        <button disabled={saving} onClick={onDismiss}>{tr("Back to strategy")}</button>
+        <button disabled={saving || invalidParameters} onClick={async () => {
+          setSaving(true);
+          try { await onClose(); } catch (err) { setError((err as Error).message); }
+          finally { setSaving(false); }
+        }}>{tr("Done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">
         <aside className="w-56 shrink-0 space-y-3 overflow-auto border-r p-3 text-xs">
           <fieldset disabled={!!preview} className="flex flex-wrap gap-2">
-            {kinds.map((k) => (
+            {kinds.filter(k => k !== "portfolio").map((k) => (
               <button key={k} className="rounded border px-2 py-1" onClick={() => add(k)}>
                 + {tr(k)}
               </button>
@@ -143,6 +152,16 @@ export function MarketGraphEditor({
           {n && !preview && (
             <fieldset className="space-y-2 rounded border p-2">
               <legend>{tr(n.kind)}</legend>
+              {n.kind === "portfolio" && <label className="block">{n.model}
+                <textarea key={n.id} aria-label={tr("Portfolio model parameters")} className="field-input h-64 w-full font-mono"
+                  defaultValue={JSON.stringify(n.settings, null, 2)} onChange={e => {
+                    try {
+                      const settings = JSON.parse(e.target.value);
+                      if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw Error("Expected a parameter object");
+                      patch({settings}); setInvalidParameters(false); setError("");
+                    } catch (err) { setInvalidParameters(true); setError((err as Error).message); }
+                  }}/>
+              </label>}
               {(n.kind === "market" || n.kind === "target") && (
                 <select
                   aria-label={tr("Node market")}

@@ -1,4 +1,5 @@
-import { createPortfolioStrategy } from "../strategy/cross-market/create";
+import { portfolioWarmup } from "../strategy/cross-market/warmup";
+import { createPortfolioStrategy, resolvePortfolio } from "../strategy/cross-market/create";
 /**
  * Orchestration for a cross-market backtest: universe → panel → funding →
  * strategy → result.
@@ -132,15 +133,26 @@ export async function runCrossMarket(
   const tUniverse = Date.now();
 
   // ── 2. Panel ─────────────────────────────────────────────────────────────
-  const { panel, excluded } = await loadPanel({
-    exchange: req.exchange,
-    symbols: selected.map((s) => s.symbol),
-    timeframe: req.timeframe,
-    startTime: req.startTime,
-    endTime: req.endTime,
-    minBars,
-    minCoverage: req.universe?.minCoverage ?? 0.9,
-  });
+  const resolved = await resolvePortfolio(req.strategy, params);
+  const tfMs = TIMEFRAME_MS[req.timeframe];
+  const firstSlot = Math.ceil(req.startTime.getTime() / tfMs) * tfMs;
+  const lookback = portfolioWarmup(resolved.kind, resolved.params, minBars);
+  const historyFrom = new Date(firstSlot - lookback * tfMs);
+  const query = {
+    exchange: req.exchange, symbols: selected.map(s => s.symbol), timeframe: req.timeframe,
+    minBars, minCoverage: req.universe?.minCoverage ?? 0.9,
+  };
+  // Freeze eligibility at the first scored bar, just as paper trading does.
+  const opening = await loadPanel({...query, startTime: historyFrom, endTime: new Date(firstSlot + tfMs)});
+  const minimum = Number(resolved.params.minUniverseSize ?? (resolved.kind === "betting-against-beta" ? 20 : 2));
+  const warmed = opening.panel.symbols.length >= minimum &&
+    opening.panel.symbols.some(s => opening.panel.series[s].bars[lookback]);
+  // Historical research can also begin before any listing has warmup history.
+  // In that case retain the existing full-window universe and in-window warmup.
+  const { panel, excluded } = warmed ? {
+    panel: (await loadPanel({...query, symbols: opening.panel.symbols, startTime: historyFrom,
+      endTime:req.endTime, minBars:0, minCoverage:0})).panel, excluded:opening.excluded
+  } : await loadPanel({...query, startTime:req.startTime, endTime:req.endTime});
 
   if (panel.symbols.length === 0) {
     throw new Error(
@@ -162,9 +174,10 @@ export async function runCrossMarket(
   const tFunding = Date.now();
 
   // ── 4. Run ───────────────────────────────────────────────────────────────
-  const strategy = await createPortfolioStrategy(req.strategy, panel, params);
+  const strategy = await createPortfolioStrategy(resolved.kind, panel, resolved.params);
   const result = runCrossMarketBacktest(strategy, panel, {
     ...DEFAULT_CROSS_MARKET_CONFIG,
+    ...(warmed ? {startIndex:lookback, retireMissing:false} : {}),
     initialCapital: req.initialCapital ?? DEFAULT_CROSS_MARKET_CONFIG.initialCapital,
     feeBps: req.feeBps ?? DEFAULT_CROSS_MARKET_CONFIG.feeBps,
     slippageBps: req.slippageBps ?? DEFAULT_CROSS_MARKET_CONFIG.slippageBps,

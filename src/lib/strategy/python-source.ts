@@ -2,7 +2,7 @@ import { StrategyGraphSchema, type StrategyGraph } from "./graphTypes";
 
 // The Python authoring API uses positional literals only. The reader never executes source.
 const literalTokens = /"(?:\\.|[^"\\])*"|\b(?:true|false|null|True|False|None)\b/g;
-function literal(value: unknown): string {
+export function pythonLiteral(value: unknown): string {
   return JSON.stringify(value).replace(
     literalTokens,
     (t) => ({ true: "True", false: "False", null: "None" })[t] ?? t,
@@ -15,10 +15,10 @@ export function graphToPython(graph: StrategyGraph): string {
       "    qb." +
         node.type +
         "(" +
-        [node.id, node.data, node.position].map(literal).join(", ") +
+        [node.id, node.data, node.position].map(pythonLiteral).join(", ") +
         ")",
     );
-  for (const edge of graph.edges) lines.push("    qb.connect(" + literal(edge) + ")");
+  for (const edge of graph.edges) lines.push("    qb.connect(" + pythonLiteral(edge) + ")");
   if (lines.length === 1) lines.push("    pass");
   return lines.join("\n") + "\n";
 }

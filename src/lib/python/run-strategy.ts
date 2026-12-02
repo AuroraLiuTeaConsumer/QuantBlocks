@@ -202,14 +202,14 @@ export async function runPythonStrategy(
   };
 }
 
-export function execRunner(payload: string, timeoutMs: number, runner = RUNNER): Promise<string> {
+export function execRunner(payload: string, timeoutMs: number, runner = RUNNER, args: string[] = []): Promise<string> {
   const socket=process.env.QB_PYTHON_SOCKET;
   if(socket && (runner===RUNNER || path.basename(runner)==="research_runner.py"))return isolatedJob(socket,runner===RUNNER?"strategy":"research",payload,timeoutMs);
   return new Promise((resolve, reject) => {
     // -I isolates the interpreter: no user site-packages, no cwd on sys.path,
     // no PYTHON* env influence. Installed libraries (numpy, pandas) still
     // import normally; a stray module next to the project does not.
-    const child = spawn(pythonInterpreter(), ["-I", runner], {
+    const child = spawn(pythonInterpreter(), ["-I", runner, ...args], {
       stdio: ["pipe", "pipe", "pipe"],
     });
 

@@ -1,7 +1,9 @@
 "use client";
 
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
-import { MarketGraphEditor } from "./MarketGraphEditor";
+import dynamic from "next/dynamic";
+import { portfolioSource } from "@/lib/strategy/cross-market/python-source";
+const MarketGraphEditor = dynamic(() => import("./MarketGraphEditor").then(module => module.MarketGraphEditor), { ssr: false });
 import type { MarketGraph } from "@/lib/strategy/cross-market/graph";
 import { ResearchChart } from "../strategy/ResearchChart";
 import { PORTFOLIO_PYTHON_TEMPLATE, type CustomIndicator } from "@/lib/indicators/custom-schema";
@@ -220,6 +222,12 @@ function initialForm(strategy: ExistingStrategy): FormState {
       if (typeof value === "number") Object.assign(form, { [key]: value });
     }
   }
+  if (form.kind === "graph-portfolio") {
+    form.maxWeightPerAsset = Number(p.maxWeightPerAsset ?? 1);
+    form.rebalanceEvery = Number(p.rebalanceEvery ?? 1);
+    form.minUniverseSize = Number(p.minUniverseSize ?? 2);
+    form.maxGrossLeverage = Number(p.maxGrossLeverage ?? 1);
+  }
   if (form.kind === "equal-weight") {
     form.minUniverseSize = typeof p.minUniverseSize === "number" ? p.minUniverseSize : 2;
     form.maxGrossLeverage = typeof p.maxGrossLeverage === "number" ? p.maxGrossLeverage : 1;
@@ -256,7 +264,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
   const [graphOpen,setGraphOpen]=useState(false);
   const [graph,setGraph]=useState<MarketGraph>(()=>(strategy.params as {graph?:MarketGraph}|null)?.graph??{nodes:[],edges:[]});
   const [pythonCode, setPythonCode] = useState(() => (strategy.params as {code?:string}|null)?.code ?? PORTFOLIO_PYTHON_TEMPLATE);
-  const [pythonWarmup, setPythonWarmup] = useState(() => (strategy.params as {warmupBars?:number}|null)?.warmupBars ?? 60);
+  const [pythonWarmup, setPythonWarmup] = useState(() => (strategy.params as {warmupBars?:number}|null)?.warmupBars ?? (strategy.crossMarketKind === "graph-portfolio" ? 0 : 60));
   const [paperBusy, setPaperBusy] = useState(false);
   const [customRules, setCustomRules] = useState<CustomPortfolio>(() => strategy.crossMarketKind === "custom-portfolio" ? strategy.params as CustomPortfolio : DEFAULT_CUSTOM_PORTFOLIO);
   const [definitions, setDefinitions] = useState<StrategyDefinition[]>([]);
@@ -269,15 +277,6 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const pythonEditorRef = useRef<HTMLTextAreaElement>(null);
-  const lastPythonRequest = useRef(pythonRequestKey);
-  useEffect(()=>{
-    if (pythonRequestKey === lastPythonRequest.current) return;
-    lastPythonRequest.current = pythonRequestKey;
-    if (running || paperBusy) { onError("Stop the current run before editing Python strategy."); return; }
-    setForm(f=>f.kind === "python-portfolio" ? f : ({...f,kind:"python-portfolio",minUniverseSize:2,maxGrossLeverage:1,maxWeightPerAsset:1}));
-  },[pythonRequestKey,running,paperBusy,onError]);
-  useEffect(()=>{if(form.kind === "python-portfolio" && pythonRequestKey) {pythonEditorRef.current?.scrollIntoView({block:"center"});pythonEditorRef.current?.focus();}},[form.kind,pythonRequestKey]);
-
   const set = useCallback(
     <K extends keyof FormState>(key: K, value: FormState[K]) =>
       setForm((f) => ({ ...f, [key]: value })),
@@ -341,7 +340,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
           ? { maxSymbols: Number(form.maxSymbols) }
           : {}),
       },
-      params: form.kind === "graph-portfolio" ? {graph,rebalanceEvery:form.rebalanceEvery,maxGrossLeverage:form.maxGrossLeverage,minUniverseSize:form.minUniverseSize} : form.kind === "python-portfolio" ? {code:pythonCode,warmupBars:pythonWarmup,rebalanceEvery:form.rebalanceEvery,minUniverseSize:form.minUniverseSize,maxGrossLeverage:form.maxGrossLeverage,maxWeightPerAsset:form.maxWeightPerAsset,indicators:strategy.customIndicators ?? []} : form.kind === "custom-portfolio" ? { ...customRules, rebalanceEvery: form.rebalanceEvery, minUniverseSize: form.minUniverseSize, maxGrossLeverage: form.maxGrossLeverage, maxWeightPerAsset: form.maxWeightPerAsset } : {
+      params: form.kind === "graph-portfolio" ? {graph,warmupBars:pythonWarmup,maxWeightPerAsset:form.maxWeightPerAsset,rebalanceEvery:form.rebalanceEvery,maxGrossLeverage:form.maxGrossLeverage,minUniverseSize:form.minUniverseSize} : form.kind === "python-portfolio" ? {code:pythonCode,warmupBars:pythonWarmup,rebalanceEvery:form.rebalanceEvery,minUniverseSize:form.minUniverseSize,maxGrossLeverage:form.maxGrossLeverage,maxWeightPerAsset:form.maxWeightPerAsset,indicators:strategy.customIndicators ?? []} : form.kind === "custom-portfolio" ? { ...customRules, rebalanceEvery: form.rebalanceEvery, minUniverseSize: form.minUniverseSize, maxGrossLeverage: form.maxGrossLeverage, maxWeightPerAsset: form.maxWeightPerAsset } : {
         ...(strategy.params as Record<string, unknown> ?? {}),
         rebalanceEvery: form.rebalanceEvery,
         minUniverseSize: form.minUniverseSize,
@@ -361,6 +360,57 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
     }),
     [graph, form, strategy.params, strategy.customIndicators, customRules, pythonCode, pythonWarmup],
   );
+
+  const [converting, setConverting] = useState(false);
+  const modelParametersInSource = form.kind === "graph-portfolio" ? graph.nodes.some(n => n.kind === "portfolio")
+    : form.kind === "python-portfolio" && /^\s*\w+\.portfolio\(/m.test(pythonCode);
+  const selectKind = useCallback(async (kind: string) => {
+    if (running || paperBusy || converting) return;
+    if (kind === "graph-portfolio" && form.kind === "python-portfolio") {
+      setConverting(true);
+      try {
+        const response = await fetch("/api/cross-market/convert", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: pythonCode }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error);
+        setGraph(result.graph);
+      } catch (err) {
+        onError(tr(err instanceof Error ? err.message : "Invalid Python source"));
+        return;
+      } finally {
+        setConverting(false);
+      }
+    } else if (kind === "python-portfolio" && form.kind === "graph-portfolio") {
+      const code = portfolioSource(graph);
+      if (code.length > 50000) { onError(tr("Portfolio Python source exceeds 50000 characters.")); return; }
+      setPythonCode(code);
+    } else if ((kind === "graph-portfolio" || kind === "python-portfolio") &&
+        (form.kind === "equal-weight" || form.kind === "custom-portfolio" || form.kind === "betting-against-beta")) {
+      const modelGraph: MarketGraph = { nodes: [{id:"model", kind:"portfolio", model:form.kind,
+        settings:payload.params, x:0, y:0, params:{}}], edges:[] };
+      setGraph(modelGraph);
+      if (kind === "python-portfolio") setPythonCode(portfolioSource(modelGraph));
+      setPythonWarmup(0);
+    } else if (kind !== form.kind) {
+      setForm(f => ({ ...f, kind, maxWeightPerAsset: 1, minUniverseSize: kind === "betting-against-beta" ? 20 : 2,
+        maxGrossLeverage: kind === "betting-against-beta" ? 4 : 1 }));
+      if (kind === "graph-portfolio") setPythonWarmup(0);
+      if (kind === "graph-portfolio") setGraphOpen(true);
+      return;
+    }
+    setForm(f => ({ ...f, kind }));
+    setGraphOpen(kind === "graph-portfolio");
+  }, [running, paperBusy, converting, form.kind, pythonCode, graph, onError, payload.params, tr]);
+  const lastPythonRequest = useRef(pythonRequestKey);
+  useEffect(()=>{
+    if (pythonRequestKey === lastPythonRequest.current) return;
+    lastPythonRequest.current = pythonRequestKey;
+    if (running || paperBusy) { onError("Stop the current run before editing Python strategy."); return; }
+    void selectKind("python-portfolio");
+  },[pythonRequestKey,running,paperBusy,onError,selectKind]);
+  useEffect(()=>{if(form.kind === "python-portfolio" && pythonRequestKey) {pythonEditorRef.current?.scrollIntoView({block:"center"});pythonEditorRef.current?.focus();}},[form.kind,pythonRequestKey]);
 
   const saveConfiguration = useCallback(async () => {
     if (paperBusy) throw new Error("Stop paper trading before editing the strategy.");
@@ -426,7 +476,8 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
           <Field label={tr("Strategy")}>
             <select
               value={form.kind}
-              onChange={(e) => setForm(f => ({ ...f, kind: e.target.value, maxWeightPerAsset: e.target.value === "python-portfolio" ? 1 : f.maxWeightPerAsset, minUniverseSize: e.target.value !== "betting-against-beta" ? 2 : 20, maxGrossLeverage: e.target.value !== "betting-against-beta" ? 1 : 4 }))}
+              disabled={converting}
+              onChange={(e) => void selectKind(e.target.value)}
               className="field-input"
             >
               {(definitions.length > 0
@@ -479,7 +530,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
             <input
               type="number"
               min={1}
-              value={form.rebalanceEvery}
+              disabled={modelParametersInSource} value={form.rebalanceEvery}
               onChange={(e) => set("rebalanceEvery", Number(e.target.value))}
               className="field-input"
             />
@@ -507,7 +558,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
               type="number"
               step={0.5}
               min={0.5}
-              value={form.maxGrossLeverage}
+              disabled={modelParametersInSource} value={form.maxGrossLeverage}
               onChange={(e) => set("maxGrossLeverage", Number(e.target.value))}
               className="field-input"
             />
@@ -606,7 +657,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
             <Field label={tr("Min universe size")}>
               <input
                 type="number"
-                value={form.minUniverseSize}
+                disabled={modelParametersInSource} value={form.minUniverseSize}
                 onChange={(e) => set("minUniverseSize", Number(e.target.value))}
                 className="field-input"
               />
@@ -1033,17 +1084,17 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
     <aside className="order-first lg:order-last w-full shrink-0 border-l border-line bg-surface p-3 lg:w-[380px] lg:overflow-y-auto">
       <h2 className="mb-3 text-sm font-semibold text-ink-1">{tr("Strategy settings")}</h2>
       {paperBusy && <p className="mb-3 text-xs text-ink-3">{tr("Stop paper trading to change markets or parameters.")}</p>}
-      <button disabled={running || paperBusy} className="mb-3 rounded-md border border-accent px-3 py-2 text-sm text-accent" onClick={()=>{if(form.kind!=="graph-portfolio")setForm(f=>({...f,kind:"graph-portfolio",rebalanceEvery:1,minUniverseSize:2,maxGrossLeverage:1}));setGraphOpen(true)}}>{tr("Edit multi-market graph · Manual / AI")}</button>
-      {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onClose={()=>setGraphOpen(false)}/>}
+      <button disabled={running || paperBusy} className="mb-3 rounded-md border border-accent px-3 py-2 text-sm text-accent" onClick={() => void selectKind("graph-portfolio")}>{tr("Edit multi-market graph · Manual / AI")}</button>
+      {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onDismiss={() => setGraphOpen(false)} onClose={async () => {await saveConfiguration(); setGraphOpen(false);}}/>}
       {form.kind!=="graph-portfolio" && <CrossMarketAIBuilder disabled={running || paperBusy} context={{ kind: form.kind, ...payload }} onApply={rules => {
         setCustomRules(rules);
         setForm(f => ({ ...f, kind: "custom-portfolio", rebalanceEvery: rules.rebalanceEvery, minUniverseSize: rules.minUniverseSize, maxGrossLeverage: rules.maxGrossLeverage, maxWeightPerAsset: rules.maxWeightPerAsset }));
       }} />}
       {form.kind === "python-portfolio" && <fieldset disabled={running || paperBusy} className="mb-3 space-y-2">
-        <label className="block text-xs">{tr("Python portfolio · decide(history)")}<textarea ref={pythonEditorRef} aria-label={tr("Portfolio Python source")} className="field-input mt-2 h-80 w-full font-mono text-xs" spellCheck={false} value={pythonCode} onChange={e => setPythonCode(e.target.value)} /></label>
-        <label className="block text-xs">{tr("Warmup bars")}<input aria-label={tr("Python warmup bars")} type="number" min={1} max={2000} className="field-input ml-2 w-24" value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></label>
-        <label className="block text-xs">{tr("Per-market weight cap")}<input aria-label={tr("Python per-market cap")} type="number" min={0.001} max={1} step={0.05} className="field-input ml-2 w-24" value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></label>
-        <p className="text-xs text-ink-3">{tr("Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use")} <code>{'indicator("id", history[symbol])'}</code> {tr("for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.")}</p>
+        <label className="block text-xs">{tr(pythonCode.includes("def build_portfolio(") ? "Python portfolio · build_portfolio(qb)" : "Python portfolio · decide(history)")}<textarea ref={pythonEditorRef} aria-label={tr("Portfolio Python source")} className="field-input mt-2 h-80 w-full font-mono text-xs" spellCheck={false} disabled={converting} value={pythonCode} onChange={e => setPythonCode(e.target.value)} /></label>
+        <label className="block text-xs">{tr("Warmup bars")}<input aria-label={tr("Python warmup bars")} type="number" min={0} max={2000} className="field-input ml-2 w-24" disabled={modelParametersInSource} value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></label>
+        <label className="block text-xs">{tr("Per-market weight cap")}<input aria-label={tr("Python per-market cap")} type="number" min={0.001} max={1} step={0.05} className="field-input ml-2 w-24" disabled={modelParametersInSource} value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></label>
+        {pythonCode.includes("def build_portfolio(") ? <p className="text-xs text-ink-3">{tr("Edit the portfolio rules here. Open the graph to view your changes.")}</p> : <p className="text-xs text-ink-3">{tr("Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use")} <code>{'indicator("id", history[symbol])'}</code> {tr("for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.")}</p>}
       </fieldset>}
       {form.kind === "custom-portfolio" && <details className="mb-3 text-xs text-ink-2"><summary>{tr("Current portfolio rules")}</summary><pre className="mt-2 overflow-auto">{JSON.stringify(payload.params,null,2)}</pre><p>{tr("Apply a revised AI draft to change ranking, filters or sizing. Save to persist changes.")}</p></details>}
       {configuration}

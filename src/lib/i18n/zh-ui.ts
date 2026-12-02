@@ -1,5 +1,11 @@
 // English source text doubles as the fallback for untranslated locales.
 export const chineseUI: Record<string, string> = {
+  "Back to strategy": "返回策略",
+  "Portfolio model parameters": "组合模型参数",
+  "Portfolio Python source exceeds 50000 characters.": "组合 Python 源码超过 50000 个字符。",
+  "Python portfolio · build_portfolio(qb)": "Python 组合 · build_portfolio(qb)",
+  "Edit the portfolio rules here. Open the graph to view your changes.": "在这里编辑组合规则，点击节点图即可查看修改。",
+  "This Python portfolio cannot be represented as a graph. Your source is preserved.": "这段跨市场 Python 代码无法完整转换为节点图，原代码已保留。",
   "Account Value": "账户价值",
   "Failed to load strategies": "策略加载失败",
   "Failed to load equity": "净值加载失败",

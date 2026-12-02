@@ -60,4 +60,14 @@ export type EnrichedStrategy = {
   trades: number | null;
   /** Equity spark series — ≤24 points. Empty array when insufficient data. */
   spark: number[];
+  /**
+   * In-sample vs out-of-sample Sharpe from the latest completed backtest, with
+   * the overfit verdict the workspace shows. Null when no backtest exists.
+   */
+  oos: {
+    isSharpe: number | null;
+    oosSharpe: number | null;
+    level: "ok" | "decay" | "warn" | "fail" | "neutral";
+    stat: string;
+  } | null;
 };

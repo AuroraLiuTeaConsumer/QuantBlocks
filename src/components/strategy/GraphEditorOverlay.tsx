@@ -60,7 +60,7 @@ export function GraphEditorOverlay({
           type="button"
           disabled={closing}
           onClick={async()=>{setClosing(true);try{if(await flushRef.current?.())onClose();}finally{setClosing(false);}}}
-          className="px-3.5 py-1.5 rounded-md bg-accent text-white text-[12px] font-semibold hover:brightness-95 transition-all"
+          className="px-3.5 py-1.5 rounded-md bg-accent text-ink-1 text-[12px] font-semibold hover:brightness-95 transition-all"
         >
           {tr("Done")}
         </button>

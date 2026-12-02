@@ -94,7 +94,7 @@ export function ResearchChart({
             ))}
           </select>
         )}
-        <button className="text-xs text-accent" onClick={() => setRefresh((v) => v + 1)}>
+        <button className="text-xs text-accent-ink" onClick={() => setRefresh((v) => v + 1)}>
           {tr("Refresh chart")}
         </button>
       </div>

@@ -4,31 +4,45 @@
 
 /* ─── Design tokens ─────────────────────────────────────────── */
 :root {
-  --bg: #f0f3fa;
+  /* Hyperliquid-style light theme (see design canvas "QuantBlocks UI redesign") */
+  --bg: #eff1f1;
   --surface: #ffffff;
-  --surface-2: #f5f7fb;
-  --border: #e1e4ec;
-  --border-2: #cdd0da;
-  --text-1: #131722;
-  --text-2: #6b7280;
-  --text-3: #b2b5be;
-  --accent: #7c3aed;
-  --accent-bg: #f3eeff;
-  --accent-border: rgba(124, 58, 237, 0.25);
-  --green: #089981;
-  --green-bg: #e8f5f2;
-  --red: #f23645;
-  --red-bg: #fef0f1;
-  --purple: #7c3aed;
-  --purple-bg: #f3eeff;
-  --amber: #d97706;
-  --amber-bg: #fffbeb;
-  --warn: var(--amber);
-  --warn-bg: #fffbeb;
+  --surface-2: #f4f6f6;
+  --hairline: #e9eeee;
+  --border: #dce5e5;
+  --border-2: #d0d8d8;
+  --text-1: #04060c;
+  --text-2: #2f3837;
+  --text-3: #697270;
+  --text-4: #a8b0b0;
+  --accent: #50d2c1;
+  --accent-ink: #178175;
+  --accent-line: #22a293;
+  --accent-bg: #e0f9f4;
+  --accent-border: #9ac9c1;
+  --secondary: #e4e7e7;
+  --secondary-hover: #d9dede;
+  --sage: #9ac9c1;
+  --sage-bg: #e3f0ed;
+  --sage-ink: #2f5f58;
+  --sage-dot: #5fa89c;
+  --green: #127a5b;
+  --green-mark: #199670;
+  --green-bg: #e3f4ef;
+  --red: #c2405c;
+  --red-mark: #d75c75;
+  --red-bg: #fcecef;
+  --red-ink: #b23a52;
+  --purple: #22a293;
+  --purple-bg: #eefaf8;
+  --amber: var(--sage-ink);
+  --amber-bg: var(--sage-bg);
+  --warn: var(--sage-ink);
+  --warn-bg: var(--sage-bg);
 
-  /* DM Sans / DM Mono — set via Google Fonts link in layout.tsx */
-  --font-dm-sans: "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-dm-mono: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-dm-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-dm-mono: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 body {
@@ -36,7 +50,8 @@ body {
   background: var(--bg);
   color: var(--text-1);
   -webkit-font-smoothing: antialiased;
-  font-size: 13px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Scrollbars */
@@ -114,7 +129,7 @@ body {
     background: var(--surface);
   }
   .node-chip-active {
-    @apply rounded-md px-2 py-0.5 text-[11px] font-semibold text-white;
+    @apply rounded-md px-2 py-0.5 text-[11px] font-semibold text-ink-1;
     background: var(--accent);
     border: 1px solid var(--accent);
   }
@@ -131,4 +146,201 @@ body {
   .field-input:focus {
     border-color: var(--accent);
   }
+}
+
+
+/* ─── App shell: top nav, page body, status bar ─────────────── */
+.qb-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qb-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.qb-nav-link {
+  color: var(--text-1);
+  text-decoration: none;
+}
+.qb-nav-link:hover,
+.qb-nav-link[aria-current="page"] {
+  color: var(--accent-ink);
+}
+.hl-tip {
+  border-bottom: 1px dashed var(--text-4);
+  cursor: help;
+}
+.hl-tab {
+  color: var(--text-3);
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.hl-tab:hover {
+  color: var(--text-1);
+}
+.hl-tab[aria-selected="true"] {
+  color: var(--text-1);
+  border-bottom-color: var(--accent);
+}
+.hl-row:hover {
+  background: var(--surface-2);
+}
+.hl-btn-primary {
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--text-1);
+  font-size: 13px;
+}
+.hl-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.hl-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hl-btn-secondary {
+  border-radius: 8px;
+  background: var(--secondary);
+  color: var(--text-1);
+  font-size: 13px;
+}
+.hl-btn-secondary:hover:not(:disabled) {
+  background: var(--secondary-hover);
+}
+.hl-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.hl-btn-outline {
+  border-radius: 8px;
+  border: 1px solid var(--border-2);
+  background: var(--surface);
+  color: var(--text-1);
+  font-size: 13px;
+}
+.hl-btn-outline:hover:not(:disabled) {
+  border-color: var(--text-4);
+}
+.hl-btn-outline:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.hl-btn-sage {
+  border-radius: 8px;
+  background: var(--sage);
+  color: var(--text-1);
+  font-size: 13px;
+}
+.hl-btn-sage:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.hl-input {
+  height: 36px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 0 10px;
+  font: inherit;
+  color: var(--text-1);
+}
+.hl-input:focus-within,
+.hl-input:focus {
+  border-color: var(--accent-line);
+  outline: none;
+}
+.hl-panel {
+  background: var(--surface);
+  min-width: 0;
+}
+.hl-code {
+  font-family: var(--font-code);
+}
+:where(a, button, select, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+/* ─── Content pages (portfolio, strategies, markets) ─────────── */
+.desk-page {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+}
+.desk-title {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.desk-panel {
+  min-width: 0;
+  background: var(--surface);
+  border-radius: 8px;
+}
+.desk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  background: var(--accent);
+  color: var(--text-1);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.desk-button:hover {
+  filter: brightness(0.96);
+}
+.desk-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.desk-page table {
+  font-variant-numeric: tabular-nums;
+}
+.desk-tab {
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--text-3);
+  border-bottom: 1px solid transparent;
+}
+.desk-tab[aria-pressed="true"] {
+  color: var(--text-1);
+  border-color: var(--accent);
+}
+.desk-range {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+  border-radius: 6px;
+}
+.desk-range[aria-pressed="true"],
+.desk-range[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text-1);
+}
+.coverage-table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.coverage-table th,
+.coverage-table td {
+  padding: 8px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--hairline);
+}
+.coverage-table th {
+  color: var(--text-3);
+  font-weight: 400;
 }

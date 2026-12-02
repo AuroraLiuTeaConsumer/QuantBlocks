@@ -1,30 +1,25 @@
 "use client";
 
-import { useT } from "@/lib/i18n/I18nProvider";
-
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { IndicatorLibrary } from "./IndicatorLibrary";
-import { ResearchChart } from "./ResearchChart";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
 import { CrossMarketWorkspace } from "../cross-market/CrossMarketWorkspace";
-import { ExecutionTabs } from "./ExecutionTabs";
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AiBuilderPanel } from "./AiBuilderPanel";
-import { StrategyLogicPanel } from "./StrategyLogicPanel";
 import dynamic from "next/dynamic";
 const GraphEditorOverlay=dynamic(()=>import("./GraphEditorOverlay").then(m=>m.GraphEditorOverlay),{ssr:false});
 import { graphToPython, pythonToGraph } from "@/lib/strategy/python-source";
 import { PythonEditorOverlay } from "./PythonEditorOverlay";
-import { BacktestPanel } from "./BacktestPanel";
-import { PaperTradingPanel } from "./PaperTradingPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { StrategyGraphSchema } from "@/lib/strategy/graphTypes";
 import type { StrategyGraph, StrategyNode, StrategyEdge } from "@/lib/strategy/graphTypes";
-import { TIMEFRAMES } from "@/lib/market-data/types";
+import { DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import { SingleMarketLayout } from "@/components/workspace/SingleMarketLayout";
+import { StatBar } from "@/components/workspace/StatBar";
+import { AI_SEED_KEY } from "@/components/new-strategy/NewStrategyProvider";
 
-type BottomTab = "backtest" | "paper";
 
 export type StrategyWorkspaceStrategy = {
   id: string;
@@ -54,112 +49,24 @@ function parseStrategyGraph(strategy: StrategyWorkspaceStrategy): StrategyGraph 
   return parsed.success ? parsed.data : emptyGraph;
 }
 
-function SaveStatus({
-  status,
-}: {
-  status: "idle" | "saving" | "saved" | "error";
-}) {
-  const tr = useUITranslation();
-  if (status === "idle") return null;
-  const map = {
-    saving: { color: "var(--amber)", label: "Saving…" },
-    saved: { color: "var(--green)", label: "Saved" },
-    error: { color: "var(--red)", label: "Save failed" },
-  };
-  const s = map[status];
-  return (
-    <span
-      className="flex items-center gap-1.5 text-[11px] font-medium"
-      style={{ color: s.color }}
-    >
-      <span
-        className="block h-1.5 w-1.5 rounded-full"
-        style={{ background: s.color }}
-      />
-      {tr(s.label)}
-    </span>
-  );
-}
-
-function TimeframeStrip({
-  value,
-  disabled,
-  paperSessionBusy,
-  onChange,
-}: {
-  value: string;
-  disabled: boolean;
-  paperSessionBusy: boolean;
-  onChange: (timeframe: string) => void;
-}) {
-  const tr = useUITranslation();
-  const disabledReason = paperSessionBusy
-    ? "Stop the paper session to change timeframe."
-    : "Saving timeframe…";
-
-  return (
-    <div
-      className="flex min-w-0 items-center gap-1.5"
-      title={disabled ? tr(disabledReason) : tr("Strategy execution timeframe")}
-    >
-      <span className="hidden shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 lg:flex">
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 12 12"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.25"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="6" cy="6" r="4.5" />
-          <path d="M6 3.5V6l1.75 1" />
-        </svg>
-        {tr("Strategy TF")}
-      </span>
-      <div className="min-w-0 overflow-x-auto">
-        <div
-          role="group"
-          aria-label={tr("Strategy execution timeframe")}
-          aria-busy={disabled && !paperSessionBusy}
-          className="flex w-max items-center gap-0.5 rounded-md border border-line bg-surface-alt p-0.5"
-        >
-          {TIMEFRAMES.map((timeframe) => {
-            const active = timeframe === value;
-            return (
-              <button
-                key={timeframe}
-                type="button"
-                aria-label={tr("Use {interval} strategy timeframe", { interval: timeframe })}
-                aria-pressed={active}
-                disabled={disabled}
-                onClick={() => onChange(timeframe)}
-                className={`min-w-8 shrink-0 rounded px-1.5 py-1 font-mono text-[11px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
-                  active
-                    ? "bg-accent text-white shadow-[0_1px_3px_rgba(124,58,237,0.3)]"
-                    : "text-ink-2 hover:bg-surface hover:text-ink-1"
-                } disabled:cursor-not-allowed ${active ? "" : "disabled:opacity-45"}`}
-              >
-                {timeframe}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStrategy }) {
-  const t = useT();
   const tr = useUITranslation();
   const router = useRouter();
-  const [pythonRequestKey, setPythonRequestKey] = useState(0);
+  const [pythonRequestKey] = useState(0);
   const [indicatorLibraryOpen, setIndicatorLibraryOpen] = useState(false);
-  const [builderOpen, setBuilderOpen] = useState(false);
-  const [researchOpen, setResearchOpen] = useState(false);
+  const [seedPrompt, setSeedPrompt] = useState<string | null>(null);
+  const [strategyName, setStrategyName] = useState(strategy.name);
+  useEffect(() => setStrategyName(strategy.name), [strategy.name]);
+  // A strategy created from the New strategy dialog carries its first AI prompt.
+  useEffect(() => {
+    try {
+      const seed = sessionStorage.getItem(AI_SEED_KEY(strategy.id));
+      if (seed) setSeedPrompt(seed);
+    } catch { /* ignore */ }
+  }, [strategy.id]);
+  const consumeSeed = () => {
+    try { sessionStorage.removeItem(AI_SEED_KEY(strategy.id)); } catch { /* ignore */ }
+  };
   const [attachedIndicators, setAttachedIndicators] = useState(() => customIndicatorsSchema.parse(strategy.customIndicators ?? []));
   const isCrossMarket = strategy.language === "cross_market";
   const selectedUniverse = strategy.universe as { symbols?: string[]; exchange?: string; timeframe?: string } | null;
@@ -172,7 +79,6 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const [saveRequestKey, setSaveRequestKey] = useState<number | undefined>(undefined);
   const [isCanvasSaving, setIsCanvasSaving] = useState(false);
   const [hasPendingApply, setHasPendingApply] = useState(false);
-  const [bottomTab, setBottomTab] = useState<BottomTab>("backtest");
   const pythonEditedRef = useRef(false);
   const savedPythonRef=useRef(strategy.pythonCode??"");
   const savedGraphRef=useRef<StrategyGraph|null>(null);
@@ -251,9 +157,9 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       const graph=pythonToGraph(pythonCode) ?? (Array.isArray(saved.nodes) && saved.nodes.length ? parseStrategyGraph(saved):null);
       savedPythonRef.current=pythonCode;
       setAppliedGraph(graph??emptyGraph);
-      setSaveError(graph ? null : t("This Python source cannot be represented as a graph. Your code is preserved."));
+      setSaveError(graph ? null : "This Python source cannot be represented as a graph. Your code is preserved.");
       setLanguage("python");
-      setPythonError(graph? null : t("This Python source cannot be represented as a graph. Your code is preserved."));
+      setPythonError(graph? null : "This Python source cannot be represented as a graph. Your code is preserved.");
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus("idle"), 2500);
       return true;
@@ -278,7 +184,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     }
     if(language==="python"){
       const graph=pythonToGraph(pythonCode) ?? (pythonCode===savedPythonRef.current && pythonCode.includes("build_strategy") && displayGraph.nodes.length ? displayGraph:null);
-      if(!graph){setSaveError(t("This Python source cannot be represented as a graph. Your code is preserved."));return;}
+      if(!graph){setSaveError("This Python source cannot be represented as a graph. Your code is preserved.");return;}
       setAppliedGraph(graph);
     }
     setGraphEditorOpen(true);
@@ -373,255 +279,47 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     setSaveStatus("error");
   };
 
-  return (
-    <div className="flex flex-col h-screen bg-[var(--bg)]">
-      {/* Header */}
-      <header className="flex h-[44px] shrink-0 items-center gap-3.5 border-b border-line bg-surface px-3.5">
-        <Link
-          href="/strategies"
-          className="flex shrink-0 items-center gap-1 text-xs text-ink-2 transition-colors hover:text-ink-1"
-        >
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 2.5 4.5 7 9 11.5" />
-          </svg>
-          {tr("Strategies")}
-        </Link>
-        <div className="h-[18px] w-px bg-line" />
-        <span className="max-w-48 truncate text-sm font-bold text-ink-1">{strategy.name}</span>
-        <div className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt px-2 py-1">
-          <span className="font-mono text-[11px] font-semibold text-ink-1">{isCrossMarket ? tr("{count} markets", { count: selectedUniverse?.symbols?.length ?? tr("All") }) : strategy.instrument}</span>
-        </div>
-        <div className="min-w-0 flex-1">
-          {isCrossMarket ? <span className="text-xs text-ink-3">{selectedUniverse?.exchange} · {selectedUniverse?.timeframe} {tr("· Portfolio strategy")}</span> : <TimeframeStrip
-            value={currentTimeframe}
-            disabled={paperSessionBusy || isTimeframeSaving}
-            paperSessionBusy={paperSessionBusy}
-            onChange={handleTimeframeChange}
-          />}
-        </div>
-        <div className="shrink-0 flex items-center gap-3">
-          {!isCrossMarket && <div
-            className="flex shrink-0 items-center rounded-md border border-line bg-surface-alt p-0.5"
-            role="group"
-            aria-label={tr("Strategy language")}
-          >
-            {(["graph", "python"] as const).map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                onClick={() => handleLanguageChange(lang)}
-                aria-pressed={language === lang}
-                className={`rounded-[5px] px-2.5 py-1 text-[11px] font-semibold transition ${
-                  language === lang
-                    ? "bg-surface text-ink-1 shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
-                    : "text-ink-3 hover:text-ink-2"
-                }`}
-              >
-                {lang === "graph" ? tr("Graph") : "Python"}
-              </button>
-            ))}
-          </div>}
-          <SaveStatus status={saveStatus} />
-          <button
-            type="button"
-            onClick={() => {
-              if (isCrossMarket) {
-                setSaveRequestKey(k => (k ?? 0) + 1);
-                return;
-              }
-              if (graphEditorOpen) {
-                // Canvas is mounted — deliver the save immediately.
-                setSaveRequestKey((k) => (k ?? 0) + 1);
-              } else if(language==="python") {
-                void handleSavePython();
-              } else {
-                void persistStrategy({...displayGraph,language:"graph"}).then(onSaveSuccess).catch(e=>onSaveError(e.message));
-              }
-            }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3.5 py-1.5 text-[12px] font-semibold text-ink-2 transition hover:bg-surface-alt"
-          >
-            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 1.5h6l2 2v9H3z" />
-              <path d="M5 1.5v3h4v-3M5 11h4" />
-            </svg>
-            {tr("Save")}
-          </button>
-          <button
-            type="button"
-            aria-label={tr("Delete strategy")}
-            title={tr("Delete strategy")}
-            onClick={() => setConfirmDelete(true)}
-            disabled={deleting}
-            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-md border border-line-strong bg-surface text-ink-3 transition hover:border-loss/40 hover:bg-loss-bg hover:text-loss disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2 3.5h10M5.5 3.5V2.5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1M3.5 3.5l.55 8.05a1 1 0 0 0 1 .95h3.9a1 1 0 0 0 1-.95L10.5 3.5M5.75 6v4M8.25 6v4" />
-            </svg>
-          </button>
-        </div>
-      </header>
+  const handleRename = async (name: string) => {
+    setSaveStatus("saving");
+    try {
+      await persistStrategy({ name });
+      setStrategyName(name);
+      setSaveStatus("saved");
+      setTimeout(() => setSaveStatus("idle"), 2500);
+      router.refresh();
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "Rename failed");
+      setSaveStatus("error");
+    }
+  };
 
-      {/* Delete confirmation — same banner slot as the draft prompt below, so
-          the decision lands where the page already asks for decisions. */}
+  const banners = (
+    <>
       {confirmDelete && (
-        <div
-          role="alertdialog"
-          aria-label={tr("Delete this strategy?")}
-          className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs"
-        >
+        <div role="alertdialog" aria-label={tr("Delete this strategy?")} className="hl-panel flex shrink-0 flex-wrap items-center justify-between gap-4 px-4 py-2.5 text-[12.5px]">
           <div className="min-w-0">
-            <span className="font-semibold text-loss">
-              {tr("Delete “")}{strategy.name}”?
-            </span>
-            <span className="ml-2 text-ink-2">
-              {tr("It moves to Recently deleted, keeping its backtest runs and paper sessions. You can restore it from the strategies list.")}
-            </span>
-            {paperSessionBusy && (
-              <span className="ml-2 font-semibold text-warn">
-                {tr("A paper session is running — it will be stopped.")}
-              </span>
-            )}
+            <span className="text-loss-ink">{tr("Delete “")}{strategyName}”?</span>
+            <span className="ml-2 text-ink-2">{tr("It moves to Recently deleted, keeping its backtest runs and paper sessions. You can restore it from the strategies list.")}</span>
+            {paperSessionBusy && <span className="ml-2 text-sage-ink">{tr("A paper session is running — it will be stopped.")}</span>}
           </div>
           <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setConfirmDelete(false)}
-              disabled={deleting}
-              className="rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {tr("Cancel")}
-            </button>
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={deleting}
-              className="rounded-md bg-loss px-3 py-1 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {deleting ? tr("Deleting…") : tr("Delete")}
-            </button>
+            <button type="button" autoFocus onClick={() => setConfirmDelete(false)} disabled={deleting} className="hl-btn-secondary h-8 px-3 text-[12.5px]">{tr("Cancel")}</button>
+            <button type="button" onClick={handleDelete} disabled={deleting} className="h-8 rounded-lg bg-loss-mark px-3 text-[12.5px] text-white disabled:opacity-50">{deleting ? tr("Deleting…") : tr("Delete")}</button>
           </div>
         </div>
       )}
-
-      {/* Delete error banner */}
-      {deleteError && (
-        <div className="shrink-0 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-          {tr(deleteError)}
+      {(deleteError || saveError) && (
+        <div role="alert" className="flex shrink-0 items-center justify-between gap-3 bg-loss-bg px-4 py-2 text-[12.5px] text-loss-ink">
+          <span>{tr(deleteError ?? saveError ?? "")}</span>
+          <button type="button" onClick={() => { setDeleteError(null); setSaveError(null); }} aria-label={tr("Dismiss")} className="text-loss-ink">×</button>
         </div>
       )}
+    </>
+  );
 
-      {/* Apply-draft banner */}
-      {draftGraph != null && (
-        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-warn/30 bg-warn-bg px-4 py-2 text-xs">
-          <span className="font-medium text-warn">
-            {tr("Draft ready — apply to replace the canvas and save.")}
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleCancelDraft}
-              className="rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
-            >
-              {tr("Cancel")}
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyDraft}
-              className="rounded-md bg-warn px-3 py-1 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(217,119,6,0.3)] hover:brightness-95"
-            >
-              {tr("Apply Strategy")}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Save error banner */}
-      {saveError && (
-        <div className="border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-          {tr(saveError)}
-        </div>
-      )}
-
-      <div className="flex flex-wrap shrink-0 gap-3 border-b border-line px-4 py-2 text-xs">
-        {!isCrossMarket && <button aria-expanded={builderOpen} onClick={() => setBuilderOpen(v => !v)} className="rounded-md border border-line px-3 py-2 font-semibold">{tr("AI Builder")}</button>}
-        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md bg-accent px-3 py-2 font-semibold text-white">{tr("＋ Create indicator · Python / AI")}</button>
-        <button onClick={() => setIndicatorLibraryOpen(true)} className="rounded-md border border-line px-3 py-2">{tr("Indicator library ({count})", { count: attachedIndicators.length })}</button>
-        {isCrossMarket && <button disabled={paperSessionBusy} title={paperSessionBusy ? tr("Stop paper trading before editing Python strategy") : tr("Open the multi-market Python editor")} onClick={() => setPythonRequestKey(k=>k+1)} className="rounded-md border border-accent px-3 py-2 font-semibold text-accent disabled:opacity-50">{tr("Edit Python strategy")}</button>}
-        {!isCrossMarket && <button onClick={() => setResearchOpen(v => !v)}>{researchOpen ? tr("Hide") : tr("Show")} {tr("indicator charts")}</button>}
-      </div>
+  const overlays = (
+    <>
       {indicatorLibraryOpen && <IndicatorLibrary strategyId={strategy.id} attached={attachedIndicators} disabled={paperSessionBusy} onClose={() => setIndicatorLibraryOpen(false)} onChange={async defs => { await persistStrategy({customIndicators:defs}); setAttachedIndicators(defs); }} />}
-      {researchOpen && !isCrossMarket && <div className="max-h-[55vh] shrink-0 overflow-auto"><ResearchChart strategyId={strategy.id} indicators={attachedIndicators}/></div>}
-      <ExecutionTabs value={bottomTab} onChange={setBottomTab} busy={paperSessionBusy} />
-      {isCrossMarket ? <CrossMarketWorkspace key={strategy.id}
-        strategy={{ id: strategy.id, name: strategy.name, customIndicators: attachedIndicators, crossMarketKind: strategy.crossMarketKind ?? null, params: strategy.params, universe: strategy.universe, latestBacktest: strategy.latestBacktest }}
-        pythonRequestKey={pythonRequestKey} activeTab={bottomTab} saveRequestKey={saveRequestKey}
-        onSaveSuccess={onSaveSuccess} onError={onSaveError} onBusyChange={setPaperSessionBusy} /> : (
-      <div className="flex min-h-0 flex-1">
-        {/* Center — Backtest / Paper panels */}
-        <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-          {/* Kept-mounted panels */}
-          <div className="flex-1 min-h-0 overflow-hidden">
-            <div className="h-full" style={bottomTab !== "backtest" ? { display: "none" } : undefined}>
-              <ErrorBoundary label={tr("Backtest")}>
-                <BacktestPanel
-                  strategyId={strategy.id}
-                  strategyInstrument={strategy.instrument}
-                  strategyTimeframe={currentTimeframe}
-                  disableRun={isCanvasSaving || hasPendingApply}
-                  activeTab={bottomTab}
-                  paperSessionBusy={paperSessionBusy}
-                  onTabChange={setBottomTab}
-                />
-              </ErrorBoundary>
-            </div>
-            <div className="h-full" style={bottomTab !== "paper" ? { display: "none" } : undefined}>
-              <ErrorBoundary label={tr("Paper Trading")}>
-                <PaperTradingPanel
-                  strategyId={strategy.id}
-                  strategyInstrument={strategy.instrument}
-                  strategyTimeframe={currentTimeframe}
-                  disableRun={isCanvasSaving || hasPendingApply}
-                  activeTab={bottomTab}
-                  onTabChange={setBottomTab}
-                  onSessionBusyChange={setPaperSessionBusy}
-                />
-              </ErrorBoundary>
-            </div>
-          </div>
-        </div>
-
-        {/* Right rail */}
-        <div className={`w-[440px] shrink-0 border-l border-line bg-surface flex-col min-h-0 ${builderOpen ? "flex" : "hidden"}`}>
-          {/* AI Builder — always open, fills available height */}
-          <div className="flex-1 min-h-0 overflow-hidden">
-            <ErrorBoundary label={tr("AI Builder")}>
-              <AiBuilderPanel
-                strategyId={strategy.id}
-                open={builderOpen}
-                onClose={() => setBuilderOpen(false)}
-                onDraft={(g) => setDraftGraph(g)}
-                onPython={(code)=>{pythonEditedRef.current=true;setPythonCode(code);setPythonEditorOpen(true);}}
-                onError={setSaveError}
-                canvasGraph={displayGraph}
-              />
-            </ErrorBoundary>
-          </div>
-          {/* Strategy Logic Panel — collapsible, at bottom */}
-          {builderOpen && <StrategyLogicPanel
-            graph={displayGraph}
-            onEdit={() =>
-              language === "python"
-                ? setPythonEditorOpen(true)
-                : setGraphEditorOpen(true)
-            }
-          />}
-        </div>
-      </div>
-
-      )}
-
-      {/* Graph editor overlay */}
       {graphEditorOpen && (
         <GraphEditorOverlay
           customIndicators={attachedIndicators}
@@ -636,8 +334,6 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           onClose={() => {setGraphEditorOpen(false);if(savedGraphRef.current)setAppliedGraph(savedGraphRef.current);savedGraphRef.current=null;}}
         />
       )}
-
-      {/* Python editor overlay */}
       {pythonEditorOpen && (
         <PythonEditorOverlay
           code={pythonCode}
@@ -656,6 +352,82 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           }}
         />
       )}
-    </div>
+    </>
+  );
+
+  if (isCrossMarket) {
+    return (
+      <>
+        <CrossMarketWorkspace key={strategy.id}
+          strategy={{ id: strategy.id, name: strategyName, customIndicators: attachedIndicators, crossMarketKind: strategy.crossMarketKind ?? null, params: strategy.params, universe: strategy.universe, latestBacktest: strategy.latestBacktest }}
+          pythonRequestKey={pythonRequestKey} saveRequestKey={saveRequestKey}
+          seedPrompt={seedPrompt} onSeedConsumed={consumeSeed}
+          onCreateIndicator={() => setIndicatorLibraryOpen(true)}
+          renderHeader={(stats, stage) => (
+            <>
+              <StatBar
+                strategyId={strategy.id}
+                name={strategyName}
+                coin="Σ"
+                stage={stage}
+                stats={stats}
+                saveStatus={saveStatus}
+                onRename={handleRename}
+                onDelete={() => setConfirmDelete(true)}
+              />
+              {banners}
+            </>
+          )}
+          onSaveSuccess={onSaveSuccess} onError={(m) => (m ? onSaveError(m) : setSaveError(null))} onBusyChange={setPaperSessionBusy} />
+        {overlays}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <SingleMarketLayout
+        strategy={{ ...strategy, name: strategyName }}
+        latestBacktest={strategy.latestBacktest as Parameters<typeof SingleMarketLayout>[0]["latestBacktest"]}
+        timeframe={currentTimeframe}
+        timeframeLocked={paperSessionBusy ? tr("Stop the paper session to change timeframe.") : isTimeframeSaving ? tr("Saving timeframe…") : null}
+        onTimeframe={handleTimeframeChange}
+        disableRun={isCanvasSaving || hasPendingApply}
+        onPaperBusy={setPaperSessionBusy}
+        saveStatus={saveStatus}
+        onRename={handleRename}
+        onDelete={() => setConfirmDelete(true)}
+        banners={banners}
+        language={language}
+        graph={displayGraph}
+        pythonCode={language === "python" ? pythonCode : (pythonCode || graphToPython(displayGraph))}
+        onOpenGraph={() => void handleLanguageChange("graph")}
+        onOpenPython={() => void handleLanguageChange("python")}
+        attached={attachedIndicators}
+        onCreateIndicator={() => setIndicatorLibraryOpen(true)}
+        initialCapital={DEFAULT_CONFIG.initialCapital}
+        feeBps={DEFAULT_CONFIG.feeBps}
+        ai={(open) => (
+          <ErrorBoundary label={tr("AI Builder")}>
+            <AiBuilderPanel
+              strategyId={strategy.id}
+              open={open}
+              onClose={() => {}}
+              onDraft={(g) => setDraftGraph(g)}
+              onPython={(code)=>{pythonEditedRef.current=true;setPythonCode(code);setPythonEditorOpen(true);}}
+              onError={setSaveError}
+              canvasGraph={displayGraph}
+              seedPrompt={seedPrompt}
+              onSeedConsumed={consumeSeed}
+              pendingDraft={draftGraph}
+              applyingDraft={hasPendingApply}
+              onApplyDraft={() => void handleApplyDraft()}
+              onDiscardDraft={handleCancelDraft}
+            />
+          </ErrorBoundary>
+        )}
+      />
+      {overlays}
+    </>
   );
 }

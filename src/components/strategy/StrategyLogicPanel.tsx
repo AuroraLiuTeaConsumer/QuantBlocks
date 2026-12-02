@@ -26,11 +26,11 @@ const CATEGORY_BY_TYPE: Record<
 };
 
 const COLOR = {
-  data:           { bg: "var(--accent-bg)",  border: "var(--accent)"   },
-  indicator:      { bg: "var(--purple-bg)",  border: "var(--purple)"   },
-  logic:          { bg: "var(--surface-2)",  border: "var(--border-2)" },
-  "action-open":  { bg: "var(--green-bg)",   border: "var(--green)"    },
-  "action-close": { bg: "var(--red-bg)",     border: "var(--red)"      },
+  data:           { bg: "#ffffff", border: "#5b8def" },
+  indicator:      { bg: "#ffffff", border: "#22a293" },
+  logic:          { bg: "#ffffff", border: "#697270" },
+  "action-open":  { bg: "#ffffff", border: "#199670" },
+  "action-close": { bg: "#ffffff", border: "#d75c75" },
 } as const;
 
 const LABEL: Record<string, string> = {
@@ -57,7 +57,7 @@ type PreviewEdge = {
  * Lightweight SVG miniature of the strategy graph. Read-only, no React Flow.
  * Nodes without a valid `position` field are silently skipped.
  */
-function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] } }) {
+export function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] } }) {
   const tr = useUITranslation();
   if (graph.nodes.length === 0) {
     return (
@@ -145,30 +145,22 @@ function GraphPreview({ graph }: { graph: { nodes: unknown[]; edges: unknown[] }
             : null;
         return (
           <g key={n.id} transform={`translate(${n.position!.x},${n.position!.y})`}>
-            <rect
-              width={NODE_W}
-              height={NODE_H}
-              rx={9}
-              fill={color.bg}
-              stroke={color.border}
-              strokeWidth={1.5}
-            />
-            <circle cx={12} cy={16} r={3} fill={color.border} />
+            <rect width={NODE_W} height={NODE_H} rx={8} fill={color.bg} stroke="#d0d8d8" strokeWidth={1.5} />
+            <rect width={6} height={NODE_H} rx={3} fill={color.border} />
             <text
-              x={22}
-              y={20}
-              fontSize={13}
-              fontWeight={600}
-              fill={color.border}
+              x={16}
+              y={22}
+              fontSize={14}
+              fill="#04060c"
               fontFamily="inherit"
             >
               {tr(label)}
             </text>
             {hintText != null && (
               <text
-                x={12}
-                y={38}
-                fontSize={11}
+                x={16}
+                y={40}
+                fontSize={12}
                 fill="var(--text-2)"
                 fontFamily="inherit"
               >
@@ -225,7 +217,7 @@ export function StrategyLogicPanel({ graph, onEdit }: Props) {
         <button
           type="button"
           onClick={onEdit}
-          className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-line text-ink-2 hover:bg-accent hover:text-white hover:border-accent transition-all"
+          className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-line text-ink-2 hover:bg-accent hover:text-ink-1 hover:border-accent transition-all"
         >
           {tr("Edit graph")}
         </button>

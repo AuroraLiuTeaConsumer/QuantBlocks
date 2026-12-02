@@ -26,7 +26,7 @@ function Card({ data, selected }: NodeProps) {
         (selected ? "border-accent" : "border-line")
       }
     >
-      <strong className="block text-xs uppercase text-accent">{tr(n.kind)}</strong>
+      <strong className="block text-xs uppercase text-accent-ink">{tr(n.kind)}</strong>
       <span>
         {[n.model, n.symbol, n.indicatorId, n.field, n.op, n.value].filter((v) => v != null).join(" · ")}
       </span>
@@ -153,7 +153,7 @@ export function MarketGraphEditor({
             <fieldset className="space-y-2 rounded border p-2">
               <legend>{tr(n.kind)}</legend>
               {n.kind === "portfolio" && <label className="block">{n.model}
-                <textarea key={n.id} aria-label={tr("Portfolio model parameters")} className="field-input h-64 w-full font-mono"
+                <textarea key={n.id} aria-label={tr("Portfolio model parameters")} className="field-input h-64 w-full font-code"
                   defaultValue={JSON.stringify(n.settings, null, 2)} onChange={e => {
                     try {
                       const settings = JSON.parse(e.target.value);

@@ -1,7 +1,5 @@
 "use client";
 
-import { useT } from "@/lib/i18n/I18nProvider";
-
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 
@@ -104,7 +102,6 @@ export function PythonEditorOverlay({
   onSave,
   onClose,
 }: Props) {
-  const t = useT();
   const tr = useUITranslation();
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [helpOpen, setHelpOpen] = useState(true);
@@ -170,7 +167,7 @@ export function PythonEditorOverlay({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="rounded-md bg-accent px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-md bg-accent px-3.5 py-1.5 text-[12px] font-semibold text-ink-1 transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saving ? tr("Saving…") : tr("Save")}
         </button>
@@ -183,7 +180,7 @@ export function PythonEditorOverlay({
         </button>
       </header>
 
-      {code.includes("def build_strategy(") && <p className="px-4 py-2 text-xs text-ink-2">{t("Edit rule parameters in build_strategy(qb), then save to sync the graph.")}</p>}
+      {code.includes("def build_strategy(") && <p className="px-4 py-2 text-xs text-ink-2">{tr("Edit rule parameters in build_strategy(qb), then save to sync the graph.")}</p>}
       {error && (
         <div className="shrink-0 border-b border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
           {tr(error)}
@@ -200,19 +197,19 @@ export function PythonEditorOverlay({
           autoCapitalize="off"
           autoCorrect="off"
           aria-label={tr("Python strategy source")}
-          className="min-h-0 flex-1 resize-none bg-surface p-4 font-mono text-[12.5px] leading-[1.55] text-ink-1 outline-none"
+          className="min-h-0 flex-1 resize-none bg-surface p-4 font-code text-[12.5px] leading-[1.55] text-ink-1 outline-none"
         />
 
         {helpOpen && (
           <aside className="w-[340px] shrink-0 overflow-auto border-l border-line bg-surface-alt px-4 py-3 text-[11.5px] leading-relaxed text-ink-2">
             <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("The contract")}</h3>
             <p className="mb-3">
-              {tr("Define")} <code className="font-mono text-ink-1">generate_signals(bars)</code>{tr(". It receives every bar as a dict with")}{" "}
-              <code className="font-mono">time, open, high, low, close, volume</code> {tr("and must return a list of the")} <strong>{tr("same length")}</strong>.
+              {tr("Define")} <code className="font-code text-ink-1">generate_signals(bars)</code>{tr(". It receives every bar as a dict with")}{" "}
+              <code className="font-code">time, open, high, low, close, volume</code> {tr("and must return a list of the")} <strong>{tr("same length")}</strong>.
             </p>
 
             <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Signals")}</h3>
-            <pre className="mb-3 overflow-x-auto rounded-md border border-line bg-surface p-2 font-mono text-[11px] text-ink-1">
+            <pre className="mb-3 overflow-x-auto rounded-md border border-line bg-surface p-2 font-code text-[11px] text-ink-1">
 {`None                      # do nothing
 {"action": "long",  "qty": 0.01}
 {"action": "short", "qty": 0.01}
@@ -234,19 +231,19 @@ export function PythonEditorOverlay({
             <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Edge vs level")}</h3>
             <p className="mb-3">
               {tr("This matters more than it sounds. Emitting on every bar the condition holds is")} <em>{tr("level")}</em> {tr("triggering: after a stop-out it re-enters immediately while the condition is still true. Node graphs are")} <em>{tr("edge")}</em> {tr("triggered — they fire only on the bar the condition becomes true, so they wait for it to reset. On one BTC test that was 63 trades versus 53. For edge behaviour, keep the previous bar's condition and fire on")}{" "}
-              <code className="font-mono">cond and not prev</code>.
+              <code className="font-code">cond and not prev</code>.
             </p>
 
             <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Lookahead")}</h3>
             <p className="mb-3">
-              {tr("Only read")} <code className="font-mono">bars[j]</code> {tr("for")}{" "}
-              <code className="font-mono">j &lt;= i</code>{tr(". Each run is probed for future-reading — both explicit")}{" "}
-              <code className="font-mono">bars[i+1]</code> {tr("indexing and whole-series maths like")} <code className="font-mono">max(all closes)</code>{tr(". It is a heuristic, not a proof: a clean result means the probes found nothing.")}
+              {tr("Only read")} <code className="font-code">bars[j]</code> {tr("for")}{" "}
+              <code className="font-code">j &lt;= i</code>{tr(". Each run is probed for future-reading — both explicit")}{" "}
+              <code className="font-code">bars[i+1]</code> {tr("indexing and whole-series maths like")} <code className="font-code">max(all closes)</code>{tr(". It is a heuristic, not a proof: a clean result means the probes found nothing.")}
             </p>
 
             <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Debugging")}</h3>
             <p className="mb-3">
-              <code className="font-mono">print()</code> {tr("output is captured and shown under the backtest results. Imports work — numpy and pandas included, if they are installed for the interpreter running the server.")}
+              <code className="font-code">print()</code> {tr("output is captured and shown under the backtest results. Imports work — numpy and pandas included, if they are installed for the interpreter running the server.")}
             </p>
 
             <h3 className="mb-1.5 text-[12px] font-bold text-ink-1">{tr("Paper trading")}</h3>

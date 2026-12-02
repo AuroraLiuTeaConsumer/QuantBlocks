@@ -94,7 +94,7 @@ export function IndicatorNode(props: NodeProps) {
       </div>
 
       {config.customDefinition && <div className="nodrag px-2.5 py-1 text-[10px] text-ink-3">{tr("Python · saved version")}
-        {customIndicators.some(d=>d.id===config.customDefinition?.id && JSON.stringify(d)!==JSON.stringify(config.customDefinition)) && <button className="ml-1 text-accent" onClick={()=>changeIndicator(indicatorId)}>{tr("Update from library")}</button>}
+        {customIndicators.some(d=>d.id===config.customDefinition?.id && JSON.stringify(d)!==JSON.stringify(config.customDefinition)) && <button className="ml-1 text-accent-ink" onClick={()=>changeIndicator(indicatorId)}>{tr("Update from library")}</button>}
       </div>}
       {/* ── Params ── */}
       {def && def.parameters.length > 0 && (

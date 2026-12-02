@@ -152,7 +152,7 @@ export function CrossMarketPaperPanel({
               {tr("One simulated portfolio across your selected markets. No real orders.")}
             </p>
           </div>
-          <span className="rounded-full bg-accent-bg px-3 py-1 text-xs font-semibold text-accent">
+          <span className="rounded-full bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-ink">
             {loading ? tr("Restoring…") : (snapshot?.status ?? tr("Ready"))}
           </span>
         </div>
@@ -173,7 +173,7 @@ export function CrossMarketPaperPanel({
               type="button"
               disabled={busy || loading || !replayFrom}
               onClick={() => control("start")}
-              className="rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              className="rounded-md bg-accent px-4 py-2 text-xs font-semibold text-ink-1 disabled:opacity-50"
             >
               {busy ? tr("Starting…") : tr("Start Paper Trading")}
             </button>

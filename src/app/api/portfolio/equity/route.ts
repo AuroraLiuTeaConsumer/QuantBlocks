@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
     });
 
     if (sessions.length === 0) {
-      return NextResponse.json({ window, points: Array<number>(N).fill(0), asOf });
+      return NextResponse.json({ window, points: Array<number>(N).fill(0), hasHistory: false, asOf });
     }
 
     const sessionIds = sessions.map((s) => s.id);
@@ -103,7 +103,7 @@ export async function GET(req: NextRequest) {
       return total;
     });
 
-    return NextResponse.json({ window, points, asOf });
+    return NextResponse.json({ window, points, asOf, from: start.toISOString() });
   } catch (e) {
     console.error("[GET /api/portfolio/equity]", e);
     // Best-effort fallback: sum last-known equity from sessions already fetched.
@@ -114,6 +114,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       window,
       points: Array<number>(N).fill(fallback),
+      historyAvailable: false,
       asOf,
     });
   }

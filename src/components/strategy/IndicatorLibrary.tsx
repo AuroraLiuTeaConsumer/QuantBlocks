@@ -103,7 +103,7 @@ export function IndicatorLibrary({
           <aside>
             <h2 className="text-sm font-semibold">{tr("Library")}</h2>
             <button
-              className="my-2 text-xs text-accent"
+              className="my-2 text-xs text-accent-ink"
               onClick={() => select({ ...initial, id: "new_indicator", name: tr("New indicator") })}
             >
               {tr("New indicator")}
@@ -204,7 +204,7 @@ export function IndicatorLibrary({
               {tr("Parameters (JSON)")}
               <textarea
                 aria-label={tr("Indicator parameters")}
-                className="field-input block w-full font-mono"
+                className="field-input block w-full font-code"
                 value={params}
                 onChange={(e) => setParams(e.target.value)}
               />
@@ -214,7 +214,7 @@ export function IndicatorLibrary({
               <textarea
                 aria-label={tr("Indicator Python source")}
                 spellCheck={false}
-                className="field-input block h-72 w-full font-mono text-xs"
+                className="field-input block h-72 w-full font-code text-xs"
                 value={draft.code}
                 onChange={(e) => setDraft({ ...draft, code: e.target.value })}
               />
@@ -232,7 +232,7 @@ export function IndicatorLibrary({
               </button>
               <button
                 disabled={busy || disabled}
-                className="rounded bg-accent px-3 py-2 text-xs text-white"
+                className="rounded bg-accent px-3 py-2 text-xs text-ink-1"
                 onClick={() =>
                   task(async () => {
                     const def = definition();

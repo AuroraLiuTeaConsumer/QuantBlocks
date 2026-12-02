@@ -28,7 +28,7 @@ export function MarketDataRefresher() {
   }, [refresh]);
 
   return (
-    <div className="flex items-center gap-3 text-xs text-gray-500">
+    <div className="flex items-center gap-3 text-[12px] text-ink-3">
       {lastRefreshed && (
         <span>
           {tr("Updated")}{" "}
@@ -43,7 +43,7 @@ export function MarketDataRefresher() {
         type="button"
         onClick={refresh}
         disabled={isPending}
-        className="flex items-center gap-1.5 rounded border border-gray-700 bg-gray-900 px-2.5 py-1 text-gray-400 transition-colors hover:border-gray-600 hover:text-gray-300 disabled:opacity-50"
+        className="hl-btn-outline flex h-7 items-center gap-1.5 px-2.5 text-[12px] disabled:opacity-50"
       >
         <svg
           width="12"

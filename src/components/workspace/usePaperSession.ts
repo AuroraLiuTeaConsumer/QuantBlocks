@@ -1,31 +1,33 @@
 "use client";
 
-import { useUITranslation, useLang } from "@/lib/i18n/I18nProvider";
+/**
+ * usePaperSession — the paper-trading controller, lifted out of the old
+ * PaperTradingPanel so the workspace can lay out its chart, trades, stats and
+ * start/stop controls separately. Behaviour is unchanged.
+ */
+
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import {
-  MultiPaneChart,
-  type MultiPaneChartHandle,
-  type ChartMarker,
-  type BarItem,
-  type PaneSeriesConfig,
-  type IndicatorPaneConfig,
-} from "./MultiPaneChart";
+import type {
+  MultiPaneChartHandle,
+  ChartMarker,
+  BarItem,
+  PaneSeriesConfig,
+  IndicatorPaneConfig,
+} from "@/components/strategy/MultiPaneChart";
 import type { IndicatorsResponse } from "@/app/api/strategies/[id]/indicators/route";
-import { usePaperStream } from "./usePaperStream";
-import { formatInstrumentLabel } from "./format";
-import { ChartIntervalSelector } from "./ChartIntervalSelector";
+import { usePaperStream } from "@/components/strategy/usePaperStream";
 import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
 
 const POLL_SESSION_MS = 1000;
 const POLL_TRADES_MS = 3000;
 
-type Position = {
+export type Position = {
   side: "long" | "short" | null;
   qty: number;
   entryPrice: number | null;
 };
 
-type SessionSnapshot = {
+export type SessionSnapshot = {
   id: string;
   strategyId: string;
   status: "idle" | "running" | "stopped" | "error";
@@ -75,7 +77,7 @@ type SessionSnapshot = {
   }>;
 };
 
-type PaperTrade = {
+export type PaperTrade = {
   id: string;
   side: string;
   qty: number;
@@ -99,35 +101,6 @@ function toUTCSec(date: string | Date): number {
   return Math.floor(new Date(date).getTime() / 1000);
 }
 
-function formatNum(v: number | null | undefined, digits = 2): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return v.toLocaleString(undefined, { maximumFractionDigits: digits });
-}
-
-function formatPct(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
-}
-
-function formatTime(iso: string | null | undefined, lang: string): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleTimeString(lang, {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return String(iso);
-  }
-}
-
-function pnlColor(v: number): string {
-  if (v > 0) return "var(--green)";
-  if (v < 0) return "var(--red)";
-  return "var(--text-2)";
-}
-
 function displayWindowOptions(snap: SessionSnapshot, displayTimeframe: string) {
   const executionMs = isTimeframe(snap.timeframe)
     ? TIMEFRAME_MS[snap.timeframe]
@@ -142,50 +115,18 @@ function displayWindowOptions(snap: SessionSnapshot, displayTimeframe: string) {
   };
 }
 
-function StatCard({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: string;
-  color?: string;
-}) {
-  const tr = useUITranslation();
-  return (
-    <div className="flex min-w-[76px] flex-col">
-      <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-3">
-        {tr(label)}
-      </span>
-      <span
-        className="mt-0.5 font-mono text-[13px] font-semibold tabular-nums"
-        style={{ color: color ?? "var(--text-1)" }}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
 
-export function PaperTradingPanel({
+export function usePaperSession({
   strategyId,
-  strategyInstrument,
   strategyTimeframe = "1h",
   disableRun = false,
-  activeTab = "paper",
   onSessionBusyChange,
-  onTabChange,
 }: {
   strategyId: string;
-  strategyInstrument?: string;
   strategyTimeframe?: string;
   disableRun?: boolean;
-  activeTab?: "backtest" | "paper";
   onSessionBusyChange?: (busy: boolean) => void;
-  onTabChange?: (tab: "backtest" | "paper") => void;
 }) {
-  const { lang } = useLang();
-  const tr = useUITranslation();
   const [session, setSession] = useState<SessionSnapshot | null>(null);
   const [trades, setTrades] = useState<PaperTrade[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -196,10 +137,8 @@ export function PaperTradingPanel({
   const [chartTimeframe, setChartTimeframe] = useState(strategyTimeframe);
   const [chartBarsLoading, setChartBarsLoading] = useState(false);
   const [chartBarsUnavailable, setChartBarsUnavailable] = useState(false);
-  const [tradesExpanded, setTradesExpanded] = useState(false);
   const [indicators, setIndicators] = useState<IndicatorsResponse | null>(null);
   const [activeIndicatorIds, setActiveIndicatorIds] = useState<Set<string>>(new Set());
-  const [indicatorDropdownOpen, setIndicatorDropdownOpen] = useState(false);
 
   const mountedRef = useRef(true);
   const sessionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -435,8 +374,7 @@ export function PaperTradingPanel({
           time: toUTCSec(t.entryTime),
           position: isLong ? "belowBar" : "aboveBar",
           shape: isLong ? "arrowUp" : "arrowDown",
-          color: isLong ? "#089981" : "#f23645",
-          text: isLong ? "Long" : "Short",
+          color: isLong ? "#199670" : "#d75c75",
         });
       }
       // Exit marker — added separately so a trade first seen as open
@@ -448,8 +386,7 @@ export function PaperTradingPanel({
           time: toUTCSec(t.exitTime),
           position: isLong ? "aboveBar" : "belowBar",
           shape: isLong ? "arrowDown" : "arrowUp",
-          color: "#94a3b8",
-          text: "Exit",
+          color: "#697270",
         });
       }
     }
@@ -591,7 +528,6 @@ export function PaperTradingPanel({
     setRestoring(true);
     setSession(null);
     setTrades([]);
-    setTradesExpanded(false);
     chartTimeframeRef.current = strategyTimeframe;
     setChartTimeframe(strategyTimeframe);
     chartBarsRequestRef.current += 1;
@@ -693,8 +629,7 @@ export function PaperTradingPanel({
       const snap = data as unknown as SessionSnapshot;
       setSession(snap);
       setTrades([]);
-      setTradesExpanded(false);
-      setLoading(false);
+        setLoading(false);
       const displayTimeframe = chartTimeframeRef.current;
       const displayOptions = displayWindowOptions(snap, displayTimeframe);
       await Promise.all([
@@ -753,8 +688,7 @@ export function PaperTradingPanel({
       }
       setSession(data as unknown as SessionSnapshot);
       setTrades([]);
-      setTradesExpanded(false);
-      stopPolling();
+        stopPolling();
       resetChart();
     } catch (err) {
       if (mountedRef.current) {
@@ -773,19 +707,6 @@ export function PaperTradingPanel({
   const canStart = !isRunning && !disableRun && !loading;
   const canStop = isRunning;
   const canReset = session != null && !isRunning;
-
-  const statusStyle = (() => {
-    switch (status) {
-      case "running":
-        return { bg: "var(--accent-bg)", color: "var(--accent)", border: "rgba(124,58,237,0.22)" };
-      case "stopped":
-        return { bg: "var(--warn-bg)", color: "var(--amber)", border: "rgba(217,119,6,0.24)" };
-      case "error":
-        return { bg: "var(--red-bg)", color: "var(--red)", border: "rgba(242,54,69,0.22)" };
-      default:
-        return { bg: "var(--surface-2)", color: "var(--text-2)", border: "var(--border)" };
-    }
-  })();
 
   const showChart = session != null && status !== "idle";
   const paperMetrics = session?.metrics;
@@ -821,336 +742,17 @@ export function PaperTradingPanel({
   const latestBar = [...(session?.bars ?? []), ...(session?.lastBar ? [session.lastBar] : [])]
     .sort((a, b) => a.time - b.time)
     .at(-1);
-  const instrumentLabel = formatInstrumentLabel(session?.instrument ?? strategyInstrument);
-  const statusLabel =
-    status === "running"
-      ? `${tr("Running")}${session?.replaySpeed != null ? ` · ${session.replaySpeed}x` : ""}`
-      : status === "stopped"
-      ? "Stopped"
-      : status === "error"
-      ? "Error"
-      : "Idle";
 
-  return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
-      {/* Instrument header */}
-      <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-line px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-bold text-white">
-            P
-          </span>
-          <span className="shrink-0 text-[15px] font-bold text-ink-1">{instrumentLabel}</span>
-          <span className="text-xs text-ink-3">· {chartTimeframe} {tr("· Paper")}</span>
-          {session && (
-            <div className="hidden items-center gap-3 font-mono text-xs tabular-nums md:flex">
-              {latestBar ? (
-                <>
-                  <span>{tr("O")} {formatNum(latestBar.open, 4)}</span>
-                  <span>{tr("H")} {formatNum(latestBar.high, 4)}</span>
-                  <span>{tr("L")} {formatNum(latestBar.low, 4)}</span>
-                  <span>{tr("C")} {formatNum(latestBar.close, 4)}</span>
-                </>
-              ) : (
-                <span>{tr("Price")} {formatNum(session.lastPrice, 4)}</span>
-              )}
-              <span style={{ color: pnlColor(session.unrealizedPnl) }}>
-                {tr("UPL")} {session.unrealizedPnl >= 0 ? "+" : ""}
-                {formatNum(session.unrealizedPnl)}
-              </span>
-            </div>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {indicators && indicators.indicators.length > 0 && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setIndicatorDropdownOpen((o) => !o)}
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-ink-2 hover:bg-surface-alt"
-              >
-                {tr("Indicators")}
-                <svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d={indicatorDropdownOpen ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
-                </svg>
-              </button>
-              {indicatorDropdownOpen && (
-                <div className="absolute right-0 top-full z-10 mt-1 min-w-[180px] rounded-lg border border-line bg-surface shadow-card">
-                  <div className="py-1">
-                    {indicators.indicators.map((group) => (
-                      <label
-                        key={group.nodeId}
-                        className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-alt"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={activeIndicatorIds.has(group.nodeId)}
-                          onChange={() => toggleIndicator(group.nodeId)}
-                          className="h-3 w-3 accent-accent"
-                        />
-                        <span className="truncate">{group.name}</span>
-                        <span className="ml-auto text-[10px] text-ink-3">
-                          {group.pane === "overlay" ? tr("overlay") : tr("pane")}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-          <ChartIntervalSelector
-            value={chartTimeframe}
-            onChange={(timeframe) => void handleChartTimeframeChange(timeframe)}
-            loading={chartBarsLoading}
-            compact
-          />
-        </div>
-      </div>
-
-      {/* Chart area */}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {showChart && (
-          <div className="h-full">
-            {chartBarsUnavailable && (
-              <p className="border-b border-line px-4 py-1 text-[11px] text-warn">
-                {tr("No market bars are available for the selected price interval.")}
-              </p>
-            )}
-            <MultiPaneChart
-              ref={chartRef}
-              mode="paper"
-              streaming
-              fitHeight
-              heightTop={420}
-              heightBottom={150}
-              priceOverlays={priceOverlays}
-              indicatorPanes={indicatorPanes}
-            />
-          </div>
-        )}
-
-        {restoring && !session && (
-          <div className="flex h-full items-center justify-center gap-2 px-4 text-xs text-ink-3">
-            <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
-            {tr("Checking for active session…")}
-          </div>
-        )}
-
-        {!restoring && status === "idle" && !session && (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-accent-bg">
-              <span className="text-base text-accent">◉</span>
-            </div>
-            <div className="text-[13px] font-semibold text-ink-2">
-              {tr("Paper trading not active")}
-            </div>
-            <div className="text-[11px] text-ink-3">
-              {tr("Replays real candles from TimescaleDB")}
-            </div>
-          </div>
-        )}
-
-        {isRunning && trades.length === 0 && (
-          <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center">
-            <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 shadow-card">
-              <span className="h-2 w-2 animate-soft-pulse rounded-full bg-accent" />
-              {tr("Waiting for trades…")}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom bar: tabs, status, controls, metrics */}
-      <div className="shrink-0 border-t border-line bg-surface">
-        <div className="flex min-h-[54px] items-center gap-3 overflow-x-auto whitespace-nowrap px-4 py-2">
-
-          <span
-            className="inline-flex max-w-[240px] shrink items-center gap-1.5 truncate rounded-full border px-2.5 py-1 text-[11px] font-semibold"
-            style={{
-              background: statusStyle.bg,
-              borderColor: statusStyle.border,
-              color: statusStyle.color,
-            }}
-          >
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-            <span className="truncate">{tr(statusLabel)}</span>
-          </span>
-
-          {trades.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setTradesExpanded((expanded) => !expanded)}
-              aria-expanded={tradesExpanded}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-2 transition hover:bg-surface-alt"
-            >
-              {tr("Trades")} {formatNum(tradeCount, 0)}
-              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d={tradesExpanded ? "M3.5 8.5 7 5l3.5 3.5" : "M3.5 5.5 7 9l3.5-3.5"} />
-              </svg>
-            </button>
-          )}
-
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {!isRunning && (
-              <>
-                <span className="text-[11px] font-medium text-ink-3">{tr("Replay")}</span>
-                <input
-                  type="date"
-                  value={replayFrom}
-                  onChange={(e) => setReplayFrom(e.target.value)}
-                  className="w-[132px] rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent"
-                />
-                <select
-                  value={replaySpeed}
-                  onChange={(e) => setReplaySpeed(e.target.value)}
-                  className="rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs text-ink-1 focus:outline-none focus:ring-1 focus:ring-accent"
-                >
-                  <option value="">1x</option>
-                  <option value="10">10x</option>
-                  <option value="60">60x</option>
-                  <option value="300">300x</option>
-                  <option value="600">600x</option>
-                </select>
-              </>
-            )}
-            {canReset && (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-alt"
-              >
-                {tr("Reset")}
-              </button>
-            )}
-            {canStop && (
-              <button
-                type="button"
-                onClick={handleStop}
-                className="inline-flex min-w-[86px] items-center justify-center gap-1.5 rounded-md border border-loss/40 bg-loss-bg px-3 py-2 text-xs font-bold text-loss hover:brightness-95"
-              >
-                <svg width="10" height="10" viewBox="0 0 11 11" fill="currentColor">
-                  <rect x="1.5" y="1.5" width="8" height="8" rx="1" />
-                </svg>
-                {tr("Stop")}
-              </button>
-            )}
-            {!isRunning && (
-              <button
-                type="button"
-                onClick={handleStart}
-                disabled={!canStart}
-                className="inline-flex min-w-[112px] items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-bold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor">
-                  <polygon points="2,1 10,5.5 2,10" />
-                </svg>
-                {loading ? tr("Starting") : tr("Start Paper")}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {error && (
-          <div className="border-t border-loss/30 bg-loss-bg px-4 py-2 text-xs text-loss">
-            {tr(error)}
-          </div>
-        )}
-
-        {session && status !== "idle" && paperMetrics && (
-          <div className="grid grid-cols-4 gap-x-6 gap-y-2 border-t border-line px-4 py-2 sm:grid-cols-6 lg:grid-cols-10">
-            <StatCard label={tr("Return")} value={formatPct(paperMetrics.totalReturnPct)} color={pnlColor(paperMetrics.totalReturnPct)} />
-            <StatCard label={tr("Net PnL")} value={formatNum(paperMetrics.netPnl)} color={pnlColor(paperMetrics.netPnl)} />
-            <StatCard label={tr("Sharpe")} value={session.metricsHistoryAvailable ? formatNum(paperMetrics.sharpe) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.sharpe) : undefined} />
-            <StatCard label={tr("Sortino")} value={session.metricsHistoryAvailable ? formatNum(paperMetrics.sortino) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.sortino) : undefined} />
-            <StatCard label={tr("Calmar")} value={session.metricsHistoryAvailable ? formatNum(paperMetrics.calmar) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.calmar) : undefined} />
-            <StatCard label={tr("Max DD")} value={session.metricsHistoryAvailable ? formatPct(paperMetrics.maxDrawdownPct) : "—"} color={session.metricsHistoryAvailable && paperMetrics.maxDrawdownPct > 0 ? "var(--red)" : undefined} />
-            <StatCard label={tr("Win Rate")} value={formatPct(winRate != null ? winRate * 100 : undefined)} color={winRate == null ? undefined : pnlColor(winRate - 0.5)} />
-            <StatCard label={tr("Trades")} value={formatNum(tradeCount, 0)} />
-            <StatCard label={tr("Benchmark")} value={session.metricsHistoryAvailable ? formatPct(paperMetrics.benchmarkReturnPct) : "—"} color={session.metricsHistoryAvailable ? pnlColor(paperMetrics.benchmarkReturnPct) : undefined} />
-            <StatCard
-              label={tr("Funding")}
-              value={
-                paperMetrics.fundingCostPaid !== 0
-                  ? `${paperMetrics.fundingCostPaid > 0 ? "-" : "+"}${formatNum(Math.abs(paperMetrics.fundingCostPaid))}`
-                  : "—"
-              }
-              color={paperMetrics.fundingCostPaid === 0 ? undefined : pnlColor(-paperMetrics.fundingCostPaid)}
-            />
-          </div>
-        )}
-
-        {session && status !== "idle" && (
-          <div className="grid grid-cols-3 gap-x-6 gap-y-2 border-t border-line px-4 py-2 sm:grid-cols-6">
-            <StatCard label={tr("Price")} value={formatNum(session.lastPrice, 4)} />
-            <StatCard label={tr("Equity")} value={formatNum(session.equity)} />
-            <StatCard label={tr("Realized")} value={`${session.realizedPnl >= 0 ? "+" : ""}${formatNum(session.realizedPnl)}`} color={pnlColor(session.realizedPnl)} />
-            <StatCard label={tr("Unrealized")} value={`${session.unrealizedPnl >= 0 ? "+" : ""}${formatNum(session.unrealizedPnl)}`} color={pnlColor(session.unrealizedPnl)} />
-            <StatCard
-              label={tr("Position")}
-              value={session.position.side ? `${tr(session.position.side.toUpperCase())} ${formatNum(session.position.qty, 4)}` : tr("Flat")}
-              color={
-                session.position.side === "long"
-                  ? "var(--green)"
-                  : session.position.side === "short"
-                  ? "var(--red)"
-                  : undefined
-              }
-            />
-            <StatCard label={tr("Entry")} value={session.position.entryPrice != null ? formatNum(session.position.entryPrice, 4) : "—"} />
-          </div>
-        )}
-
-        {trades.length > 0 && tradesExpanded && (
-          <div className="border-t border-line">
-            <div className="max-h-[220px] overflow-auto px-4 py-3">
-              <div className="overflow-x-auto rounded-lg border border-line">
-                <table className="w-full min-w-[550px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-line bg-surface-alt text-[10px] uppercase text-ink-3">
-                      <th className="px-3 py-2 font-semibold">{tr("Side")}</th>
-                      <th className="px-3 py-2 font-semibold">{tr("Entry")}</th>
-                      <th className="px-3 py-2 text-right font-semibold">{tr("Entry $")}</th>
-                      <th className="px-3 py-2 font-semibold">{tr("Exit")}</th>
-                      <th className="px-3 py-2 text-right font-semibold">{tr("Exit $")}</th>
-                      <th className="px-3 py-2 text-right font-semibold">{tr("Qty")}</th>
-                      <th className="px-3 py-2 text-right font-semibold">{tr("PnL")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {trades.map((t) => {
-                      const isLong = t.side === "long";
-                      return (
-                        <tr key={t.id} className="border-b border-line/60 transition-colors hover:bg-surface-alt">
-                          <td className="px-3 py-1.5">
-                            <span
-                              className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                              style={{
-                                background: isLong ? "var(--green-bg)" : "var(--red-bg)",
-                                color: isLong ? "var(--green)" : "var(--red)",
-                              }}
-                            >
-                              {tr(t.side)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">{formatTime(t.entryTime, lang)}</td>
-                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">{formatNum(t.entryPrice, 4)}</td>
-                          <td className="px-3 py-1.5 font-mono text-[11px] text-ink-2">{formatTime(t.exitTime, lang)}</td>
-                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-1">{t.exitPrice != null ? formatNum(t.exitPrice, 4) : "—"}</td>
-                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-2">{formatNum(t.qty, 4)}</td>
-                          <td className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums" style={{ color: pnlColor(t.pnl) }}>
-                            {t.pnl >= 0 ? "+" : ""}
-                            {formatNum(t.pnl)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  return {
+    session, trades, closedTrades, error, loading, restoring, status, isRunning,
+    replayFrom, setReplayFrom, replaySpeed, setReplaySpeed,
+    chartRef, chartTimeframe, chartBarsLoading, chartBarsUnavailable,
+    setChartTimeframe: handleChartTimeframeChange,
+    indicators, activeIndicatorIds, toggleIndicator, priceOverlays, indicatorPanes,
+    showChart, paperMetrics, tradeCount, winRate, latestBar,
+    canStart, canStop, canReset,
+    start: handleStart, stop: handleStop, reset: handleReset,
+  };
 }
+
+export type PaperController = ReturnType<typeof usePaperSession>;

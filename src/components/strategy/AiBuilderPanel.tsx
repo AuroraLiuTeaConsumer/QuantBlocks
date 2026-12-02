@@ -1,7 +1,5 @@
 "use client";
 
-import { useT } from "@/lib/i18n/I18nProvider";
-
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
@@ -17,7 +15,6 @@ import {
   requiredMissingCount,
 } from "@/lib/ai/ai-builder-state";
 import { graphToStrategyDraft } from "@/lib/ai/graph-to-draft";
-import { AiDraftCard } from "./AiDraftCard";
 
 // ---------------------------------------------------------------------------
 // Props
@@ -31,6 +28,15 @@ type AiBuilderPanelProps = {
   onDraft: (graph: StrategyGraph) => void;
   onError: (message: string) => void;
   canvasGraph?: StrategyGraph;
+  /** First prompt to send automatically (from the New strategy dialog). */
+  seedPrompt?: string | null;
+  onSeedConsumed?: () => void;
+  /** A generated graph waiting for the user's decision. */
+  pendingDraft?: StrategyGraph | null;
+  applyingDraft?: boolean;
+  onApplyDraft?: () => void;
+  onDiscardDraft?: () => void;
+  placeholder?: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -64,8 +70,10 @@ function createInitialConversation(): AIBuilderConversation {
 // Component
 // ---------------------------------------------------------------------------
 
-export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, onError, canvasGraph }: AiBuilderPanelProps) {
-  const t = useT();
+export function AiBuilderPanel({
+  strategyId, open, onClose, onDraft, onPython, onError, canvasGraph,
+  seedPrompt, onSeedConsumed, pendingDraft, applyingDraft, onApplyDraft, onDiscardDraft, placeholder,
+}: AiBuilderPanelProps) {
   const tr = useUITranslation();
   const { lang } = useLang();
   const [conversation, setConversation] = useState<AIBuilderConversation>(createInitialConversation);
@@ -118,16 +126,6 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
       messages: [revisionWelcome],
     }));
   }, [open, canvasGraph]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
 
   const sendMessage = async (content: string) => {
     const trimmed = content.trim();
@@ -215,6 +213,16 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
     }
   };
 
+  // Send the seed prompt once, after revision-mode init has settled.
+  const seedSentRef = useRef(false);
+  useEffect(() => {
+    if (!open || !seedPrompt || seedSentRef.current || isLoading) return;
+    seedSentRef.current = true;
+    onSeedConsumed?.();
+    void sendMessage(seedPrompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seedPrompt]);
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -278,166 +286,91 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
   };
 
   const missingCount = requiredMissingCount(conversation.draft.missingFields);
+  const lastAssistantId = [...conversation.messages].reverse().find((m) => m.role === "assistant")?.id;
+  const chips = (conversation.messages.length === 0 ? WELCOME.quickReplies : conversation.messages.find((m) => m.id === lastAssistantId)?.quickReplies) ?? [];
+  const draftNodes = pendingDraft?.nodes.length ?? 0;
+  const draftEdges = pendingDraft?.edges.length ?? 0;
 
   return (
-    <div
-      className="flex h-full w-full shrink-0 flex-col bg-surface"
-      style={{ display: open ? undefined : "none" }}
-    >
-      {/* Header */}
-      <div className="flex h-[56px] shrink-0 items-center gap-2 border-b border-line px-4">
-        <span className="text-accent">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z" />
-            <path d="M19.5 14l.75 2.25L22.5 17l-2.25.75L19.5 20l-.75-2.25L16.5 17l2.25-.75L19.5 14z" />
-          </svg>
-        </span>
-        <span className="flex-1 text-[15px] font-bold text-ink-1">{tr("AI Strategy Builder")}</span>
+    <div className="flex min-h-0 flex-1 flex-col gap-2.5" style={{ display: open ? undefined : "none" }}>
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
+        {conversation.messages.length === 0 && <MessageBubble message={WELCOME} />}
+        {conversation.messages.map((msg) => <MessageBubble key={msg.id} message={msg} />)}
 
-        {/* Draft status pill */}
-        {conversation.status !== "idle" && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              canGenerate
-                ? "bg-[var(--green-bg,#dcfce7)] text-[var(--green,#16a34a)]"
-                : "bg-surface-alt text-ink-3"
-            }`}
-          >
-            {canGenerate
-              ? tr("Draft complete")
-              : missingCount > 0
-              ? tr("{count} required left", { count: missingCount })
-              : tr("Collecting…")}
-          </span>
-        )}
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={tr("Close AI Builder")}
-          className="hidden p-1 text-ink-3 hover:text-ink-2"
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            <path d="M2 2l8 8M10 2l-8 8" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Draft summary card — shown once the conversation is active or in revision mode */}
-      {(conversation.status !== "idle") && (
-        <AiDraftCard draft={conversation.draft} />
-      )}
-
-      {/* Messages */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
-        {/* Static welcome message */}
-        <MessageBubble
-          message={WELCOME}
-          onQuickReply={sendMessage}
-          disabled={isLoading}
-        />
-
-        {/* Dynamic conversation */}
-        {conversation.messages.map((msg, i) => {
-          const isLastAssistant =
-            msg.role === "assistant" &&
-            i === conversation.messages.length - 1;
-          return (
-            <MessageBubble
-              key={msg.id}
-              message={msg}
-              onQuickReply={sendMessage}
-              disabled={isLoading}
-              showQuickReplies={isLastAssistant}
-            />
-          );
-        })}
-
-        {/* Typing indicator */}
         {isLoading && (
-          <div className="flex items-start gap-2">
-            <div className="flex max-w-[85%] items-center gap-1.5 rounded-xl rounded-bl-sm border border-line bg-surface-alt px-3 py-2.5">
-              <span
-                className="block h-1.5 w-1.5 rounded-full bg-ink-3"
-                style={{ animation: "bounce 1s ease-in-out infinite", animationDelay: "0ms" }}
-              />
-              <span
-                className="block h-1.5 w-1.5 rounded-full bg-ink-3"
-                style={{ animation: "bounce 1s ease-in-out infinite", animationDelay: "150ms" }}
-              />
-              <span
-                className="block h-1.5 w-1.5 rounded-full bg-ink-3"
-                style={{ animation: "bounce 1s ease-in-out infinite", animationDelay: "300ms" }}
-              />
+          <div className="flex items-center gap-1.5 py-1" aria-label={tr("Thinking")}>
+            {[0, 150, 300].map((d) => (
+              <span key={d} className="block h-1.5 w-1.5 rounded-full bg-ink-4" style={{ animation: "bounce 1s ease-in-out infinite", animationDelay: `${d}ms` }} />
+            ))}
+          </div>
+        )}
+
+        {pendingDraft ? (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-accent-border bg-[#f3fcfa] px-3 py-2.5">
+            <div className="flex justify-between text-[12px]">
+              <span className="text-accent-ink">{tr("Proposed change")}</span>
+              <span className="text-ink-3">{tr("{n} nodes · {e} links", { n: draftNodes, e: draftEdges })}</span>
             </div>
+            {graphToStrategyDraft(pendingDraft).entryConditions.slice(0, 3).map((c, i) => (
+              <div key={`e${i}`} className="flex justify-between gap-2.5 text-[12.5px]"><span className="shrink-0 text-profit">+ {tr("Entry")}</span><span className="text-right">{c.description}</span></div>
+            ))}
+            {graphToStrategyDraft(pendingDraft).exitConditions.slice(0, 3).map((c, i) => (
+              <div key={`x${i}`} className="flex justify-between gap-2.5 text-[12.5px]"><span className="shrink-0 text-profit">+ {tr("Exit")}</span><span className="text-right">{c.description}</span></div>
+            ))}
           </div>
-        )}
-
-        {/* API error */}
-        {apiError && (
-          <div className="rounded-md border border-loss/30 bg-loss-bg px-3 py-2 text-[11px] text-loss">
-            {tr(apiError)}
+        ) : (conversation.status !== "idle" && canGenerate) ? (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-accent-border bg-[#f3fcfa] px-3 py-2.5">
+            <div className="flex justify-between text-[12px]">
+              <span className="text-accent-ink">{tr("Draft ready")}</span>
+              <span className="text-ink-3">{tr("{n} entry · {m} exit rules", { n: conversation.draft.entryConditions.length, m: conversation.draft.exitConditions.length })}</span>
+            </div>
+            {[...conversation.draft.entryConditions.map((c) => ["Entry", c.description]), ...conversation.draft.exitConditions.map((c) => ["Exit", c.description])].slice(0, 5).map(([k, d], i) => (
+              <div key={i} className="flex justify-between gap-2.5 text-[12.5px]"><span className="shrink-0 text-profit">+ {tr(k)}</span><span className="text-right">{d}</span></div>
+            ))}
           </div>
-        )}
+        ) : conversation.status !== "idle" && missingCount > 0 ? (
+          <div className="text-[12px] text-ink-3">{tr("{count} required left", { count: missingCount })}</div>
+        ) : null}
 
+        {apiError && <div className="rounded-lg bg-loss-bg px-3 py-2 text-[12px] text-loss-ink">{tr(apiError)}</div>}
         <div ref={messagesEndRef} />
       </div>
 
-      <button type="button" className="desk-button mx-4" disabled={!canGenerate||isGenerating} onClick={()=>handleGenerateGraph("python")}>{t("Generate Python")}</button>
-      {/* Generate Graph button */}
-      <div className="shrink-0 px-4 py-2">
-        <button
-          type="button"
-          onClick={()=>handleGenerateGraph("graph")}
-          disabled={!canGenerate || isGenerating}
-          title={canGenerate ? tr("Generate the strategy canvas graph") : tr("Complete the draft to enable")}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2.5 text-xs font-semibold text-white shadow-[0_1px_4px_rgba(124,58,237,0.25)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {isGenerating ? (
-            <>
-              <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-              {tr("Building graph…")}
-            </>
-          ) : (
-            <>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z" />
-              </svg>
-              {tr("Generate Graph")}
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Input */}
-      <div className="shrink-0 border-t border-line p-4">
-        <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface-alt px-3 py-2 focus-within:border-accent">
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            placeholder={tr("Describe your strategy idea…")}
-            rows={1}
-            disabled={isLoading}
-            className="min-h-[20px] flex-1 resize-none bg-transparent text-xs leading-snug text-ink-1 outline-none placeholder:text-ink-3 disabled:opacity-50"
-            style={{ maxHeight: 120 }}
-          />
-          <button
-            type="button"
-            onClick={() => sendMessage(input)}
-            disabled={isLoading || !input.trim()}
-            aria-label={tr("Send message")}
-            className="mb-0.5 flex shrink-0 items-center justify-center rounded-md bg-accent p-1.5 text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M22 2L11 13" />
-              <path d="M22 2L15 22 11 13 2 9l20-7z" />
-            </svg>
-          </button>
+      {pendingDraft ? (
+        <div className="grid shrink-0 grid-cols-2 gap-2">
+          <button type="button" onClick={onApplyDraft} disabled={applyingDraft} className="hl-btn-primary h-9">{tr(applyingDraft ? "Applying…" : "Apply")}</button>
+          <button type="button" onClick={onDiscardDraft} disabled={applyingDraft} className="hl-btn-secondary h-9">{tr("Discard")}</button>
         </div>
-        <p className="mt-1.5 text-[10px] text-ink-3">{tr("↵ send · Shift+↵ newline · Esc close")}</p>
-      </div>
+      ) : canGenerate && conversation.status !== "idle" ? (
+        <div className="grid shrink-0 grid-cols-2 gap-2">
+          <button type="button" onClick={() => handleGenerateGraph("graph")} disabled={isGenerating} className="hl-btn-primary h-9">{tr(isGenerating ? "Building…" : "Build as graph")}</button>
+          <button type="button" onClick={() => handleGenerateGraph("python")} disabled={isGenerating} className="hl-btn-secondary h-9">{tr("Build as Python")}</button>
+        </div>
+      ) : null}
+
+      <label className="flex shrink-0 flex-col gap-1.5 text-[12px] text-ink-3">
+        {tr("Ask the AI builder")}
+        <textarea
+          ref={inputRef}
+          value={input}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          placeholder={tr(placeholder ?? "Describe a rule, e.g. only trade when funding is negative")}
+          rows={3}
+          disabled={isLoading}
+          className="resize-none rounded-lg border border-line-strong bg-surface p-2.5 text-[12.5px] text-ink-1 outline-none placeholder:text-ink-3 focus:border-accent-line disabled:opacity-60"
+          style={{ maxHeight: 120 }}
+        />
+      </label>
+      {chips.length > 0 && (
+        <div className="flex shrink-0 flex-wrap gap-1.5">
+          {chips.slice(0, 4).map((reply) => (
+            <button key={reply} type="button" onClick={() => sendMessage(tr(reply))} disabled={isLoading} className="h-[26px] rounded-md bg-[var(--bg)] px-2.5 text-[12px] text-ink-2 hover:bg-secondary disabled:opacity-50">
+              {tr(reply)}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -446,50 +379,15 @@ export function AiBuilderPanel({ strategyId, open, onClose, onDraft, onPython, o
 // MessageBubble
 // ---------------------------------------------------------------------------
 
-type MessageBubbleProps = {
-  message: AIBuilderMessage;
-  onQuickReply: (content: string) => void;
-  disabled?: boolean;
-  showQuickReplies?: boolean;
-};
-
-function MessageBubble({
-  message,
-  onQuickReply,
-  disabled,
-  showQuickReplies = true,
-}: MessageBubbleProps) {
+function MessageBubble({ message }: { message: AIBuilderMessage }) {
   const tr = useUITranslation();
   const isUser = message.role === "user";
-
-  return (
-    <div className={`flex flex-col ${isUser ? "items-end" : "items-start"} gap-1.5`}>
-      <div
-        className={`max-w-[88%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
-          isUser
-            ? "rounded-br-sm bg-accent text-white"
-            : "rounded-bl-sm border border-line bg-surface-alt text-ink-1"
-        }`}
-      >
-        <span className="whitespace-pre-wrap">{isUser ? message.content : tr(message.content)}</span>
+  if (isUser) {
+    return (
+      <div className="max-w-[86%] self-end whitespace-pre-wrap rounded-lg bg-secondary px-[11px] py-[9px] text-[12.5px] leading-[1.5]">
+        {message.content}
       </div>
-
-      {/* Quick reply chips — only on the last assistant message */}
-      {!isUser && showQuickReplies && message.quickReplies && message.quickReplies.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {message.quickReplies.map((reply) => (
-            <button
-              key={reply}
-              type="button"
-              onClick={() => onQuickReply(tr(reply))}
-              disabled={disabled}
-              className="rounded-full border border-accent/40 bg-accent-bg px-2.5 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-accent hover:text-white disabled:opacity-50"
-            >
-              {tr(reply)}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+    );
+  }
+  return <div className="max-w-[94%] whitespace-pre-wrap text-[12.5px] leading-[1.55] text-ink-2">{tr(message.content)}</div>;
 }

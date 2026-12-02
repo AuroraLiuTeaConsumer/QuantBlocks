@@ -502,6 +502,8 @@ export const chineseUI: Record<string, string> = {
   "candidate instruments were excluded from the panel for insufficient bars or coverage.": "个候选标的因 K 线数量或覆盖不足被排除。",
   "engine warnings": "条引擎警告",
   "The run failed.": "运行失败。",
+  "Open editor": "打开编辑器",
+  "Choose markets in Strategy settings, then run a backtest to see equity, costs and each market’s contribution.": "在策略设置中选择市场，然后运行回测以查看净值、成本和各市场的贡献。",
   "Strategy settings": "策略设置",
   "Stop paper trading to change markets or parameters.": "请先停止模拟交易再更改市场或参数。",
   "Edit multi-market graph · Manual / AI": "编辑多市场策略图 · 手动 / AI",
@@ -836,5 +838,8 @@ export const chineseUI: Record<string, string> = {
   "Failed to delete ({status})": "删除失败（{status}）",
   "Save failed ({status})": "保存失败（{status}）",
   "{count}% cov": "覆盖率 {count}%",
+  "Edit rule parameters in build_strategy(qb), then save to sync the graph.": "在 build_strategy(qb) 中修改规则参数，保存后即可同步逻辑图。",
+  "Generate Python": "生成 Python",
+  "This Python source cannot be represented as a graph. Your code is preserved.": "这段 Python 暂不能完整转换成逻辑图，原始代码已保留。",
   "{count} bars": "{count} 根 K 线"
 };

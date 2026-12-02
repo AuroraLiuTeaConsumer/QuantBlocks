@@ -81,7 +81,7 @@ export function MarketSelector({
               type="button"
               aria-pressed={value.mode === mode}
               onClick={() => onChange({ ...value, mode })}
-              className={`flex-1 rounded-md px-3 py-2 font-semibold ${value.mode === mode ? "bg-surface text-accent shadow-sm" : "text-ink-2"}`}
+              className={`flex-1 rounded-md px-3 py-2 font-semibold ${value.mode === mode ? "bg-surface text-accent-ink shadow-sm" : "text-ink-2"}`}
             >
               {mode === "single" ? tr("Single market") : tr("Multiple markets")}
             </button>
@@ -156,7 +156,7 @@ export function MarketSelector({
               {value.symbols.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {value.symbols.slice(0, 12).map((symbol) => (
-                    <span key={symbol} className="rounded bg-accent-bg px-2 py-1 text-accent">
+                    <span key={symbol} className="rounded bg-accent-bg px-2 py-1 text-accent-ink">
                       {symbol.split("/")[0]}
                     </span>
                   ))}

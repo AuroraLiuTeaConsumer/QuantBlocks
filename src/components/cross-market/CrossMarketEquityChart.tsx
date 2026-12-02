@@ -54,16 +54,17 @@ export function CrossMarketEquityChart({
       localization: { locale: lang },
       layout: {
         background: { type: ColorType.Solid, color: color("--surface", "#ffffff") },
-        textColor: color("--text-2", "#6b7280"),
+        textColor: color("--text-2", "#2f3837"),
+        fontFamily: "Inter, system-ui, sans-serif",
         fontSize: 12,
       },
       grid: {
-        vertLines: { color: color("--border", "#e1e4ec") },
-        horzLines: { color: color("--border", "#e1e4ec") },
+        vertLines: { color: "rgba(0,0,0,0)" },
+        horzLines: { color: "#eef2f2" },
       },
       crosshair: {
-        vertLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
-        horzLine: { color: "#4b5563", labelBackgroundColor: "#374151" },
+        vertLine: { color: "#a8b0b0", labelBackgroundColor: "#2f3837" },
+        horzLine: { color: "#a8b0b0", labelBackgroundColor: "#2f3837" },
       },
       rightPriceScale: {
         borderColor: color("--border", "#e1e4ec"),
@@ -80,13 +81,14 @@ export function CrossMarketEquityChart({
 
     chartRef.current = chart;
     strategyRef.current = chart.addSeries(LineSeries, {
-      color: "#10b981",
+      color: "#22a293",
       lineWidth: 2,
       title: tr("Strategy"),
       priceFormat: { type: "price", precision: 1, minMove: 0.1 },
     });
     benchmarkRef.current = chart.addSeries(LineSeries, {
-      color: "#6b7280",
+      color: "#a8b0b0",
+      lineStyle: 2,
       lineWidth: 1,
       title: tr("Universe (EW)"),
       priceFormat: { type: "price", precision: 1, minMove: 0.1 },
@@ -106,7 +108,13 @@ export function CrossMarketEquityChart({
       strategyRef.current = null;
       benchmarkRef.current = null;
     };
-  }, [height, normalize, lang, tr]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [normalize, lang, tr]);
+
+  // Resize in place: recreating the chart would drop the series data.
+  useEffect(() => {
+    chartRef.current?.applyOptions({ height });
+  }, [height]);
 
   useEffect(() => {
     const strategy = strategyRef.current;
@@ -123,11 +131,11 @@ export function CrossMarketEquityChart({
       <div ref={containerRef} className="w-full" />
       <div className="mt-2 flex items-center gap-4 text-[11px] text-ink-3">
         <span className="flex items-center gap-1.5">
-          <span className="inline-block h-[2px] w-4 bg-[#10b981]" />
+          <span className="inline-block h-[2px] w-4 bg-[#22a293]" />
           {tr("Strategy")}
         </span>
         {benchmarkCurve.length > 0 && <span className="flex items-center gap-1.5">
-          <span className="inline-block h-[1px] w-4 bg-[#6b7280]" />
+          <span className="inline-block h-[1px] w-4 bg-[#a8b0b0]" />
           {tr("Equal-weight universe")}
         </span>}
         <span>{normalize ? tr("indexed to 100") : tr("equity in USD")}</span>

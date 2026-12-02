@@ -9,7 +9,14 @@ import { ResearchChart } from "../strategy/ResearchChart";
 import { PORTFOLIO_PYTHON_TEMPLATE, type CustomIndicator } from "@/lib/indicators/custom-schema";
 import { CrossMarketAIBuilder } from "./CrossMarketAIBuilder";
 import { DEFAULT_CUSTOM_PORTFOLIO, type CustomPortfolio } from "@/lib/strategy/cross-market/custom";
-import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
+import type { Stat, Stage } from "@/components/workspace/StatBar";
+import { TabBar, KV, EmptyState } from "@/components/workspace/ui";
+import { Segmented, Field as RailField, type RailPanel, type EditorMode } from "@/components/workspace/EditorRail";
+import { EquitySplitChart } from "@/components/workspace/EquitySplitChart";
+import { OverfitChip, SplitTable } from "@/components/workspace/ResultsDock";
+import { splitFromEquity, verdictFor, VERDICT_STYLE } from "@/components/workspace/overfit";
+import { useElementSize } from "@/components/workspace/useElementSize";
 import { MarketSelector } from "../strategy/MarketSelector";
 import { CrossMarketPaperPanel } from "./CrossMarketPaperPanel";
 import { CrossMarketEquityChart } from "./CrossMarketEquityChart";
@@ -250,11 +257,14 @@ function initialForm(strategy: ExistingStrategy): FormState {
   return form;
 }
 
-export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, saveRequestKey, onSaveSuccess, onError, onBusyChange }: {
+export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKey, onSaveSuccess, onError, onBusyChange, renderHeader, onCreateIndicator, seedPrompt, onSeedConsumed }: {
   strategy: ExistingStrategy;
   pythonRequestKey?: number;
-  activeTab: "backtest" | "paper";
   saveRequestKey?: number;
+  renderHeader: (stats: Stat[], stage: Stage) => ReactNode;
+  onCreateIndicator: () => void;
+  seedPrompt?: string | null;
+  onSeedConsumed?: () => void;
   onSaveSuccess: () => void;
   onError: (message: string) => void;
   onBusyChange: (busy: boolean) => void;
@@ -275,6 +285,17 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
   const [error, setError] = useState<string | null>(null);
   const strategyId = strategy.id;
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [trainFraction, setTrainFractionState] = useState(0.7);
+  useEffect(() => {
+    try {
+      const n = Number(localStorage.getItem(`qb:trainFraction:${strategy.id}`));
+      if (Number.isFinite(n) && n > 0 && n < 1) setTrainFractionState(n);
+    } catch { /* ignore */ }
+  }, [strategy.id]);
+  const setTrainFraction = (v: number) => {
+    setTrainFractionState(v);
+    try { localStorage.setItem(`qb:trainFraction:${strategy.id}`, String(v)); } catch { /* ignore */ }
+  };
 
   const pythonEditorRef = useRef<HTMLTextAreaElement>(null);
   const set = useCallback(
@@ -471,9 +492,9 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
   const configuration = (
     <fieldset disabled={running || paperBusy} className="min-w-0 disabled:opacity-60">
       {/* ── Configuration ────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-line bg-surface p-4">
+      <section className="flex flex-col">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label={tr("Strategy")}>
+          <Field label={tr("Model")} className="w-full">
             <select
               value={form.kind}
               disabled={converting}
@@ -601,7 +622,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
-          className="mt-3 text-[11.5px] font-semibold text-accent hover:underline"
+          className="mt-3 text-[12px] text-accent-ink hover:underline"
         >
           {showAdvanced ? tr("Hide") : tr("Show")} {tr("advanced settings")}
         </button>
@@ -729,7 +750,7 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
                   <>
                     {" "}
                     {tr("— backfill first:")}{" "}
-                    <code className="rounded bg-surface-alt px-1 py-0.5 font-mono text-[11px]">
+                    <code className="rounded bg-surface-alt px-1 py-0.5 font-code text-[11px]">
                       npx tsx scripts/ingest-universe.ts --timeframe {form.timeframe}
                     </code>
                   </>
@@ -757,349 +778,328 @@ export function CrossMarketWorkspace({ strategy, activeTab, pythonRequestKey, sa
     </fieldset>
   );
 
-  return <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
-    <main className="min-w-0 flex-none p-5 lg:flex-1 lg:overflow-auto">
-      <div className="mb-4"><ResearchChart strategyId={strategyId} universe={payload.universe} indicators={strategy.customIndicators ?? []}/></div>
+  const [panel, setPanel] = useState<RailPanel>("strategy");
+  const [mode, setMode] = useState<EditorMode>(form.kind === "python-portfolio" ? "python" : form.kind === "graph-portfolio" ? "graph" : "ai");
+  const [dock, setDock] = useState<"performance" | "positions" | "paper" | "activity">("performance");
+  const [records, setRecords] = useState<"backtest" | "paper" | "live">("backtest");
+  const [chartTab, setChartTab] = useState<"equity" | "markets">("equity");
+  const chartBox = useElementSize<HTMLDivElement>();
 
-      <div style={activeTab === "backtest" ? undefined : { display: "none" }} className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4">
-          <Field label={tr("From")}>
-            <input
-              type="date"
-              value={form.from}
-              onChange={(e) => set("from", e.target.value)}
-              className="field-input"
-            />
-          </Field>
-          <Field label={tr("To")}>
-            <input
-              type="date"
-              value={form.to}
-              onChange={(e) => set("to", e.target.value)}
-              className="field-input"
-            />
-          </Field>
-          <button
-            type="button"
-            onClick={handleRun}
-            disabled={running || paperBusy || !universe || universe.count === 0 || (form.symbols !== undefined && form.symbols.length < 2) || activeTab === "paper"}
-            className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-[12.5px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {running ? tr("Running…") : tr("Run Backtest")}
-          </button>
+  const rebalanceTimes = useMemo(() => (cm?.rebalances ?? []).map((r) => r.time), [cm]);
+  const split = useMemo(
+    () => (run?.log?.equityCurve ? splitFromEquity(run.log.equityCurve, trainFraction, rebalanceTimes) : null),
+    [run, trainFraction, rebalanceTimes],
+  );
+  const verdict = metrics ? verdictFor(split, split ? null : "The run is too short to hold back an out-of-sample segment.") : null;
+  const lastWeights = useMemo(() => {
+    const r = [...(cm?.rebalances ?? [])].reverse().find((x) => x.targetWeights && Object.keys(x.targetWeights).length > 0);
+    return r ? { time: r.time, rows: Object.entries(r.targetWeights!).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])) } : null;
+  }, [cm]);
+  const attributionBy = useMemo(() => new Map((cm?.attribution ?? []).map((a) => [a.symbol, a])), [cm]);
+
+  const stats: Stat[] = [
+    {
+      label: "Universe",
+      value: `${form.symbols ? tr("{n} markets", { n: form.symbols.length }) : tr("All stored")} · ${form.timeframe}`,
+      tip: "Survivors only unless delisted symbols are ingested",
+    },
+  ];
+  if (metrics) {
+    stats.push({ label: "Return", value: signedPct(metrics.totalReturnPct), color: metrics.totalReturnPct != null && metrics.totalReturnPct < 0 ? "var(--red)" : "var(--green)", tip: "Last backtest, full period" });
+    if (split && typeof split.train.metrics?.sharpe === "number" && typeof split.test.metrics?.sharpe === "number") {
+      stats.push({ label: "Sharpe IS → OOS", value: `${num(split.train.metrics.sharpe)} → ${num(split.test.metrics.sharpe)}`, color: verdict ? VERDICT_STYLE[verdict.level].fg : undefined, tip: "In-sample vs out-of-sample, one continuous run" });
+    } else {
+      stats.push({ label: "Sharpe", value: num(metrics.sharpe), tip: "Annualised, full period" });
+    }
+    stats.push({ label: "Max drawdown", value: `−${pct(metrics.maxDrawdownPct)}`, color: "var(--red)", tip: "Peak to trough" });
+    stats.push({ label: "Win rate", value: pct((metrics.winRate ?? 0) * 100, 0), tip: "Per position" });
+    if (verdict) stats.push({ label: "Overfit check", value: `${VERDICT_STYLE[verdict.level].icon} ${tr(verdict.stat)}`, color: VERDICT_STYLE[verdict.level].fg, tip: verdict.title });
+  }
+  const stage: Stage = paperBusy ? "Paper" : run?.status === "completed" || metrics ? "Backtested" : "Draft";
+
+  const recordRows = (cm?.rebalances ?? []).slice().reverse();
+  const maxTurnover = Math.max(1e-9, ...recordRows.map((r) => r.turnover));
+  const canRun = !(running || paperBusy || !universe || universe.count === 0 || (form.symbols !== undefined && form.symbols.length < 2));
+
+  const graphSummary = (
+    <div className="flex flex-col gap-2.5">
+      <KV k={tr("Model")} v={tr(definition?.label ?? form.kind)} />
+      {definition?.description && <div className="text-[12.5px] leading-[1.5] text-ink-2">{tr(definition.description)}</div>}
+      <KV k={tr("Rebalance every")} v={tr("{n} bars", { n: form.rebalanceEvery })} />
+      <KV k={tr("Max gross leverage")} v={`${form.maxGrossLeverage}×`} />
+      <KV k={tr("Max weight / market")} v={`${Math.round(form.maxWeightPerAsset * 100)}%`} />
+      {form.kind === "graph-portfolio" && <KV k={tr("Graph")} v={tr("{n} nodes · {e} links", { n: graph.nodes.length, e: graph.edges.length })} />}
+      <button type="button" disabled={running || paperBusy || converting} onClick={() => { if (form.kind === "graph-portfolio") setGraphOpen(true); else void selectKind("graph-portfolio"); }} className="hl-btn-primary h-9">
+        {tr(form.kind === "graph-portfolio" ? "Open graph editor" : "Convert to graph & edit")}
+      </button>
+      {paperBusy && <div className="text-[12px] text-ink-3">{tr("Stop paper trading to change markets or parameters.")}</div>}
+    </div>
+  );
+
+  const pythonPanel = form.kind === "python-portfolio" ? (
+    <fieldset disabled={running || paperBusy} className="flex flex-col gap-2.5">
+      <label className="flex flex-col gap-1.5 text-[12px] text-ink-3">
+        {tr(pythonCode.includes("def build_portfolio(") ? "Python portfolio · build_portfolio(qb)" : "Python portfolio · decide(history)")}
+        <textarea ref={pythonEditorRef} aria-label={tr("Portfolio Python source")} className="hl-code h-72 w-full resize-y rounded-lg bg-[#0d171c] p-3 text-[11.5px] leading-[1.65] text-[#d1d9db] outline-none" spellCheck={false} disabled={converting} value={pythonCode} onChange={e => setPythonCode(e.target.value)} />
+      </label>
+      <RailField label={tr("Warmup bars")}><input aria-label={tr("Python warmup bars")} type="number" min={0} max={2000} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" disabled={modelParametersInSource} value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></RailField>
+      <RailField label={tr("Per-market weight cap")}><input aria-label={tr("Python per-market cap")} type="number" min={0.001} max={1} step={0.05} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" disabled={modelParametersInSource} value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></RailField>
+      <div className="text-[12px] leading-[1.5] text-ink-2">
+        {pythonCode.includes("def build_portfolio(") ? tr("Edit the portfolio rules here. Open the graph to view your changes.") : <>{tr("Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use")} <code>{'indicator("id", history[symbol])'}</code> {tr("for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.")}</>}
       </div>
-      {error && <p role="alert" className="rounded-md bg-loss-bg p-3 text-xs text-loss">{tr(error)}</p>}
-      {running && <p role="status" className="text-sm text-ink-3">{tr("Running portfolio backtest…")}</p>}
-      {!run && <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface p-8 text-center">
-        <span className="rounded-full bg-accent-bg px-3 py-1 text-xs font-semibold text-accent">{tr("Multiple markets · One portfolio")}</span>
-        <h2 className="mt-4 text-lg font-bold text-ink-1">{tr("Test your markets together")}</h2>
-        <p className="mt-2 max-w-md text-sm text-ink-3">{tr("Choose markets and strategy settings on the right, then run a backtest to see combined equity, costs and each market’s contribution.")}</p>
-      </div>}
-      {/* ── Results ──────────────────────────────────────────────────────── */}
-      {run && cm && metrics && (
-        <>
-          <section className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
-            <Stat
-              label={tr("Total return")}
-              value={signedPct(metrics.totalReturnPct)}
-              tone={toneOf(metrics.totalReturnPct)}
-            />
-            <Stat label={tr("Sharpe")} value={num(metrics.sharpe)} tone={toneOf(metrics.sharpe)} />
-            <Stat label={tr("Sortino")} value={num(metrics.sortino)} />
-            <Stat label={tr("Max drawdown")} value={pct(metrics.maxDrawdownPct)} tone="loss" />
-            <Stat label={tr("Calmar")} value={num(metrics.calmar)} />
-            <Stat
-              label={tr("Universe (EW)")}
-              value={signedPct(metrics.benchmarkReturnPct)}
-              tone={toneOf(metrics.benchmarkReturnPct)}
-            />
-            <Stat label={tr("Win rate")} value={pct((metrics.winRate ?? 0) * 100, 1)} />
-          </section>
+      <button type="button" onClick={() => void saveConfiguration().then(() => onError("")).catch(e => onError(e.message))} className="hl-btn-primary h-9">{tr("Save Python")}</button>
+    </fieldset>
+  ) : (
+    <div className="flex flex-col gap-2.5">
+      <pre className="hl-code max-h-[260px] overflow-auto rounded-lg bg-[#0d171c] p-3 text-[11.5px] leading-[1.65] text-[#d1d9db]">{(form.kind === "graph-portfolio" ? portfolioSource(graph) : "# " + tr("This model is configured with settings. Convert it to Python to edit the code.")).split("\n").slice(0, 18).join("\n")}</pre>
+      <button type="button" disabled={running || paperBusy || converting} onClick={() => void selectKind("python-portfolio")} className="hl-btn-primary h-9">{tr("Convert to Python & edit")}</button>
+    </div>
+  );
 
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <h2 className="mb-3 text-[13px] font-bold text-ink-1">
-              {tr("Equity vs the universe")}
-            </h2>
-            <CrossMarketEquityChart
-              equityCurve={equityCurve}
-              benchmarkCurve={cm.benchmarkCurve}
-            />
-            <p className="mt-2 text-[11.5px] text-ink-3">
-              {tr(run.log?.dataSourceLabel ?? "")}
-            </p>
-          </section>
-
-          <section className="grid gap-4 lg:grid-cols-2">
-            {/* Book + costs */}
-            <div className="rounded-lg border border-line bg-surface p-4">
-              <h2 className="mb-3 text-[13px] font-bold text-ink-1">{tr("Book and costs")}</h2>
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12px]">
-                <Row label={tr("Mean gross leverage")} value={`${num(cm.exposure.meanGrossLeverage)}x`} />
-                <Row label={tr("Max gross leverage")} value={`${num(cm.exposure.maxGrossLeverage)}x`} />
-                <Row
-                  label={tr("Mean net exposure")}
-                  value={signedPct(cm.exposure.meanNetExposure * 100, 1)}
-                />
-                <Row label={tr("Mean positions")} value={num(cm.exposure.meanPositionCount, 0)} />
-                <Row label={tr("Rebalances")} value={String(cm.rebalances.length)} />
-                <Row label={tr("Mean turnover")} value={pct(cm.costs.meanTurnover * 100, 1)} />
-                <Row label={tr("Fees paid")} value={usd(cm.costs.feesPaid)} />
-                <Row
-                  label={tr("Funding paid")}
-                  value={usd(cm.costs.fundingPaid)}
-                  hint={cm.costs.fundingPaid >= 0 ? tr("net paid out") : tr("net received")}
-                />
-                <Row label={tr("Instruments in panel")} value={String(cm.universe.included)} />
-                <Row label={tr("Mean breadth")} value={num(cm.panel.meanBreadth, 1)} />
-                <Row
-                  label={tr("Scored window")}
-                  value={`${cm.scoredFrom.slice(0, 10)} → ${cm.scoredTo.slice(0, 10)}`}
-                />
-                <Row label={tr("Bars scored")} value={String(cm.barCount)} />
-              </dl>
-              {cm.panel.fundingEvents === 0 && (
-                <p className="mt-3 text-[11.5px] text-ink-3">
-                  {tr("No funding history was stored for this universe, so carry is not in these numbers. Backfill it with")}{" "}
-                  <code className="rounded bg-surface-alt px-1 font-mono text-[11px]">
-                    --funding --skipCandles
-                  </code>
-                  .
-                </p>
-              )}
-            </div>
-
-            {/* Latest rebalance */}
-            {(() => {
-              const withWeights = [...cm.rebalances]
-                .reverse()
-                .find((r) => r.diagnostics != null);
-              if (!withWeights || cm.strategyKind !== "betting-against-beta") return null;
-              const d = withWeights.diagnostics as Record<string, unknown>;
-              const longs = (d.topLongs ?? []) as Array<{
-                symbol: string;
-                beta: number;
-                weight: number;
-              }>;
-              const shorts = (d.topShorts ?? []) as Array<{
-                symbol: string;
-                beta: number;
-                weight: number;
-              }>;
-              return (
-                <div className="rounded-lg border border-line bg-surface p-4">
-                  <h2 className="mb-1 text-[13px] font-bold text-ink-1">
-                    {tr("Last rebalance ·")} {withWeights.time.slice(0, 10)}
-                  </h2>
-                  <p className="mb-3 text-[11.5px] text-ink-3">
-                    {String(d.universeSize ?? "—")} {tr("instruments ranked · leg betas")}{" "}
-                    {num(d.longLegBeta)} / {num(d.shortLegBeta)} {tr("· leverage")}{" "}
-                    {num(d.longLeverage)}{tr("x long,")} {num(d.shortLeverage)}{tr("x short · portfolio beta")} {num(d.portfolioBeta)}
-                    {d.leverageCapped ? tr(" · gross capped") : ""}
-                    {d.weightCapped ? tr(" · weights capped") : ""}
-                  </p>
-                  <div className="grid grid-cols-2 gap-4">
-                    <WeightList title={tr("Long (low beta)")} rows={longs} tone="profit" />
-                    <WeightList title={tr("Short (high beta)")} rows={shorts} tone="loss" />
-                  </div>
-                </div>
-              );
-            })()}
-          </section>
-
-          {/* Attribution */}
-          {cm.attribution.length > 0 && (
-            <section className="rounded-lg border border-line bg-surface p-4">
-              <h2 className="mb-3 text-[13px] font-bold text-ink-1">
-                {tr("Contribution by instrument")}
-                {cm.attributionTruncated && (
-                  <span className="ml-2 font-normal text-ink-3">
-                    {tr("(biggest")} {Math.floor(cm.attribution.length / 2)} {tr("winners and losers)")}
-                  </span>
-                )}
-              </h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-[12px]">
-                  <thead>
-                    <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-3">
-                      <th className="py-1.5 pr-4 font-semibold">{tr("Instrument")}</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Realised PnL")}</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Fees")}</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Funding")}</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Episodes")}</th>
-                      <th className="py-1.5 pr-4 text-right font-semibold">{tr("Bars long")}</th>
-                      <th className="py-1.5 text-right font-semibold">{tr("Bars short")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cm.attribution.map((a) => (
-                      <tr key={a.symbol} className="border-b border-line/50">
-                        <td className="py-1.5 pr-4 font-mono text-[11.5px] text-ink-1">
-                          {ticker(a.symbol)}
-                        </td>
-                        <td
-                          className={`py-1.5 pr-4 text-right font-mono ${
-                            a.realizedPnl >= 0 ? "text-profit" : "text-loss"
-                          }`}
-                        >
-                          {usd(a.realizedPnl)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {usd(a.feesPaid)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {usd(a.fundingPaid)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-2">
-                          {a.episodes}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {a.barsLong}
-                        </td>
-                        <td className="py-1.5 text-right font-mono text-ink-3">
-                          {a.barsShort}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {/* Rebalance history */}
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <h2 className="mb-3 text-[13px] font-bold text-ink-1">{tr("Rebalance history")}</h2>
-            <div className="max-h-[320px] overflow-auto">
-              <table className="w-full text-[12px]">
-                <thead className="sticky top-0 bg-surface">
-                  <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-3">
-                    <th className="py-1.5 pr-4 font-semibold">{tr("Date")}</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Equity")}</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Universe")}</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Positions")}</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Turnover")}</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Gross")}</th>
-                    <th className="py-1.5 pr-4 text-right font-semibold">{tr("Port. beta")}</th>
-                    <th className="py-1.5 text-right font-semibold">{tr("Skipped")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cm.rebalances.map((r) => {
-                    const d = (r.diagnostics ?? {}) as Record<string, unknown>;
-                    return (
-                      <tr key={r.index} className="border-b border-line/50">
-                        <td className="py-1.5 pr-4 font-mono text-[11.5px] text-ink-2">
-                          {r.time.slice(0, 10)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-1">
-                          {usd(r.equityBefore)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {String(d.universeSize ?? "—")}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {r.positionCount}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {pct(r.turnover * 100, 0)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {num(d.grossLeverage)}x
-                        </td>
-                        <td className="py-1.5 pr-4 text-right font-mono text-ink-3">
-                          {num(d.portfolioBeta)}
-                        </td>
-                        <td className="py-1.5 text-right font-mono text-ink-3">
-                          {r.skipped.length > 0 ? r.skipped.length : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* Caveats */}
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <h2 className="mb-2 text-[13px] font-bold text-ink-1">
-              {tr("What this run does and does not account for")}
-            </h2>
-            <ul className="list-disc space-y-1.5 pl-5 text-[12px] leading-relaxed text-ink-3">
-              <li>
-                {tr("Fills are at the next bar's open with")} {run.log?.dataSourceLabel ? "" : ""}
-                {run.log?.slippageBps ?? "—"} {tr("bps of slippage and")} {run.log?.feeBps ?? "—"} {tr("bps of fees on every traded notional, both directions.")}
-              </li>
-              <li>
-                {tr("Funding is")} {run.log?.includeFunding === false ? tr("not charged") : tr("charged when stored")} {tr("per open position per bar")}
-                {cm.panel.fundingEvents > 0
-                  ? ` (${tr("{count} events stored", { count: cm.panel.fundingEvents.toLocaleString() })})`
-                  : ""}
-                {tr(". No borrow cost or margin interest beyond that is modelled.")}
-              </li>
-              <li>
-                {tr("No margin calls or liquidations are simulated. Gross leverage ran at up to")} {num(cm.exposure.maxGrossLeverage)}{tr("x, and a real account at that leverage can be closed out before a drawdown recovers.")}
-              </li>
-              <li>
-                {tr("Market impact is not modelled beyond flat slippage, and position sizes are not capped against each instrument's own turnover.")}
-              </li>
-              <li>
-                {tr("The universe is whatever is stored, which includes delisted instruments only if they were backfilled. Instruments are excluded when their beta cannot be estimated or they fall below the liquidity floor.")}
-              </li>
-              {cm.universe.excludedCount > 0 && (
-                <li>
-                  {cm.universe.excludedCount} {tr("candidate instruments were excluded from the panel for insufficient bars or coverage.")}
-                </li>
-              )}
-            </ul>
-            {cm.warnings.length > 0 && (
-              <details className="mt-3">
-                <summary className="cursor-pointer text-[11.5px] font-semibold text-ink-2">
-                  {cm.warnings.length} {tr("engine warnings")}
-                </summary>
-                <ul className="mt-2 space-y-1 pl-4 text-[11.5px] text-ink-3">
-                  {cm.warnings.map((w, i) => (
-                    <li key={i}>{tr(w)}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
-        </>
-      )}
-
-      {run && run.status === "failed" && (
-        <section className="rounded-lg border border-loss/30 bg-loss-bg p-4 text-[12px] text-loss">
-          {tr(run.log?.error ?? "The run failed.")}
-        </section>
-      )}
-      </div>
-      <div style={activeTab === "paper" ? undefined : { display: "none" }}>
-        <CrossMarketPaperPanel strategyId={strategyId} active={activeTab === "paper"}
-          onPrepare={saveConfiguration} initialCapital={form.initialCapital} feeBps={form.feeBps}
-          slippageBps={form.slippageBps} includeFunding={form.includeFunding}
-          onBusyChange={busy => { setPaperBusy(busy); onBusyChange(busy); }} />
-      </div>
-    </main>
-    <aside className="order-first lg:order-last w-full shrink-0 border-l border-line bg-surface p-3 lg:w-[380px] lg:overflow-y-auto">
-      <h2 className="mb-3 text-sm font-semibold text-ink-1">{tr("Strategy settings")}</h2>
-      {paperBusy && <p className="mb-3 text-xs text-ink-3">{tr("Stop paper trading to change markets or parameters.")}</p>}
-      <button disabled={running || paperBusy} className="mb-3 rounded-md border border-accent px-3 py-2 text-sm text-accent" onClick={() => void selectKind("graph-portfolio")}>{tr("Edit multi-market graph · Manual / AI")}</button>
-      {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onDismiss={() => setGraphOpen(false)} onClose={async () => {await saveConfiguration(); setGraphOpen(false);}}/>}
-      {form.kind!=="graph-portfolio" && <CrossMarketAIBuilder disabled={running || paperBusy} context={{ kind: form.kind, ...payload }} onApply={rules => {
+  const aiPanel = form.kind !== "graph-portfolio" ? (
+    <CrossMarketAIBuilder
+      disabled={running || paperBusy}
+      context={{ kind: form.kind, ...payload }}
+      seedPrompt={seedPrompt}
+      onSeedConsumed={onSeedConsumed}
+      onApply={rules => {
         setCustomRules(rules);
         setForm(f => ({ ...f, kind: "custom-portfolio", rebalanceEvery: rules.rebalanceEvery, minUniverseSize: rules.minUniverseSize, maxGrossLeverage: rules.maxGrossLeverage, maxWeightPerAsset: rules.maxWeightPerAsset }));
-      }} />}
-      {form.kind === "python-portfolio" && <fieldset disabled={running || paperBusy} className="mb-3 space-y-2">
-        <label className="block text-xs">{tr(pythonCode.includes("def build_portfolio(") ? "Python portfolio · build_portfolio(qb)" : "Python portfolio · decide(history)")}<textarea ref={pythonEditorRef} aria-label={tr("Portfolio Python source")} className="field-input mt-2 h-80 w-full font-mono text-xs" spellCheck={false} disabled={converting} value={pythonCode} onChange={e => setPythonCode(e.target.value)} /></label>
-        <label className="block text-xs">{tr("Warmup bars")}<input aria-label={tr("Python warmup bars")} type="number" min={0} max={2000} className="field-input ml-2 w-24" disabled={modelParametersInSource} value={pythonWarmup} onChange={e=>setPythonWarmup(Number(e.target.value))}/></label>
-        <label className="block text-xs">{tr("Per-market weight cap")}<input aria-label={tr("Python per-market cap")} type="number" min={0.001} max={1} step={0.05} className="field-input ml-2 w-24" disabled={modelParametersInSource} value={form.maxWeightPerAsset} onChange={e=>set("maxWeightPerAsset",Number(e.target.value))}/></label>
-        {pythonCode.includes("def build_portfolio(") ? <p className="text-xs text-ink-3">{tr("Edit the portfolio rules here. Open the graph to view your changes.")}</p> : <p className="text-xs text-ink-3">{tr("Return signed equity weights, an empty dict to exit, or None to hold. History includes closed bars only. Use")} <code>{'indicator("id", history[symbol])'}</code> {tr("for attached custom indicators. Keep decisions deterministic; fills occur next open. Save before running.")}</p>}
-      </fieldset>}
-      {form.kind === "custom-portfolio" && <details className="mb-3 text-xs text-ink-2"><summary>{tr("Current portfolio rules")}</summary><pre className="mt-2 overflow-auto">{JSON.stringify(payload.params,null,2)}</pre><p>{tr("Apply a revised AI draft to change ranking, filters or sizing. Save to persist changes.")}</p></details>}
-      {configuration}
-    </aside>
-  </div>;
+      }}
+    />
+  ) : (
+    <div className="text-[12.5px] leading-[1.55] text-ink-2">{tr("This portfolio is defined as a graph. Edit it in the Graph tab; AI drafting works on rule-based portfolios.")}</div>
+  );
+
+  return (
+    <div className="flex min-h-[760px] flex-1 flex-wrap gap-1 lg:h-[calc(100dvh-90px)] lg:min-h-[640px] lg:flex-none lg:flex-nowrap">
+      <div className="flex min-h-0 min-w-0 flex-[999_1_720px] flex-col gap-1">
+        {renderHeader(stats, stage)}
+        <div className="flex min-h-[300px] flex-1 flex-wrap gap-1 md:flex-nowrap">
+          <section aria-label={tr("Chart")} className="hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col">
+            <TabBar label={tr("Chart view")} value={chartTab} onChange={setChartTab} tabs={[{ id: "equity", label: tr("Equity") }, { id: "markets", label: tr("Markets") }]}>
+              <span className="ml-auto self-center pr-3 text-[12px] text-ink-3">{tr("Strategy vs equal-weight universe · log scale")}</span>
+            </TabBar>
+            <div ref={chartBox.ref} className="relative min-h-0 flex-1 overflow-hidden">
+              {chartTab === "equity" ? (
+                run && cm && equityCurve.length > 1 ? (
+                  <div className="absolute inset-0 p-2">
+                    <CrossMarketEquityChart equityCurve={equityCurve} benchmarkCurve={cm.benchmarkCurve} height={Math.max(200, chartBox.height - 44)} />
+                  </div>
+                ) : (
+                  <EmptyState
+                    title={tr(running ? "Running portfolio backtest…" : "Test your markets together")}
+                    body={tr(running ? "Loading the panel and estimating weights per rebalance. Large universes take a minute or two." : "Run a backtest to see portfolio equity against the equal-weight universe.")}
+                    action={!running && <button type="button" onClick={handleRun} disabled={!canRun} className="hl-btn-primary h-8 px-4">{tr("Run backtest")}</button>}
+                  />
+                )
+              ) : (
+                <div className="absolute inset-0 overflow-auto p-2"><ResearchChart strategyId={strategyId} universe={payload.universe} indicators={strategy.customIndicators ?? []} /></div>
+              )}
+            </div>
+          </section>
+
+          <section aria-label={tr("Trade records")} className="hl-panel flex min-h-0 w-full max-w-[300px] shrink-0 flex-col overflow-hidden xl:w-[290px]">
+            <TabBar stretch label={tr("Trade records")} value={records} onChange={setRecords} tabs={[{ id: "backtest", label: tr("Backtest") }, { id: "paper", label: tr("Paper") }, { id: "live", label: tr("Live") }]} />
+            {records === "backtest" ? (
+              <>
+                <div className="flex h-[38px] shrink-0 items-center justify-between border-b border-line-hair px-2.5 text-[12.5px]">
+                  <span>{tr("Rebalances")}</span>
+                  <span className="text-ink-3">{tr("{n} total", { n: cm?.rebalances.length ?? 0 })}</span>
+                </div>
+                <div className="grid shrink-0 grid-cols-[1.1fr_0.8fr_1fr] px-2.5 pb-1 pt-[7px] text-[12px] text-ink-3">
+                  <span>{tr("Date")}</span><span className="text-right">{tr("Positions")}</span><span className="text-right">{tr("Turnover")}</span>
+                </div>
+                {recordRows.length === 0 ? (
+                  <EmptyState title={tr(running ? "Running…" : "No backtest yet")} body={tr("Rebalances appear here after a run.")} />
+                ) : (
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    {recordRows.map((r) => (
+                      <div key={r.index} className="hl-row relative grid grid-cols-[1.1fr_0.8fr_1fr] px-2.5 py-1 text-[12.5px]">
+                        <span aria-hidden="true" className="absolute bottom-px right-0 top-px bg-accent-bg" style={{ width: `${Math.round((r.turnover / maxTurnover) * 100)}%` }} />
+                        <span className="relative text-ink-2">{r.time.slice(0, 10)}</span>
+                        <span className="relative text-right">{r.positionCount}</span>
+                        <span className="relative text-right">{pct(r.turnover * 100, 0)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex shrink-0 justify-between bg-surface-alt px-2.5 py-[7px] text-[12.5px]">
+                  <span><span className="text-ink-3">{tr("Win")}</span> {metrics ? pct((metrics.winRate ?? 0) * 100, 0) : "—"}</span>
+                  <span><span className="text-ink-3">{tr("Fees")}</span> {cm ? usd(cm.costs.feesPaid) : "—"}</span>
+                  <span><span className="text-ink-3">{tr("Funding")}</span> {cm ? usd(cm.costs.fundingPaid) : "—"}</span>
+                </div>
+              </>
+            ) : records === "paper" ? (
+              <EmptyState title={tr("Paper rebalances")} body={tr("Open the Paper session tab below to start, stop and follow the replay.")} action={<button type="button" onClick={() => setDock("paper")} className="hl-btn-sage h-8 px-3">{tr("Open paper session")}</button>} />
+            ) : (
+              <EmptyState title={tr("No live trades")} body={tr("Live execution is not available yet. Fills will appear here once a strategy goes live.")} />
+            )}
+          </section>
+        </div>
+
+        <section aria-label={tr("Results")} className="hl-panel flex h-[290px] shrink-0 flex-col">
+          <TabBar
+            label={tr("Results")}
+            value={dock}
+            onChange={setDock}
+            tabs={[
+              { id: "performance", label: tr("Performance") },
+              { id: "positions", label: tr("Positions"), count: `(${lastWeights?.rows.length ?? 0})` },
+              { id: "paper", label: tr("Paper session") },
+              { id: "activity", label: tr("Activity") },
+            ]}
+          >
+            <div className="ml-auto flex items-center gap-3.5 pr-2.5 text-[12px] text-ink-2">
+              <span className="text-ink-3">{tr("Period")}</span>
+              <span>{form.from} → {form.to}</span>
+            </div>
+          </TabBar>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {dock === "performance" && (
+              !metrics ? (
+                <EmptyState title={tr(error ? "Backtest failed" : "No backtest yet")} body={error ? <span className="text-loss">{tr(error)}</span> : tr("Run a backtest to compare in-sample and out-of-sample results.")} />
+              ) : (
+                <div className="flex flex-wrap gap-6 overflow-y-auto px-4 pb-2 pt-2.5">
+                  <div className="min-w-0 flex-[1_1_360px]">
+                    <EquitySplitChart equity={run?.log?.equityCurve ?? []} benchmark={(cm?.benchmarkCurve ?? []).map((b) => ({ time: Math.floor(new Date(b.time).getTime() / 1000), value: b.value }))} splitTime={split?.splitTime} benchLabel={tr("Universe (EW)")} />
+                  </div>
+                  <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
+                    <OverfitChip split={split} unavailable={split ? null : "The run is too short to hold back an out-of-sample segment."} />
+                    {split ? <SplitTable split={split} /> : null}
+                    <div className="flex flex-wrap justify-between gap-2.5 text-[12px] text-ink-3">
+                      <span>{tr("Split {a} / {b} by time · measured within one continuous run", { a: Math.round(trainFraction * 100), b: 100 - Math.round(trainFraction * 100) })}</span>
+                      <button type="button" onClick={() => setPanel("setup")} className="text-accent-ink hover:underline">{tr("Change split →")}</button>
+                    </div>
+                  </div>
+                </div>
+              )
+            )}
+            {dock === "positions" && (
+              !lastWeights ? (
+                <EmptyState title={tr("No positions")} body={tr("Target weights from the latest rebalance appear here after a backtest.")} />
+              ) : (
+                <div className="overflow-auto">
+                  <table className="w-full border-collapse text-[12.5px]">
+                    <thead><tr className="text-left text-ink-3">{["Side", "Market", "Weight", "Realised P&L", "Episodes"].map((h) => <th key={h} className="sticky top-0 border-b border-line-hair bg-surface px-4 py-[9px] font-normal">{tr(h)}</th>)}</tr></thead>
+                    <tbody>
+                      {lastWeights.rows.map(([sym, w]) => {
+                        const a = attributionBy.get(sym);
+                        return (
+                          <tr key={sym} className="hl-row">
+                            <td className="px-4 py-[6px]" style={{ color: w >= 0 ? "var(--green)" : "var(--red)" }}>{tr(w >= 0 ? "Long" : "Short")}</td>
+                            <td className="px-4 py-[6px]">{ticker(sym)}</td>
+                            <td className="px-4 py-[6px]">{signedPct(w * 100, 1)}</td>
+                            <td className="px-4 py-[6px]" style={{ color: a ? (a.realizedPnl >= 0 ? "var(--green)" : "var(--red)") : undefined }}>{a ? usd(a.realizedPnl) : "—"}</td>
+                            <td className="px-4 py-[6px] text-ink-2">{a?.episodes ?? "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <div className="px-4 py-2 text-[12px] text-ink-3">{tr("As of the last rebalance · {d}", { d: lastWeights.time.slice(0, 10) })}</div>
+                </div>
+              )
+            )}
+            <div className={dock === "paper" ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : "hidden"}>
+              <CrossMarketPaperPanel strategyId={strategyId} active={dock === "paper"}
+                onPrepare={saveConfiguration} initialCapital={form.initialCapital} feeBps={form.feeBps}
+                slippageBps={form.slippageBps} includeFunding={form.includeFunding}
+                onBusyChange={busy => { setPaperBusy(busy); onBusyChange(busy); }} />
+            </div>
+            {dock === "activity" && (
+              <div className="overflow-y-auto py-1.5">
+                {!cm ? <EmptyState title={tr("Nothing logged yet")} /> : (
+                  <>
+                    {cm.warnings.map((w, i) => (
+                      <div key={`w${i}`} className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredTo.slice(0, 10)}</span><span className="text-sage-ink">{tr("Warning")}</span><span className="text-ink-2">{tr(w)}</span></div>
+                    ))}
+                    {cm.universe.excludedCount > 0 && <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-sage-ink">{tr("Excluded")}</span><span className="text-ink-2">{tr("{n} candidate instruments were excluded for insufficient bars or coverage.", { n: cm.universe.excludedCount })}</span></div>}
+                    <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-sage-ink">{tr("Universe")}</span><span className="text-ink-2">{tr("Stored instruments only. Delisted symbols are included only if they were backfilled.")}</span></div>
+                    <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-ink-2">{tr("Costs")}</span><span className="text-ink-2">{tr("Fills at next bar open · {s} bps slippage · {f} bps fees · funding {fund}. No margin calls or liquidations are simulated.", { s: run?.log?.slippageBps ?? "—", f: run?.log?.feeBps ?? "—", fund: run?.log?.includeFunding === false ? tr("not charged") : tr("charged when stored") })}</span></div>
+                    {recordRows.slice(0, 40).map((r) => (
+                      <div key={`r${r.index}`} className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{r.time.slice(0, 10)}</span><span className="text-ink-2">{tr("Rebalance")}</span><span className="text-ink-2">{tr("{p} positions · turnover {t} · equity {e}{s}", { p: r.positionCount, t: pct(r.turnover * 100, 0), e: usd(r.equityBefore), s: r.skipped.length ? ` · ${r.skipped.length} skipped` : "" })}</span></div>
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <aside aria-label={tr("Strategy editor")} className="hl-panel flex min-h-0 w-full flex-col gap-3 p-3 lg:w-[360px] lg:shrink-0 xl:w-[380px]">
+        <Segmented value={panel} onChange={setPanel} label={tr("Panel")} />
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          {panel === "strategy" && (
+            <>
+              <div role="tablist" aria-label={tr("Edit strategy with")} className="flex shrink-0 border-b border-line-hair">
+                {([["ai", "AI"], ["graph", "Graph"], ["python", "Python"]] as const).map(([id, l]) => (
+                  <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className="hl-tab h-[34px] flex-1">{tr(l)}</button>
+                ))}
+              </div>
+              <div className="flex shrink-0 justify-between text-[12px]">
+                <span className="text-ink-3">{tr("Same strategy, three editors")}</span>
+                <span className="text-ink-2">{tr("Model: {m}", { m: tr(definition?.label ?? form.kind) })}</span>
+              </div>
+              {mode === "ai" && <div className="flex min-h-[320px] flex-1 flex-col">{aiPanel}</div>}
+              {mode === "graph" && graphSummary}
+              {mode === "python" && pythonPanel}
+            </>
+          )}
+          {panel === "indicators" && (
+            <div className="flex flex-col gap-0.5">
+              <div className="pb-1 text-[12px] text-ink-3">{tr("Custom indicators ({n})", { n: (strategy.customIndicators ?? []).length })}</div>
+              {(strategy.customIndicators ?? []).map((ind) => (
+                <div key={ind.id} className="hl-row flex justify-between rounded-md px-1 py-[7px] text-[12.5px]"><span>{ind.name}</span><span className="text-ink-3">Python</span></div>
+              ))}
+              {(strategy.customIndicators ?? []).length === 0 && <div className="py-1.5 text-[12.5px] text-ink-3">{tr("None attached. Use them in Python with indicator(\"id\", series).")}</div>}
+              <button type="button" onClick={onCreateIndicator} className="hl-btn-primary mt-2.5 h-9">{tr("Create indicator")}</button>
+            </div>
+          )}
+          {panel === "setup" && (
+            <div className="flex flex-col gap-3.5">
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="pb-1.5 text-[12px] text-ink-3">{tr("Validation")}</legend>
+                <RailField label={tr("Out-of-sample hold-out")}>
+                  <select value={String(Math.round((1 - trainFraction) * 100))} onChange={(e) => setTrainFraction(1 - Number(e.target.value) / 100)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none">
+                    {[20, 30, 40, 50].map((p) => <option key={p} value={p}>{tr("Last {p}%", { p })}</option>)}
+                  </select>
+                </RailField>
+              </fieldset>
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="pb-1.5 text-[12px] text-ink-3">{tr("Backtest period")}</legend>
+                <RailField label={tr("From")}><input type="date" value={form.from} onChange={(e) => set("from", e.target.value)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none" /></RailField>
+                <RailField label={tr("To")}><input type="date" value={form.to} onChange={(e) => set("to", e.target.value)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none" /></RailField>
+              </fieldset>
+              {configuration}
+              <button type="button" disabled={running || paperBusy} onClick={() => void saveConfiguration().catch(e => onError(e.message))} className="hl-btn-secondary h-9">{tr("Save settings")}</button>
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col gap-2 border-t border-line-hair pt-3">
+          <button type="button" onClick={handleRun} disabled={!canRun} className="hl-btn-primary h-10 text-[13.5px]">{running ? tr("Running backtest…") : tr("Run backtest")}</button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setDock("paper")} className="hl-btn-sage flex h-9 items-center justify-center gap-1.5 text-[12.5px]">
+              {paperBusy && <span className="h-1.5 w-1.5 rounded-full bg-[#145f56]" />}
+              {tr(paperBusy ? "Paper running" : "Start paper")}
+            </button>
+            <button type="button" disabled title={tr("Live execution is not available yet")} className="hl-btn-outline h-9 text-[12.5px]">{tr("Go live · soon")}</button>
+          </div>
+          {error && <div className="text-[12px] text-loss">{tr(error)}</div>}
+          <div className="flex flex-col pt-1">
+            <KV k={tr("Last backtest")} v={running ? tr("Running…") : run?.status === "failed" ? tr("Failed") : metrics ? tr("Completed · {d}", { d: (run?.endTime ?? form.to).slice(0, 10) }) : tr("Not run yet")} tip={tr("Most recent run")} />
+            <KV k={tr("Out-of-sample hold-out")} v={tr("Last {p}% · by time", { p: 100 - Math.round(trainFraction * 100) })} tip={tr("Never used for fitting")} />
+            <KV k={tr("Universe")} v={universe ? tr("{n} stored · survivors only", { n: universe.count }) : tr("Reading…")} color="var(--sage-ink)" tip={tr("Delisted symbols are excluded unless backfilled")} />
+            <KV k={tr("Fees / slippage")} v={`${form.feeBps} / ${form.slippageBps} bps`} tip={tr("Applied to every traded notional")} />
+            <KV k={tr("Paper session")} v={tr(paperBusy ? "Running" : "Not running")} color={paperBusy ? "var(--sage-ink)" : undefined} />
+          </div>
+        </div>
+      </aside>
+
+      {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onDismiss={() => setGraphOpen(false)} onClose={async () => {await saveConfiguration(); setGraphOpen(false);}}/>}
+    </div>
+  );
 }
 
 // ─── Small presentational pieces ─────────────────────────────────────────────
@@ -1118,89 +1118,12 @@ function Field({
   const tr = useUITranslation();
   return (
     <label className={`flex flex-col gap-1 ${className}`}>
-      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
+      <span className="text-[12px] text-ink-3">
         {tr(label)}
       </span>
       {children}
-      {hint && <span className="text-[10.5px] text-ink-3">{hint}</span>}
+      {hint && <span className="text-[11.5px] text-ink-3">{hint}</span>}
     </label>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: "profit" | "loss";
-}) {
-  const tr = useUITranslation();
-  return (
-    <div className="rounded-lg border border-line bg-surface px-3 py-2.5">
-      <div className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
-        {tr(label)}
-      </div>
-      <div
-        className={`mt-1 font-mono text-[15px] font-bold ${
-          tone === "profit" ? "text-profit" : tone === "loss" ? "text-loss" : "text-ink-1"
-        }`}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function Row({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}) {
-  const tr = useUITranslation();
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-ink-3">{tr(label)}</dt>
-      <dd className="font-mono text-ink-1">
-        {value}
-        {hint && <span className="ml-1 font-sans text-[10.5px] text-ink-3">{hint}</span>}
-      </dd>
-    </div>
-  );
-}
-
-function WeightList({
-  title,
-  rows,
-  tone,
-}: {
-  title: string;
-  rows: Array<{ symbol: string; beta: number; weight: number }>;
-  tone: "profit" | "loss";
-}) {
-  return (
-    <div>
-      <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
-        {title}
-      </div>
-      <ul className="space-y-1">
-        {rows.map((r) => (
-          <li key={r.symbol} className="flex items-baseline justify-between gap-2 text-[11.5px]">
-            <span className="font-mono text-ink-1">{ticker(r.symbol)}</span>
-            <span className="text-ink-3">β {r.beta.toFixed(2)}</span>
-            <span className={`font-mono ${tone === "profit" ? "text-profit" : "text-loss"}`}>
-              {(r.weight * 100).toFixed(1)}%
-            </span>
-          </li>
-        ))}
-        {rows.length === 0 && <li className="text-[11.5px] text-ink-3">—</li>}
-      </ul>
-    </div>
   );
 }
 

@@ -101,6 +101,8 @@ type MultiPaneChartProps = {
   streaming?: boolean;
   priceOverlays?: PaneSeriesConfig[];
   indicatorPanes?: IndicatorPaneConfig[];
+  /** Hide the equity sub-pane (the workspace shows equity in its Performance tab). */
+  hideEquity?: boolean;
 };
 
 // ── Shared chart options ─────────────────────────────────────
@@ -109,28 +111,29 @@ function chartTheme() {
   return {
     layout: {
       background: { type: ColorType.Solid as const, color: "#ffffff" },
-      textColor: "#b2b5be",
+      textColor: "#2f3837",
       fontSize: 12,
+      fontFamily: "Inter, system-ui, sans-serif",
     },
     grid: {
       vertLines: { color: "rgba(255,255,255,0)" },
-      horzLines: { color: "#e8ebf2", style: 2 },
+      horzLines: { color: "#eef2f2", style: 0 },
     },
     crosshair: {
       vertLine: {
-        color: "#cdd0da",
-        labelBackgroundColor: "#7c3aed",
+        color: "#a8b0b0",
+        labelBackgroundColor: "#2f3837",
       },
       horzLine: {
-        color: "#cdd0da",
-        labelBackgroundColor: "#7c3aed",
+        color: "#a8b0b0",
+        labelBackgroundColor: "#2f3837",
       },
     },
-    border: "#e1e4ec",
-    up: "#089981",
-    down: "#f23645",
-    equity: "#7c3aed",
-    separator: "#e1e4ec",
+    border: "#e9eeee",
+    up: "#199670",
+    down: "#d75c75",
+    equity: "#22a293",
+    separator: "#e9eeee",
   };
 }
 
@@ -149,9 +152,8 @@ function buildMarkers(trades: ChartTrade[], tr: ReturnType<typeof useUITranslati
       markers.push({
         time: entryTs as Time,
         position: "belowBar" as const,
-        color: isLong ? "#089981" : "#f23645",
+        color: isLong ? "#199670" : "#d75c75",
         shape: "arrowUp" as const,
-        text: tr("Entry"),
       });
     }
     if (t.exitTime) {
@@ -160,9 +162,8 @@ function buildMarkers(trades: ChartTrade[], tr: ReturnType<typeof useUITranslati
         markers.push({
           time: exitTs as Time,
           position: "aboveBar" as const,
-          color: "#94a3b8",
+          color: "#697270",
           shape: "arrowDown" as const,
-          text: tr("Exit"),
         });
       }
     }
@@ -185,17 +186,20 @@ function computeHeights(
   fitHeight: boolean,
   indicatorCount: number,
   indicatorRatios: number[],
+  hideEquity = false,
 ): { top: number; indicators: number[]; bottom: number } {
   if (!fitHeight || totalHeight <= 1) {
     const indicators = indicatorRatios.map(() => INDICATOR_PANE_FIXED_HEIGHT);
     return { top: requestedTop, indicators, bottom: requestedBottom };
   }
 
-  const bottom = Math.min(
-    Math.max(requestedBottom, 112),
-    Math.max(112, Math.round(totalHeight * 0.28)),
-  );
-  const remainingForPriceAndIndicators = Math.max(180, totalHeight - bottom - 1);
+  const bottom = hideEquity
+    ? 0
+    : Math.min(
+        Math.max(requestedBottom, 112),
+        Math.max(112, Math.round(totalHeight * 0.28)),
+      );
+  const remainingForPriceAndIndicators = Math.max(180, totalHeight - bottom - (hideEquity ? 0 : 1) - indicatorCount);
   // indicators take a fraction of the price pane height
   // price: remainingForPriceAndIndicators / (1 + sum of ratios)
   const ratioSum = indicatorRatios.reduce((s, r) => s + (r ?? 0.6), 0);
@@ -221,6 +225,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     streaming = false,
     priceOverlays = [],
     indicatorPanes = [],
+    hideEquity = false,
   }: MultiPaneChartProps,
   ref: Ref<MultiPaneChartHandle>,
 ) {
@@ -259,10 +264,11 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     const initialHeights = computeHeights(
       wrapperRef.current?.clientHeight ?? 0,
       heightTop,
-      heightBottom,
+      hideEquity ? 0 : heightBottom,
       fitHeight,
       indicatorPanes.length,
       ratios,
+      hideEquity,
     );
 
     const allCharts: IChartApi[] = [];
@@ -317,7 +323,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       }
     } else {
       const ls = topChart.addSeries(LineSeries, {
-        color: "#089981",
+        color: "#199670",
         lineWidth: 2,
         priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
       });
@@ -391,7 +397,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         secondsVisible: mode === "paper",
       },
       width,
-      height: initialHeights.bottom,
+      height: Math.max(1, initialHeights.bottom),
     });
     allCharts.push(bottomChart);
 
@@ -489,10 +495,11 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         const nextHeights = computeHeights(
           entry.contentRect.height,
           heightTop,
-          heightBottom,
+          hideEquity ? 0 : heightBottom,
           fitHeight,
           indicatorPanes.length,
           ratios,
+          hideEquity,
         );
         if (topEl) {
           topEl.style.height = `${nextHeights.top}px`;
@@ -505,7 +512,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
           if (el) el.style.height = `${h}px`;
           if (ic) ic.applyOptions({ width: w, height: h });
         }
-        if (bottomEl) {
+        if (bottomEl && !hideEquity) {
           bottomEl.style.height = `${nextHeights.bottom}px`;
           bottomChart.applyOptions({ width: w, height: nextHeights.bottom });
         }
@@ -536,7 +543,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     // For streaming mode, chart is long-lived (deps=[]).
     // For static mode, re-create when data or pane config changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, streaming ? [] : [lang, tr, bars, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes]);
+  }, streaming ? [] : [lang, tr, bars, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes, hideEquity]);
 
   // ── Streaming indicator series management ─────────────────
   //
@@ -809,7 +816,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
   // ── Render ─────────────────────────────────────────────
 
-  const separatorColor = "#e1e4ec";
+  const separatorColor = "#e9eeee";
 
   return (
     <div ref={wrapperRef} className={`w-full ${fitHeight ? "h-full" : ""}`}>
@@ -823,8 +830,8 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
           />
         </div>
       ))}
-      <div className="h-px" style={{ background: separatorColor }} />
-      <div ref={bottomContainerRef} style={fitHeight ? undefined : { height: heightBottom }} />
+      <div className="h-px" style={{ background: separatorColor, display: hideEquity ? "none" : undefined }} />
+      <div ref={bottomContainerRef} style={hideEquity ? { display: "none" } : fitHeight ? undefined : { height: heightBottom }} />
     </div>
   );
 });

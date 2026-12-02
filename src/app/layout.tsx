@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { GlobalNav } from "@/components/nav/GlobalNav";
+import { StatusBar } from "@/components/nav/StatusBar";
 import { Providers } from "./Providers";
 
 export const metadata: Metadata = {
@@ -11,20 +13,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
-        {/* DM Sans + DM Mono — referenced as --font-dm-sans / --font-dm-mono in globals.css */}
+        {/* Inter (UI + tabular figures) and JetBrains Mono (code) — see globals.css tokens */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&family=DM+Mono:wght@400;500&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap"
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen">
-        <Providers>{children}</Providers>
+      <body>
+        <Providers>
+          <div className="qb-shell">
+            <GlobalNav />
+            <div className="qb-main">{children}</div>
+            <StatusBar />
+          </div>
+        </Providers>
       </body>
     </html>
   );

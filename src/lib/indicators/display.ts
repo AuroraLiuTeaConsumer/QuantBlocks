@@ -10,14 +10,14 @@ export type PaneSeriesType = "line" | "histogram";
 
 /** Fixed palette for deterministic per-field coloring. */
 const PALETTE = [
-  "#7c3aed",
-  "#2563eb",
-  "#0891b2",
-  "#d97706",
-  "#dc2626",
-  "#16a34a",
-  "#db2777",
-  "#0d9488",
+  "#22a293",
+  "#5b8def",
+  "#c26a12",
+  "#8e6bd6",
+  "#d75c75",
+  "#199670",
+  "#2f3837",
+  "#c2a633",
 ] as const;
 
 /**

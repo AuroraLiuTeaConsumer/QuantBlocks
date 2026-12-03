@@ -243,7 +243,7 @@ export async function POST(req: NextRequest, { params }: Context) {
               "Strategy changed or paper trading is active. Review the current settings before retrying.",
             );
           const saved = await tx.strategy.findUniqueOrThrow({ where: { id } });
-          if (reply.sourceEdits) delete state.draft;
+          if (reply.sourceEdits || (implementation && reply.action === "build")) delete state.draft;
           state.saved = state.revision = saved.updatedAt.toISOString();
           await tx.builderTurn.update({ where: { id: turnId }, data: { state: json(state) } });
           return saved;

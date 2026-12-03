@@ -66,7 +66,7 @@ export interface StagedExit {
 
 export type Action = {whenAccount?:import("../account-rules").AccountPredicate} & (
   | { type: "SET_RISK"; slPct?: number; tpPct?: number; sourceNodeId: string }
-  | { type: "OPEN"; side: "long" | "short"; qty: number; sourceNodeId: string; stagedExit?: StagedExit }
+  | { type: "OPEN"; side: "long" | "short"; qty?: number; qtyType?: "fullEquity" | "stopRisk"; riskBudgetPct?: number; equityFraction?: number; sourceNodeId: string; stagedExit?: StagedExit }
   | { type: "CLOSE"; reason: "signal" | "stopLoss" | "takeProfit"; sourceNodeId?: string; exitPrice: number });
 
 // ── Trade Events (output of applyActions) ────────────────────
@@ -169,6 +169,7 @@ export interface RsiState {
 // ── Step result ──────────────────────────────────────────────
 
 export interface StepResult {
+  rejectedEntries?: string[];
   state: EngineState;
   /** Orders queued by this bar, to be filled at the NEXT bar's open. */
   actions: Action[];

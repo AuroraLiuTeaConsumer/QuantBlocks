@@ -547,7 +547,9 @@ export function draftToStrategyGraph(draft: StrategyDraft): DraftToGraphResult {
     id: openId,
     type: "open_position",
     position: { x: X_ACTION, y: b.nextActionY() },
-    data: { side, qtyType: "fixed", qty: draft.riskRules?.fixedQuantity ?? 1 },
+    data: draft.riskRules?.fixedQuantity == null
+      ? { side, qtyType: "fullEquity", ...(draft.riskRules?.positionSizePct != null && {equityFraction: draft.riskRules.positionSizePct / 100}) }
+      : { side, qtyType: "fixed", qty: draft.riskRules.fixedQuantity },
   });
   b.addEdge(entryGateId, openId);
 

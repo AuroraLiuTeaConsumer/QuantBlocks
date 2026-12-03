@@ -163,18 +163,25 @@ export class CcxtVenue implements ExecutionVenue {
 
   async getPosition(symbol: string): Promise<VenuePosition> {
     await this.markets();
-    const positions = await this.ex.fetchPositions([symbol]);
+    const positions = await this.ex.fetchPositions();
     let qty = 0;
     let entry: number | null = null;
+    let otherGrossNotional = 0;
     for (const p of positions) {
-      if (p.symbol !== symbol) continue;
+      if (p.symbol !== symbol) {
+        if (num(p.contracts) === 0) continue;
+        const notional = num(p.notional);
+        if (notional == null) throw new Error("Cannot value other open positions on this account.");
+        otherGrossNotional += Math.abs(notional);
+        continue;
+      }
       const contracts = num(p.contracts) ?? 0;
       const size = contracts * (num(p.contractSize) ?? 1);
       if (size === 0) continue;
       qty += p.side === "short" ? -size : size;
       entry = num(p.entryPrice);
     }
-    return { qty, entryPrice: qty === 0 ? null : entry };
+    return { qty, entryPrice: qty === 0 ? null : entry, otherGrossNotional };
   }
 
   async getAccount(): Promise<VenueAccount> {

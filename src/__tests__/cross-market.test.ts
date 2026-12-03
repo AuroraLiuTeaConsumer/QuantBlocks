@@ -216,7 +216,7 @@ describe("cross-market execution", () => {
     expect(costly.costs.feesPaid).toBeGreaterThan(0);
   });
 
-  it("reports the gross leverage it actually ran at", () => {
+  it("scales a leveraged long/short target to the unborrowed portfolio budget", () => {
     const panel = makePanel({ A: [100, 100, 100], B: [50, 50, 50] }, { openEqualsClose: true });
 
     const result = runCrossMarketBacktest(fixedWeights({ A: 1.5, B: -1 }), panel, {
@@ -224,9 +224,9 @@ describe("cross-market execution", () => {
       initialCapital: 10_000,
     });
 
-    // 1.5 long + 1.0 short = 2.5x gross, 0.5x net.
-    expect(result.exposure.maxGrossLeverage).toBeCloseTo(2.5, 2);
-    expect(result.exposure.meanNetExposure).toBeGreaterThan(0.2);
+    // Preserve the 3:2 leg ratio within one unit of total gross exposure.
+    expect(result.exposure.maxGrossLeverage).toBeCloseTo(1, 8);
+    expect(result.rebalances[0].filledWeights).toEqual({ A: 0.6, B: -0.4 });
   });
 
   it("charges funding to the long and pays it to the short", () => {
@@ -437,9 +437,9 @@ describe("cross-market paper checkpoints", () => {
 });
 
 it("closes a bankrupt paper book instead of leaving stopped positions open", () => {
-  const panel = makePanel({ A: [100, 100, 1], B: [100, 100, 1] });
-  const definition = getCrossMarketStrategy("equal-weight");
-  const result = runCrossMarketBacktest(definition.create(panel, { maxGrossLeverage: 3 }), panel, {
+  // Even a fully collateralized short can go bankrupt when prices more than double.
+  const panel = makePanel({ A: [100, 100, 400], B: [100, 100, 400] });
+  const result = runCrossMarketBacktest(fixedWeights({ A: -0.5, B: -0.5 }), panel, {
     initialCapital: 10_000, feeBps: 5, slippageBps: 10, finalize: false,
   });
   expect(result.metrics.totalReturnPct).toBeLessThan(-100);

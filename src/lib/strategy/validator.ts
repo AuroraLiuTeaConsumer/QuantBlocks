@@ -77,6 +77,10 @@ export function validateGraph(graph: unknown): ValidationResult {
     }
     for (const edge of edges.filter(e=>e.source===node.id)) {
       const handle = edge.sourceHandle;
+      if (edge.targetHandle === "allocation") {
+        const output = def.outputs.find(o => o.name === handle) ?? (def.outputs.length === 1 ? def.outputs[0] : undefined);
+        if (output?.type !== "number") errors.push({code:"INVALID_ALLOCATION_INPUT", edgeId:edge.id, message:"Select a numeric indicator output for position sizing."});
+      }
       if (handle && !(handle === "out" && def.outputs.length === 1) && !def.outputs.some(o=>o.name===handle)) errors.push({code:"INVALID_OUTPUT",nodeId:node.id,edgeId:edge.id,message:`Indicator ${def.name} has no output ${handle}`});
     }
   }
@@ -100,7 +104,16 @@ export function validateGraph(graph: unknown): ValidationResult {
   }
 
   for (const n of nodes) {
-    if (n.type !== "open_position" || !n.data.stagedExit) continue;
+    if (n.type !== "open_position") continue;
+    if (n.data.qtyType === "stopRisk" && !n.data.stagedExit && !nodes.some(node => node.type === "set_risk" && (node.data.slPct ?? 0) > 0)) {
+      errors.push({code:"MISSING_SIZING_STOP",nodeId:n.id,message:"Specify a price stop to size the position by loss budget."});
+    }
+    const allocations = edges.filter(e => e.target === n.id && e.targetHandle === "allocation");
+    if (allocations.length !== (n.data.allocationUnit ? 1 : 0) ||
+        allocations.some(e => !["indicator", "rsi"].includes(nodeMap.get(e.source)?.type ?? ""))) {
+      errors.push({ code: "INVALID_ALLOCATION_INPUT", nodeId: n.id, message: "Indicator sizing requires one numeric indicator output." });
+    }
+    if (!n.data.stagedExit) continue;
     for (const port of ["trigger", "stop", "first", "final"]) {
       if (edges.filter(e => e.target === n.id && e.targetHandle === port).length !== 1)
         errors.push({ code: "STAGED_EXIT_INPUT", nodeId: n.id, message: `Expected one ${port} input on ${n.id}` });

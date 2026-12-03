@@ -138,7 +138,7 @@ function ArmForm({ api, strategyId, instrument, accounts, onArmed }: { api: Retu
   // Accounts arrive after first render; default to the first one until the user picks.
   const accountId = accounts.some((a) => a.id === picked) ? picked : (accounts[0]?.id ?? "");
   const setAccountId = setPicked;
-  const [v, setV] = useState({ qtyMultiplier: "1", allocationUsd: "1000", maxNotionalUsd: "1000", maxLeverage: "2", maxDailyLossPct: "3", hardStopPct: "5", maxSlippageBps: "30", confirm: "" });
+  const [v, setV] = useState({ qtyMultiplier: "1", allocationUsd: "1000", maxNotionalUsd: "1000", maxLeverage: "1", maxDailyLossPct: "3", hardStopPct: "5", maxSlippageBps: "30", confirm: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const account = accounts.find((a) => a.id === accountId);

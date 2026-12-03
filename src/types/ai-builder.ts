@@ -70,6 +70,7 @@ export type StrategyDraftTakeProfit = {
 };
 
 export type StrategyDraftRiskRule = {
+  positionSizing?: import("../lib/ai/position-sizing").PositionSizing;
   stopLoss?: StrategyDraftStopLoss;
   takeProfit?: StrategyDraftTakeProfit;
   fixedQuantity?: number;

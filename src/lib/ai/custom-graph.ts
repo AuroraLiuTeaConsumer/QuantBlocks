@@ -1,6 +1,7 @@
 import type { StrategyDraft } from "@/types/ai-builder";
 import type { CustomIndicator } from "../indicators/custom-schema";
 import { customNodeData } from "../indicators/custom-node";
+import { applyPositionSizing, positionSizingSchema } from "./position-sizing";
 import { draftToStrategyGraph } from "./draft-to-graph";
 /** Resolve source snapshots per request; never mutate the global built-in registry. */
 export function draftToCustomGraph(draft:StrategyDraft,definitions:CustomIndicator[]) {
@@ -17,5 +18,6 @@ export function draftToCustomGraph(draft:StrategyDraft,definitions:CustomIndicat
       else if(!edge.sourceHandle || edge.sourceHandle==="out")edge.sourceHandle=def.outputs[0];
     }
   }
+  if (draft.riskRules?.positionSizing) applyPositionSizing(result.graph, positionSizingSchema.parse(draft.riskRules.positionSizing), definitions);
   return result;
 }

@@ -106,6 +106,12 @@ def _normalize_signal(raw, index):
             raise ValueError("when_account must be an account comparison")
 
     if action in ("long", "short"):
+        if "equity_fraction" in raw:
+            fraction = raw["equity_fraction"]
+            if "qty" in raw or isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not 0 <= fraction <= 1:
+                raise ValueError("Supply either qty or equity_fraction in [0, 1]")
+            out["equity_fraction"] = float(fraction)
+            return out
         qty = raw.get("qty")
         if not isinstance(qty, (int, float)) or isinstance(qty, bool) or qty <= 0:
             raise ValueError(

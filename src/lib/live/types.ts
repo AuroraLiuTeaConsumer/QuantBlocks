@@ -22,6 +22,8 @@ export interface MarketSpec {
 }
 
 export interface VenuePosition {
+  /** Gross marked exposure in the account outside the requested symbol. */
+  otherGrossNotional?: number;
   /** Signed base-asset quantity: positive long, negative short, 0 flat. */
   qty: number;
   entryPrice: number | null;

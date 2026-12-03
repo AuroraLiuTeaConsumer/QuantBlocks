@@ -65,7 +65,7 @@ const CATEGORIES: Category[] = [
     colorVar: "var(--green)",
     colorBgVar: "var(--green-bg)",
     nodes: [
-      { type: "open_position", label: "Open Position", desc: "Enter long/short", defaultData: { side: "long", qtyType: "fixed", qty: 0.01 }, icon: "▶" },
+      { type: "open_position", label: "Open Position", desc: "Enter long/short", defaultData: { side: "long", qtyType: "fullEquity" }, icon: "▶" },
       { type: "close_position", label: "Close Position", desc: "Exit trade", defaultData: {}, icon: "■" },
       { type: "set_risk", label: "Set Risk", desc: "SL / TP %", defaultData: {}, icon: "%" },
     ],

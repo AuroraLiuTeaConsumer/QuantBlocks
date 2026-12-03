@@ -212,7 +212,7 @@ async function computeTarget(ctx: Ctx, actual: number, mark: number, equity: num
     hardStopPct: s.hardStopPct,
   };
   let target = targetFromEngine(projected, Math.floor(s.armedAt.getTime() / 1000), s.qtyMultiplier);
-  target = capTarget(target, mark, equity, limits);
+  target = capTarget(target, mark, Math.min(equity, s.allocationUsd), limits);
   if (target.note) await noteOnce(ctx, "target-note", target.note);
 
   // Exchange and strategy prices should agree; if not, only allow reducing.
@@ -401,7 +401,7 @@ export async function runCycle(sessionId: string, deps: CycleDeps): Promise<Cycl
   }
 
   // 5 + 6. Target and orders
-  const target = await computeTarget(ctx, pos.qty, mark, account.equity);
+  const target = await computeTarget(ctx, pos.qty, mark, account.equity - (pos.otherGrossNotional ?? 0));
   const ordersPlaced = await sendOrders(ctx, pos.qty, target, mark);
   if (ordersPlaced > 0) pos = await deps.venue.getPosition(ctx.s.venueSymbol);
 

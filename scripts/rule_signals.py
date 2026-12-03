@@ -60,7 +60,23 @@ def evaluate(program, bars, indicators, previous):
             node = program["nodes"][key]
             data = node["data"]
             if node["type"] == "open_position":
-                action = dict(type="OPEN", side=data.get("side", "long"), qty=data.get("qty", 1))
+                action = dict(type="OPEN", side=data.get("side", "long"))
+                if data.get("qtyType") == "fullEquity":
+                    action["qtyType"] = "fullEquity"
+                    if "allocationUnit" in data:
+                        edge = next(e for e in node["inputs"] if e.get("targetHandle") == "allocation")
+                        field = edge.get("sourceHandle")
+                        ref = edge["sourceId"] if not field or field == "out" else edge["sourceId"] + ":" + field
+                        value = values.get(ref)
+                        if value is None or value <= 0:
+                            continue
+                        action["equityFraction"] = min(1, value / (100 if data["allocationUnit"] == "percent" else 1))
+                    elif "equityFraction" in data:
+                        action["equityFraction"] = data["equityFraction"]
+                elif data.get("qtyType") == "stopRisk":
+                    action.update(qtyType="stopRisk", riskBudgetPct=data["riskBudgetPct"])
+                elif "qty" in data:
+                    action["qty"] = data["qty"]
                 plan = data.get("stagedExit")
                 if plan:
                     levels = {}

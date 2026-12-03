@@ -79,6 +79,29 @@ async function main() {
       finally { await clearFault(); }
     };
 
+    await test("paper sizes full equity at the fill, rejects an unfunded BTC and preserves a fixed fraction", async () => {
+      const price = 60_000;
+      const bar = { ...bars[0], open: price, high: price, low: price, close: price };
+      for (const qty of [undefined, 1, 0.05]) {
+        const state = createInitialState(10_000);
+        state.pendingActions = [{ type: "OPEN", side: "long", ...(qty === undefined ? { qtyType: "fullEquity" } : { qty }), sourceNodeId: "capital-check" }];
+        const row = await db.paperSession.create({ data: { strategyId: strategy.id, status: "running",
+          engineState: JSON.parse(JSON.stringify(state)) as Prisma.InputJsonValue } });
+        await advanceSession(row.id, [bar]);
+        const saved = await snapshot(row.id);
+        const expected = qty === 1 ? 0 : qty ?? 10_000 / price;
+        assert.equal(saved.trades.length, expected ? 1 : 0);
+        if (qty === undefined) {
+          // Prisma's JSON transport can round the last decimal of a repeating fraction.
+          assert.ok(Math.abs(saved.positionQty * price - 10_000) < 1e-9);
+          assert.ok(Math.abs(saved.trades[0].qty * price - 10_000) < 1e-9);
+        } else {
+          assert.equal(saved.positionQty, expected);
+          if (expected) assert.equal(saved.trades[0].qty, expected);
+        }
+      }
+    });
+
     await test("12 concurrent advances of identical bars produce exactly one fill", async () => {
       for (let round = 0; round < 5; round++) {
         const s = await session();

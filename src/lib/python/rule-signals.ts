@@ -19,13 +19,13 @@ export async function ruleSignals(
   state: EngineState = createInitialState(),
   previousMs?: number,
 ) {
-  // Custom indicators can hold a full volume profile. Bound per-bar state
-  // snapshots in each Python job while carrying its final state across batches.
-  if (bars.length > 128 && graph.nodes.some(n => n.type === "indicator" && n.data.customDefinition)) {
+  // Keep Python inputs bounded. Only the last indicator state crosses each batch boundary.
+  const batchSize = 1024;
+  if (bars.length > batchSize && graph.nodes.some(n => n.type === "indicator" && n.data.customDefinition)) {
     const actions: Action[][] = [], rows: Record<string, number | null>[] = [];
     let cursor = state, prev = previousMs;
-    for (let i = 0; i < bars.length; i += 128) {
-      const slice = bars.slice(i, i + 128);
+    for (let i = 0; i < bars.length; i += batchSize) {
+      const slice = bars.slice(i, i + batchSize);
       const part = await evaluateBatch(graph, slice, timeframeMs, cursor, prev);
       actions.push(...part.actions);
       rows.push(...part.rows);
@@ -43,7 +43,10 @@ async function evaluateBatch(
   const compiled = compileGraph(graph);
   if (!compiled.ok) throw new Error(compiled.errors.map((e) => e.message).join("; "));
   const indicators = structuredClone(state.indicators);
-  const custom = await prepareCustomGraph(graph, bars, indicators.generic, timeframeMs, previousMs);
+  const custom = await prepareCustomGraph(graph, bars, indicators.generic, timeframeMs, previousMs, true);
+  for (const [id, snapshots] of Object.entries(custom.states)) {
+    indicators.generic[id] = snapshots[Date.parse(bars[bars.length - 1].time) / 1000];
+  }
   const nodes = graph.nodes.filter((n) => n.type === "rsi" || n.type === "indicator");
   const rows = bars.map((b) => {
     const values: Record<string, number | null> = {};
@@ -60,7 +63,6 @@ async function evaluateBatch(
         const data = node.data;
         if (data.customDefinition) {
           const fields = custom.values[node.id][bar.timeSec];
-          indicators.generic[node.id] = custom.states[node.id][bar.timeSec];
           for (const [field, v] of Object.entries(fields)) values[node.id + ":" + field] = v;
           values[node.id] = fields[data.customDefinition.outputs[0]] ?? null;
         } else {

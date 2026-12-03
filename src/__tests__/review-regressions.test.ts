@@ -69,3 +69,63 @@ it("transports volume and rejects messages that would silently zero it", () => {
   expect(decodeCandleMsg(encodeCandleMsg(message))?.volume).toBe(42);
   expect(decodeCandleMsg(JSON.stringify({ ...message, v: 1, volume: undefined }))).toBeNull();
 });
+
+describe("unleveraged fills", () => {
+  const bar = { timeSec: 1, open: 60_000, high: 60_000, low: 60_000, close: 60_000 };
+  it.each(["long", "short"] as const)("checks the fill price and preserves affordable %s quantities", side => {
+    for (const [qty, expected] of [[1, null], [0.05, 0.05], [1 / 6, null]] as const) {
+      const state = createInitialState(10_000);
+      state.pendingActions = [{ type: "OPEN", side, qty, sourceNodeId: "test" }];
+      const result = stepSignals(bar, state, [], { feeBps: 5, slippageBps: 10 });
+      expect(result.state.position?.qty ?? null).toBe(expected);
+      expect(result.events).toHaveLength(expected === null ? 0 : 1);
+    }
+  });
+  it.each(["long", "short"] as const)("sizes a full-equity %s at the next open after costs", side => {
+    const state = createInitialState(10_000);
+    state.realizedPnl = 1_000;
+    state.accountCosts = 200;
+    state.pendingActions = [{ type: "OPEN", side, qtyType: "fullEquity", sourceNodeId: "test" }];
+    const result = stepSignals(bar, state, [], { feeBps: 5, slippageBps: 10 });
+    const fill = bar.open * (side === "long" ? 1.001 : 0.999);
+    const unitCost = bar.open + Math.abs(fill - bar.open) + fill * 0.0005;
+    const qty = result.state.position!.qty;
+    expect(qty * unitCost).toBeCloseTo(10_800, 8);
+    expect(qty * unitCost).toBeLessThanOrEqual(10_800 + 1e-10);
+  });
+  it.each(["long", "short"] as const)("sizes a %s using 5% of equity against a 10% stop", side => {
+    const candle = { timeSec: 1, open: 100, high: 100, low: 100, close: 100 };
+    for (const feeBps of [0, 5]) {
+      const opts = { feeBps, slippageBps: feeBps ? 2 : 0 };
+      const state = createInitialState(10_000);
+      state.pendingActions = [
+        { type: "SET_RISK", slPct: 10, sourceNodeId: "stop" },
+        { type: "OPEN", side, qtyType: "stopRisk", riskBudgetPct: 5, sourceNodeId: "entry" },
+      ];
+      const opened = stepSignals(candle, state, [], opts).state;
+      const position = opened.position!;
+      if (!feeBps) expect(position.qty * position.entryPrice).toBeCloseTo(5000, 8);
+      else expect(position.qty * position.entryPrice).toBeLessThan(5000);
+      const exit = stepSignals({ ...candle, timeSec: 2, low: 85, high: 115 }, opened, [], opts).state;
+      expect(exit.position).toBeNull();
+      expect(exit.equity - (exit.accountCosts ?? 0)).toBeCloseTo(9500, 3);
+    }
+  });
+
+  it("recomputes risk from settled equity and caps exposure when the stop is narrow", () => {
+    const state = createInitialState(10_000);
+    state.realizedPnl = -2_000;
+    state.pendingActions = [{ type: "OPEN", side: "long", qtyType: "stopRisk", riskBudgetPct: 5, sourceNodeId: "entry" }];
+    expect(stepSignals(bar, state, []).state.position).toBeNull();
+    state.risk.slPct = 10;
+    expect(stepSignals(bar, state, []).state.position!.qty * bar.open).toBeCloseTo(4000, 8);
+    state.risk.slPct = 1;
+    expect(stepSignals(bar, state, []).state.position!.qty * bar.open).toBeCloseTo(8000, 8);
+  });
+  it("checks stop-distance sizing after calculating the requested amount", () => {
+    const state = createInitialState(10_000);
+    state.pendingActions = [{ type: "OPEN", side: "long", qty: 1, sourceNodeId: "test",
+      stagedExit: { stop: 59999, first: 60100, final: 60200, firstFraction: 0.5, moveToBreakeven: false, riskCash: 50 } }];
+    expect(stepSignals(bar, state, []).state.position).toBeNull();
+  });
+});

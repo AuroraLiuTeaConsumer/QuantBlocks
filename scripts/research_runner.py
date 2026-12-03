@@ -24,7 +24,7 @@ def main():
         with contextlib.redirect_stdout(captured):
             indicator = calculator(payload.get('indicators', []))
             if payload['mode'] == 'graph':
-                result = {d['id']: indicator(d['id'], payload['bars'], initial_state=payload.get('states', {}).get(d['id'], {}), with_states=True) for d in payload['indicators']}
+                result = {d['id']: indicator(d['id'], payload['bars'], initial_state=payload.get('states', {}).get(d['id'], {}), with_states=not payload.get('finalStateOnly'), final_state_only=payload.get('finalStateOnly', False)) for d in payload['indicators']}
             elif payload['mode'] == 'indicators':
                 result = {d['id']: indicator(d['id'], payload['bars']) for d in payload['indicators']}
             else:

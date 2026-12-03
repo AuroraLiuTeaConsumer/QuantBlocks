@@ -8,6 +8,26 @@ type Pt = { t: number; v: number };
 
 const W = 600;
 
+// Keep each column's extrema in time order, including the boundary points.
+function displayPoints(points: Pt[], x: (time: number) => number): Pt[] {
+  if (points.length <= 4 * W) return points;
+  const result: Pt[] = [];
+  for (let first = 0; first < points.length;) {
+    const column = Math.floor(x(points[first].t));
+    let low = first, high = first, next = first + 1;
+    while (next < points.length && Math.floor(x(points[next].t)) === column) {
+      if (points[next].v < points[low].v) low = next;
+      if (points[next].v > points[high].v) high = next;
+      next++;
+    }
+    for (const index of new Set([first, Math.min(low, high), Math.max(low, high), next - 1])) {
+      result.push(points[index]);
+    }
+    first = next;
+  }
+  return result;
+}
+
 /**
  * Equity curve with the out-of-sample window shaded, plus drawdown and an
  * optional benchmark. Pure SVG so it scales with the panel.
@@ -41,23 +61,24 @@ export function EquitySplitChart({
       .map((b) => ({ t: b.time * 1000, v: b.value }))
       .filter((b) => b.t >= t0 && b.t <= t1);
     const benchScaled = bench.length > 1 ? bench.map((b) => ({ t: b.t, v: (b.v / bench[0].v) * start })) : [];
-    const all = [...pts.map((p) => p.v), ...benchScaled.map((b) => b.v)];
-    const lo = Math.min(...all);
-    const hi = Math.max(...all);
+    let lo = start, hi = start;
+    for (const series of [pts, benchScaled]) {
+      for (const p of series) {
+        lo = Math.min(lo, p.v);
+        hi = Math.max(hi, p.v);
+      }
+    }
     const span = hi - lo || 1;
     const x = (t: number) => ((t - t0) / (t1 - t0 || 1)) * W;
     const y = (v: number) => H - 6 - ((v - lo) / span) * (H - 12);
-    const path = (xs: Pt[]) => xs.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join("");
+    const path = (xs: Pt[], scale = y) => displayPoints(xs, x)
+      .map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${scale(p.v).toFixed(1)}`).join("");
     let peak = -Infinity;
-    let dd = `M0 ${H}`;
-    let maxDdFrac = 0;
-    for (const p of pts) {
+    const drawdowns = pts.map(p => {
       peak = Math.max(peak, p.v);
-      const frac = peak > 0 ? (peak - p.v) / peak : 0;
-      maxDdFrac = Math.max(maxDdFrac, frac);
-      dd += `L${x(p.t).toFixed(1)} ${(H - Math.min(0.35, frac) * H).toFixed(1)}`;
-    }
-    dd += `L${W} ${H}Z`;
+      return {t: p.t, v: peak > 0 ? (peak - p.v) / peak : 0};
+    });
+    const dd = path(drawdowns, v => H - Math.min(0.35, v) * H) + `L${W} ${H}L0 ${H}Z`;
     const split = splitTime ? new Date(splitTime).getTime() : NaN;
     const splitX = Number.isFinite(split) && split > t0 && split < t1 ? x(split) : null;
     return {

@@ -313,7 +313,8 @@ export function useBacktestRun({
   const [runStartedAt, setRunStartedAt] = useState<string | null>(null);
   const indicatorsRequestRef = useRef(0);
 
-  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const polledIdRef = useRef<string | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const strategyIdRef = useRef(strategyId);
   const strategyTimeframeRef = useRef(strategyTimeframe);
@@ -332,8 +333,9 @@ export function useBacktestRun({
   strategyTimeframeRef.current = strategyTimeframe;
 
   const stopPolling = useCallback(() => {
+    polledIdRef.current = null;
     if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
+      clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
     }
   }, []);
@@ -544,16 +546,27 @@ export function useBacktestRun({
     [fetchTrades, fetchBars, fetchIndicators]
   );
 
+  const pendingKey = `qb:pendingBacktest:${strategyId}:${strategyTimeframe}`;
   const pollRun = useCallback(
     async (rid: string) => {
-      const res = await fetch(`/api/backtests/${rid}`);
-      if (!res.ok || !mountedRef.current) return;
-      const run = (await res.json()) as BacktestRun;
+      const res = await fetch(`/api/backtests/${rid}`).catch(() => null);
+      if (!res || !mountedRef.current || polledIdRef.current !== rid) return;
+      if (res.status === 404) {
+        stopPolling();
+        sessionStorage.removeItem(pendingKey);
+        setError("Backtest run not found");
+        setStatus("error");
+        return;
+      }
+      if (!res.ok) return;
+      const run: BacktestRun | null = await res.json().catch(() => null);
+      if (!run || polledIdRef.current !== rid) return;
       const isDone =
         run.status === "finished" ||
         run.status === "completed" ||
         run.status === "success";
       const isFail = run.status === "error" || run.status === "failed";
+      if (isDone || isFail) sessionStorage.removeItem(pendingKey);
       if (isDone) {
         stopPolling();
         if (!mountedRef.current) return;
@@ -580,21 +593,27 @@ export function useBacktestRun({
         }
       }
     },
-    [stopPolling, handleRunComplete]
+    [stopPolling, handleRunComplete, pendingKey]
   );
 
   const startPolling = useCallback(
     (rid: string) => {
       stopPolling();
-      pollTimerRef.current = setInterval(() => pollRun(rid), POLL_INTERVAL_MS);
-      pollRun(rid);
+      polledIdRef.current = rid;
+      const tick = async () => {
+        await pollRun(rid);
+        if (polledIdRef.current === rid) {
+          pollTimerRef.current = setTimeout(tick, POLL_INTERVAL_MS);
+        }
+      };
+      void tick();
     },
     [stopPolling, pollRun]
   );
 
   function getRunOptions(){
     const end = toDate ? new Date(toDate) : null;
-    if(end)end.setDate(end.getDate()+1);
+    if(end)end.setUTCDate(end.getUTCDate()+1);
     return {slippageBps:parseSlippage(slippageBps),trainFraction,
       ...(fromDate && {startTime:new Date(fromDate).toISOString()}),...(end && {endTime:end.toISOString()})};
   }
@@ -626,10 +645,10 @@ export function useBacktestRun({
       saveSlippage(strategyId, String(parseSlippage(slippageBps)));
       const res = await fetch(`/api/strategies/${strategyId}/backtests`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Prefer: "respond-async" },
         body: JSON.stringify(body),
       });
-      const data = (await res.json()) as BacktestRun & {
+      const data = (await res.json().catch(() => ({ error: res.status === 504 ? "The backtest request timed out." : `HTTP ${res.status} ${res.statusText}` }))) as BacktestRun & {
         error?: string;
         details?: unknown;
       };
@@ -667,6 +686,7 @@ export function useBacktestRun({
         handleRunComplete(run, rid);
         return;
       }
+      sessionStorage.setItem(pendingKey, rid);
       startPolling(rid);
     } catch (err) {
       if (mountedRef.current) {
@@ -695,8 +715,18 @@ export function useBacktestRun({
     [indicators, activeIndicatorIds],
   );
 
-  // workspace: restore the strategy's latest completed run on mount so the
-  // results panels are populated without re-running the backtest.
+  // Resume a manual run after refresh before restoring an older completed run.
+  useEffect(() => {
+    const pending = sessionStorage.getItem(pendingKey);
+    if (!pending) return;
+    runStrategyIdRef.current = strategyId;
+    runStrategyTimeframeRef.current = strategyTimeframe;
+    setRunId(pending);
+    setStatus("running");
+    startPolling(pending);
+    return stopPolling;
+  }, [pendingKey, strategyId, strategyTimeframe, startPolling, stopPolling]);
+
   const restoredRef = useRef<string | null>(null);
   useEffect(() => {
     const latest = latestBacktest;

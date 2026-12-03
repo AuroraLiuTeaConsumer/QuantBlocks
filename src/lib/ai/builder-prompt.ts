@@ -32,8 +32,10 @@ exitConditions: StrategyDraftCondition[]
 riskRules?: {
   stopLoss?: { type: "pct" | "candle_low" | "atr", value?: number }
   takeProfit?: { type: "pct" | "rr_ratio" | "atr", value?: number }
-  fixedQuantity?: number  // Explicit positive quantity in instrument units, e.g. 0.05 BTC -> 0.05
-  positionSizePct?: number
+  fixedQuantity?: number  // Omit for full available equity, the default. Explicit positive quantity in instrument units, e.g. 0.05 BTC -> 0.05
+  positionSizePct?: number  // Fixed percentage of available equity, 0 < percent <= 100
+  // For sizing by stop distance use positionSizing {kind:"stopRisk",riskPct:equity risk percent,stopPct:price stop percent} and stopLoss {type:"pct",value:stopPct}.
+  positionSizing?: {kind:"indicator",indicator:string,params?:object,output?:string,unit:"percent"|"fraction"} // Numeric output at the entry signal close
 }
 filters: StrategyDraftFilter[]
 assumptions: string[]     // things you assumed on the user's behalf — always label these

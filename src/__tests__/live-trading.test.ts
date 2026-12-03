@@ -83,6 +83,7 @@ describe("planner", () => {
   it("rounds down to the step without float residue", () => {
     expect(roundDownToStep(0.12345, 0.001)).toBe(0.123);
     expect(roundDownToStep(0.3, 0.1)).toBe(0.3);
+    expect(roundDownToStep(0.29, 0.25)).toBe(0.25);
   });
   it("flips with a reduce-only close followed by an open", () => {
     expect(planOrders(0.5, -0.3, spec, 100)).toEqual([
@@ -100,8 +101,8 @@ describe("planner", () => {
   });
   it("caps by notional and by leverage", () => {
     const limits = { maxNotionalUsd: 1_000, maxLeverage: 2, maxSlippageBps: 50, hardStopPct: null };
-    expect(capTarget({ qty: -50, note: null }, 100, 10_000, limits).qty).toBe(-10);
-    expect(capTarget({ qty: 50, note: null }, 100, 300, limits).qty).toBe(6);
+    expect(capTarget({ qty: -50, note: null }, 100, 10_000, limits).qty).toBeCloseTo(-1000 / 100.5);
+    expect(capTarget({ qty: 50, note: null }, 100, 300, limits).qty).toBeCloseTo(300 / 100.5);
   });
   it("treats signals as current only up to the next bar close plus grace", () => {
     const cursor = Date.parse("2026-12-04T09:00:00Z");
@@ -201,7 +202,15 @@ describe("executor", () => {
   it("caps the target at max notional", async () => {
     setup({ maxNotionalUsd: 20 }, openLong(0.5));
     await cycle();
-    expect(venue.position.qty).toBe(0.2);
+    expect(venue.position.qty).toBe(0.199); // Rounded down at the worst permitted IOC price.
+  });
+
+  it("reserves capital already used by other account positions", async () => {
+    setup({}, openLong(1));
+    venue.equity = 10_000;
+    venue.position.otherGrossNotional = 9_950;
+    await cycle();
+    expect(venue.position.qty).toBe(0.497);
   });
 
   it("flattens and halts at the daily loss limit", async () => {

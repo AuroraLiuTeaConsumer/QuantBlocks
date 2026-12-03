@@ -54,6 +54,23 @@ export function graphToStrategyDraft(graph: StrategyGraph): StrategyDraft {
     riskRules = { fixedQuantity: quantity };
   }
 
+  const entry = openNodes[0];
+  if (entry?.data.qtyType === "stopRisk" && entry.data.riskBudgetPct && openNodes.every(n => n.data.riskBudgetPct === entry.data.riskBudgetPct))
+    riskRules = {positionSizing:{kind:"stopRisk",riskPct:entry.data.riskBudgetPct}};
+  const edgeFor = (id: string) => incomingEdges.get(id)?.find(e => e.targetHandle === "allocation");
+  if (entry?.data.equityFraction && openNodes.every(n => n.data.equityFraction === entry.data.equityFraction)) {
+    riskRules = { positionSizePct: entry.data.equityFraction * 100 };
+  }
+  const edge = entry && edgeFor(entry.id);
+  const source = edge && nodeMap.get(edge.source);
+  if (edge && source?.type === "indicator" && entry.data.allocationUnit && openNodes.every(n => {
+    const input = edgeFor(n.id);
+    return input?.source === source.id && input.sourceHandle === edge.sourceHandle && n.data.allocationUnit === entry.data.allocationUnit;
+  })) {
+    riskRules = { positionSizing: { kind: "indicator", indicator: source.data.indicatorId, params: source.data.params,
+      output: edge.sourceHandle ?? undefined, unit: entry.data.allocationUnit } };
+  }
+
   for (const node of graph.nodes) {
     if (node.type === "open_position") {
       const data = node.data as { side: "long" | "short" };
@@ -63,8 +80,9 @@ export function graphToStrategyDraft(graph: StrategyGraph): StrategyDraft {
           ? "both"
           : direction;
 
-      for (const srcId of reverseAdj.get(node.id) ?? []) {
-        collectConditions(srcId, nodeMap, reverseAdj, incomingEdges, entryConditions, entryVisited, warnings);
+      for (const input of incomingEdges.get(node.id) ?? []) {
+        if (input.targetHandle === "allocation") continue;
+        collectConditions(input.source, nodeMap, reverseAdj, incomingEdges, entryConditions, entryVisited, warnings);
       }
     }
 

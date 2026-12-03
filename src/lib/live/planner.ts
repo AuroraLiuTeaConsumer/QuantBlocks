@@ -33,8 +33,8 @@ export function sign(x: number): -1 | 0 | 1 {
 export function roundDownToStep(qty: number, step: number): number {
   if (!(step > 0)) return qty;
   const units = Math.floor(qty / step + 1e-9);
-  const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
-  return Number((units * step).toFixed(Math.min(decimals, 12)));
+  const rounded = Number((units * step).toPrecision(15));
+  return rounded <= qty ? rounded : Number(((units - 1) * step).toPrecision(15));
 }
 
 /**
@@ -59,11 +59,13 @@ export function targetFromEngine(
 export function capTarget(target: Target, mark: number, equity: number, limits: Limits): Target {
   const s = sign(target.qty);
   if (s === 0) return target;
-  const byNotional = limits.maxNotionalUsd / mark;
-  const byLeverage = equity > 0 ? (equity * limits.maxLeverage) / mark : 0;
+  const worstPrice = mark * (1 + limits.maxSlippageBps / 10_000);
+  const byNotional = limits.maxNotionalUsd / worstPrice;
+  const leverage = Math.min(1, limits.maxLeverage);
+  const byLeverage = equity > 0 ? equity * leverage / worstPrice : 0;
   const cap = Math.min(byNotional, byLeverage);
   if (Math.abs(target.qty) <= cap) return target;
-  const which = byNotional <= byLeverage ? `max notional $${limits.maxNotionalUsd}` : `max leverage ${limits.maxLeverage}x`;
+  const which = byNotional <= byLeverage ? `max notional $${limits.maxNotionalUsd}` : `max leverage ${leverage}x`;
   return { qty: s * cap, note: `Target ${Math.abs(target.qty)} capped to ${cap.toPrecision(6)} by ${which}.` };
 }
 

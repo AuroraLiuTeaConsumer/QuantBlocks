@@ -1,3 +1,4 @@
+import { applyPositionSizing, positionSizingSchema } from "./position-sizing";
 import { stagedEntrySchema, stagedEntryGraph } from "./staged-entry";
 import {accountRulesSchema,type AccountRules} from "../strategy/account-rules";
 import { sourceEditsSchema, patchImplementation } from "./saved-implementation";
@@ -7,7 +8,7 @@ import { z } from "zod";
 import { INSTRUMENT_MAP, TIMEFRAMES } from "../market-data/types";
 import { graphToStrategyDraft } from "./graph-to-draft";
 import { StrategyGraphSchema } from "../strategy/graphTypes";
-import { graphToPython } from "../strategy/python-source";
+import { graphToPython, pythonToGraph } from "../strategy/python-source";
 import { validateGraph } from "../strategy/validator";
 import { draftToCustomGraph } from "./custom-graph";
 import { normalizeDraft, mergeDraftUpdate, isDraftReady } from "./ai-builder-state";
@@ -130,6 +131,7 @@ export const builderReply = z.object({
   portfolioDraft: customPortfolioSchema.nullish(),
   sourceEdits: sourceEditsSchema.optional(),
   stagedEntry: stagedEntrySchema.optional(),
+  positionSizing: positionSizingSchema.optional(),
   portfolioCode: z.string().max(50000).optional(),
 });
 export type Reply = z.infer<typeof builderReply>;
@@ -175,11 +177,13 @@ export function currentDraft(s: Strategy, previous?: TurnState) {
   };
 }
 export function updateDraft(draft: StrategyDraft, reply: Reply, selection: Selection) {
-  return {
-    ...mergeDraftUpdate(draft, reply.draftUpdate ?? {}),
-    symbol: selection.instrument,
-    timeframe: selection.timeframe,
-  };
+  const next = mergeDraftUpdate(draft, reply.draftUpdate ?? {});
+  if (reply.positionSizing) {
+    const { fixedQuantity, positionSizePct, ...risk } = next.riskRules ?? {};
+    next.riskRules = { ...risk, positionSizing: reply.positionSizing,
+      ...(reply.positionSizing.kind === "stopRisk" && reply.positionSizing.stopPct != null && {stopLoss:{type:"pct",value:reply.positionSizing.stopPct}}) };
+  }
+  return { ...next, symbol: selection.instrument, timeframe: selection.timeframe };
 }
 export async function executablePatch(
   s: Strategy,
@@ -189,7 +193,8 @@ export async function executablePatch(
   revising = false,
 ) {
   if (reply.action !== "build") return null;
-  if (reply.sourceEdits) return patchImplementation(s, selection, reply.sourceEdits);
+  const sourcePatch = reply.sourceEdits ? await patchImplementation(s, selection, reply.sourceEdits) : undefined;
+  if (sourcePatch && !reply.positionSizing) return sourcePatch;
   if (s.language === "cross_market") {
     const universe = selection.universe!;
     let kind = s.crossMarketKind,
@@ -245,15 +250,39 @@ export async function executablePatch(
     };
   }
   const settings = { instrument: selection.instrument, timeframe: selection.timeframe };
+  const update = reply.draftUpdate ?? {};
+  const riskDelta = z.object({
+    positionSizePct: z.number().positive().max(100).optional(), fixedQuantity: z.number().positive().optional(),
+  }).strict().safeParse(update.riskRules);
+  const legacySizing = riskDelta.success && Object.keys(update).every(k => k === "riskRules") &&
+    !(riskDelta.data.positionSizePct && riskDelta.data.fixedQuantity) && riskDelta.data;
+  const sizing = reply.positionSizing ?? (!revising ? draft.riskRules?.positionSizing : undefined) ?? (legacySizing && legacySizing.positionSizePct != null
+    ? { kind: "percent" as const, percent: legacySizing.positionSizePct }
+    : legacySizing && legacySizing.fixedQuantity != null ? { kind: "fixed" as const, qty: legacySizing.fixedQuantity } : undefined);
+  async function sizedGraph(graph: ReturnType<typeof StrategyGraphSchema.parse>, applySizing = true) {
+    if (sizing && applySizing) applyPositionSizing(graph, sizing, sizing.kind === "indicator" ? await aiCustomIndicators(s.id) : []);
+    const checked = validateGraph(graph);
+    if (!checked.valid) throw Error(checked.errors.map(e => e.message).join(" "));
+    return { ...settings, language: revising ? s.language : "python", ...graph, pythonCode: graphToPython(graph) };
+  }
+  if (revising && sizing) {
+    const stopUpdate = z.object({stopLoss:z.object({type:z.literal("pct"),value:z.number()})}).strict().safeParse(update.riskRules);
+    const matchingStop = sizing.kind === "stopRisk" && stopUpdate.success && sizing.stopPct === stopUpdate.data.stopLoss.value;
+    if (!sourcePatch && (Object.keys(update).some(k => k !== "riskRules") || (update.riskRules && !riskDelta.success && !matchingStop)))
+      throw Error("Supply source edits for changes outside position sizing.");
+    const source = sourcePatch && "pythonCode" in sourcePatch ? sourcePatch.pythonCode : s.pythonCode;
+    const graph = s.language === "graph" && !sourcePatch ? StrategyGraphSchema.parse({nodes:s.nodes,edges:s.edges})
+      : typeof source === "string" ? pythonToGraph(source) : null;
+    if (!graph) throw Error("For a Python signal function, edit its opening signal to return equity_fraction.");
+    return sizedGraph(graph);
+  }
   if (reply.stagedEntry) {
     if (revising) throw Error("Use source edits to revise an existing strategy.");
     const plan = reply.stagedEntry;
     if (draft.direction === "both" && (!plan.long || !plan.short))
       throw Error("Both long and short entry rules are required.");
     const graph = stagedEntryGraph(plan, await aiCustomIndicators(s.id));
-    const checked = validateGraph(graph);
-    if (!checked.valid) throw Error(checked.errors.map(e => e.message).join(" "));
-    return { ...settings, language: "python", ...graph, pythonCode: graphToPython(graph) };
+    return sizedGraph(graph);
   }
   const rulesUpdated = Object.keys(reply.draftUpdate ?? {}).some((k) =>
     [
@@ -279,7 +308,7 @@ export async function executablePatch(
   if (!isDraftReady(draft)) return null;
   const validation = validateStrategyDraft(draft);
   if (!validation.valid) throw Error(validation.errors.join(" "));
-  if (draft.filters.length || draft.riskRules?.positionSizePct != null)
+  if (draft.filters.length)
     throw Error(
       "The selected sizing or filter cannot be implemented exactly by this strategy compiler.",
     );
@@ -288,9 +317,7 @@ export async function executablePatch(
     await aiCustomIndicators(s.id),
   );
   if (warnings.length) throw Error(warnings.join(" "));
-  const checked = validateGraph(graph);
-  if (!checked.valid) throw Error(checked.errors.map((e) => e.message).join(" "));
-  return { ...settings, language: "python", ...graph, pythonCode: graphToPython(graph) };
+  return sizedGraph(graph, !draft.riskRules?.positionSizing);
 }
 export function materiallyChanges(s: Strategy, patch: Record<string, unknown>) {
   return Object.entries(patch).some(([k, v]) => !isDeepStrictEqual(s[k as keyof Strategy], v));

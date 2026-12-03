@@ -96,7 +96,7 @@ export const armInput = z
     qtyMultiplier: z.number().positive().max(1_000).default(1),
     allocationUsd: z.number().positive(),
     maxNotionalUsd: z.number().positive(),
-    maxLeverage: z.number().positive().max(50),
+    maxLeverage: z.number().positive().max(1),
     maxDailyLossPct: z.number().positive().max(100),
     hardStopPct: z.number().positive().max(50).nullable().default(null),
     maxSlippageBps: z.number().int().min(1).max(500).default(50),

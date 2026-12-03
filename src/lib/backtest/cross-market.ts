@@ -551,6 +551,10 @@ export function runCrossMarketBacktest(
       ...Object.keys(targetWeights),
     ]);
 
+    // Unquoted holdings still consume collateral. Scale the tradable targets together
+    // so long and short legs cannot finance each other through their signed weights.
+    let frozenGross = 0;
+    const orders: { symbol: string; openPrice: number; currentQty: number; targetQty: number }[] = [];
     // Postgres JSONB can reorder checkpoint keys between paper polls.
     for (const symbol of [...touched].sort()) {
       const openPrice = panel.series[symbol]?.bars[i]?.open ?? null;
@@ -563,6 +567,7 @@ export function runCrossMarketBacktest(
         if (targetWeight !== 0) skipped.push(symbol);
         const held = positions[symbol] ?? 0;
         if (held !== 0 && lastMark[symbol] != null && equityAtOpen > 0) {
+          frozenGross += Math.abs(held * lastMark[symbol]);
           filledWeights[symbol] = round6((held * lastMark[symbol]) / equityAtOpen);
         }
         continue;
@@ -572,7 +577,37 @@ export function runCrossMarketBacktest(
       let targetQty =
         equityAtOpen > 0 ? (targetWeight * equityAtOpen) / openPrice : 0;
       if(blockEntry)targetQty=Math.sign(currentQty)===Math.sign(targetQty)?Math.sign(currentQty)*Math.min(Math.abs(currentQty),Math.abs(targetQty)):0;
-      const deltaQty = targetQty - currentQty;
+      orders.push({ symbol, openPrice, currentQty, targetQty });
+    }
+
+    function requiredCapital(scale: number) {
+      let total = frozenGross;
+      for (const { openPrice, currentQty, targetQty } of orders) {
+        const qty = targetQty * scale;
+        const delta = qty - currentQty;
+        const fill = openPrice * (1 + Math.sign(delta) * slipRate);
+        total += Math.abs(qty * openPrice) + Math.abs(delta) * (openPrice * slipRate + fill * feeRate);
+      }
+      return total;
+    }
+
+    let scale = 1;
+    if (requiredCapital(1) > equityAtOpen) {
+      // Turnover costs depend on the target, including when an existing position flips.
+      let low = 0;
+      let high = 1;
+      for (let iteration = 0; iteration < 48; iteration++) {
+        const mid = (low + high) / 2;
+        if (requiredCapital(mid) <= equityAtOpen) low = mid;
+        else high = mid;
+      }
+      scale = low;
+    }
+    const exposureChange = (order: typeof orders[number]) =>
+      (Math.abs(order.targetQty * scale) - Math.abs(order.currentQty)) * order.openPrice;
+    orders.sort((a, b) => exposureChange(a) - exposureChange(b));
+    for (const { symbol, openPrice, currentQty, targetQty } of orders) {
+      const deltaQty = targetQty * scale - currentQty;
 
       if (Math.abs(deltaQty * openPrice) > 1e-9) {
         const fillPrice = openPrice * (1 + (deltaQty > 0 ? slipRate : -slipRate));

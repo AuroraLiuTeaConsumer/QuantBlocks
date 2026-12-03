@@ -210,6 +210,7 @@ function simulate(
     const candle = scored[i];
     const bar = candleToBar(candle);
     const result = advance(bar, state, warmupBars + i);
+    for (const reason of result.rejectedEntries ?? []) debugEvents.push(candle.time + " " + reason);
     if(result.state.accountHalted && !state.accountHalted)debugEvents.push("Account risk halt at "+candle.time);
     state = result.state;
 

@@ -12,6 +12,10 @@ import type {
 } from "../types";
 import { TIMEFRAME_MS } from "../types";
 
+// Requests for overlapping windows must detect gaps after the preceding
+// import commits. Different markets and timeframes can still load in parallel.
+const activeImports = new Map<string, Promise<IngestionResult>>();
+
 const PAGE_SIZE = 1_000; // candles per CCXT request
 const MAX_RETRIES = 3;
 
@@ -40,6 +44,18 @@ export class HistoricalDataIngestionService {
     spec: IngestionJobSpec,
     onProgress?: LogFn,
   ): Promise<IngestionResult> {
+    const key = JSON.stringify([spec.exchange, spec.symbol, spec.timeframe]);
+    const previous = activeImports.get(key);
+    const run = (previous ?? Promise.resolve()).catch(() => {}).then(() => this.fillGaps(spec, onProgress));
+    activeImports.set(key, run);
+    try {
+      return await run;
+    } finally {
+      if (activeImports.get(key) === run) activeImports.delete(key);
+    }
+  }
+
+  private async fillGaps(spec: IngestionJobSpec, onProgress?: LogFn): Promise<IngestionResult> {
     const t0 = Date.now();
     const { exchange, symbol, timeframe, startTime, endTime } = spec;
     const log: LogFn = onProgress ?? ((m) => console.log(`[ingest] ${m}`));

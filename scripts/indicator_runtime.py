@@ -5,7 +5,7 @@ import math
 
 def calculator(definitions):
     by_id = {d['id']: d for d in definitions}
-    def indicator(identifier, bars, params=None, initial_state=None, with_states=False):
+    def indicator(identifier, bars, params=None, initial_state=None, with_states=False, final_state_only=False):
         if identifier not in by_id:
             raise ValueError('Unknown attached indicator: ' + identifier)
         definition = by_id[identifier]
@@ -22,7 +22,8 @@ def calculator(definitions):
             if bar is None:
                 state = {}
                 result.append({field: None for field in definition['outputs']})
-                states.append({})
+                if with_states:
+                    states.append({})
                 continue
             output = fn(copy.deepcopy(bar), state, dict(merged))
             if not isinstance(output, (list, tuple)) or len(output) != 2:
@@ -39,5 +40,7 @@ def calculator(definitions):
                 import json
                 states.append(json.loads(json.dumps(state, allow_nan=False)))
             result.append(dict(values))
+        if final_state_only:
+            return {"values": result, "states": [state]}
         return {"values": result, "states": states} if with_states else result
     return indicator

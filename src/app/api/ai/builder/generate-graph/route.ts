@@ -40,7 +40,10 @@ export async function POST(req: NextRequest) {
   let catalog;
   try { catalog = await aiCustomIndicators(body.strategyId); }
   catch(e) { return NextResponse.json({error:e instanceof Error ? e.message : "Cannot load indicators"},{status:400}); }
-  const { graph, warnings } = draftToCustomGraph(draft, catalog);
+  let generated;
+  try { generated = draftToCustomGraph(draft, catalog); }
+  catch (error) { return NextResponse.json({error: error instanceof Error ? error.message : "Invalid strategy draft"}, {status:422}); }
+  const { graph, warnings } = generated;
 
   // 3. Double-check the generated graph passes schema + structural validation
   const graphValidation = validateGraph(graph);

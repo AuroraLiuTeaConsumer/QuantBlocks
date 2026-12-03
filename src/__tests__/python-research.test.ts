@@ -64,6 +64,16 @@ describe("Python research integration", () => {
     expect(out.actions[0]).toEqual([]);
     expect(out.actions[1][0].type).toBe("OPEN");
   });
+  it("passes indicator-computed account fractions from Python to the fill engine", async () => {
+    vi.stubEnv("QUANTBLOCKS_ENABLE_PYTHON", "1");
+    const out = await runPythonStrategy(
+      'def generate_signals(bars):\n values = indicator("my_sma", bars)\n return [{"action":"short","equity_fraction":v["value"]/100} if v["value"] is not None else None for v in values]',
+      bars, { indicators: [def] },
+    );
+    expect(out.actions[0]).toEqual([]);
+    expect(out.actions.slice(1).map(a => a[0])).toEqual([0.15, 0.25, 0.35, 0.45].map(equityFraction =>
+      expect.objectContaining({ type: "OPEN", side: "short", qtyType: "fullEquity", equityFraction })));
+  });
   it("feeds only history to portfolio code and enforces exposure limits", async () => {
     vi.stubEnv("QUANTBLOCKS_ENABLE_PYTHON", "1");
     const p = {

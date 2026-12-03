@@ -61,6 +61,11 @@ export function validateStrategyDraft(draft: StrategyDraft): DraftValidationResu
     errors.push("Fixed order quantity must be a positive finite number");
   }
 
+  const sizePct = draft.riskRules?.positionSizePct;
+  if (sizePct != null && (!Number.isFinite(sizePct) || sizePct <= 0 || sizePct > 100 || qty != null)) {
+    errors.push("Choose an equity percentage (0–100%) or an explicit fixed quantity.");
+  }
+
   const hasExit =
     draft.exitConditions.length > 0 ||
     draft.riskRules?.stopLoss != null;

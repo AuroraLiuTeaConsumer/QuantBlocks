@@ -46,8 +46,11 @@ export const ConstantNodeData = z.object({
 
 export const OpenPositionNodeData = z.object({
   side: z.enum(["long", "short"]),
-  qtyType: z.literal("fixed").default("fixed"),
-  qty: z.number().positive(),
+  qtyType: z.enum(["fixed", "fullEquity", "stopRisk"]).default("fixed"),
+  qty: z.number().positive().optional(),
+  riskBudgetPct: z.number().positive().max(100).optional(),
+  allocationUnit: z.enum(["fraction", "percent"]).optional(),
+  equityFraction: z.number().positive().max(1).optional(),
   // Levels come from the three named input ports on the signal bar.
   stagedExit: z.object({
     firstFraction: z.number().gt(0).lt(1),
@@ -55,7 +58,10 @@ export const OpenPositionNodeData = z.object({
     riskPct: z.number().positive().max(100).optional(),
     riskCash: z.number().positive().optional(),
   }).refine(v => !(v.riskPct && v.riskCash)).optional(),
-});
+}).refine(data => data.qtyType === "stopRisk" ? data.riskBudgetPct != null && data.qty == null && !data.allocationUnit && !data.equityFraction && !data.stagedExit?.riskPct && !data.stagedExit?.riskCash : data.riskBudgetPct == null && (data.qtyType === "fullEquity"
+  ? !(data.allocationUnit && data.equityFraction) && data.qty == null && !data.stagedExit?.riskCash && !data.stagedExit?.riskPct
+  : !data.allocationUnit && !data.equityFraction && (data.qty != null || !!(data.stagedExit?.riskCash || data.stagedExit?.riskPct))),
+  { message: "Choose full equity, a fixed quantity, or a staged risk budget." });
 
 export const ClosePositionNodeData = z.object({});
 

@@ -13,9 +13,10 @@ export const stagedEntrySchema = z
     short: leg.optional(),
     firstFraction: z.number().gt(0).lt(1),
     moveToBreakeven: z.boolean(),
-    sizing: z
-      .object({ kind: z.enum(["fixed", "riskCash", "riskPct"]), value: z.number().positive() })
-      .strict(),
+    sizing: z.union([
+      z.object({ kind: z.literal("fullEquity") }).strict(),
+      z.object({ kind: z.enum(["fixed", "riskCash", "riskPct"]), value: z.number().positive() }).strict(),
+    ]).default({ kind: "fullEquity" }),
   })
   .strict();
 
@@ -51,12 +52,12 @@ export function stagedEntryGraph(
         position: { x: 550, y },
         data: {
           side,
-          qtyType: "fixed",
-          qty: plan.sizing.kind === "fixed" ? plan.sizing.value : 1,
+          qtyType: plan.sizing.kind === "fullEquity" ? "fullEquity" : "fixed",
+          ...(plan.sizing.kind === "fixed" && { qty: plan.sizing.value }),
           stagedExit: {
             firstFraction: plan.firstFraction,
             moveToBreakeven: plan.moveToBreakeven,
-            ...(plan.sizing.kind !== "fixed" && { [plan.sizing.kind]: plan.sizing.value }),
+            ...((plan.sizing.kind === "riskCash" || plan.sizing.kind === "riskPct") && { [plan.sizing.kind]: plan.sizing.value }),
           },
         },
       },

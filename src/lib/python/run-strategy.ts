@@ -74,6 +74,7 @@ export class PythonStrategyError extends Error {
 
 type PySignal = {when_account?:AccountPredicate} & (
   | { action: "long" | "short"; qty: number }
+  | { action: "long" | "short"; equity_fraction: number }
   | { action: "close" }
   | { action: "risk"; stop_pct?: number; target_pct?: number });
 
@@ -103,7 +104,7 @@ function toAction(sig: PySignal): Action | null {
       return {
         type: "OPEN",
         side: sig.action === "long" ? "long" : "short",
-        qty: sig.qty,
+        ...("equity_fraction" in sig ? { qtyType: "fullEquity" as const, equityFraction: sig.equity_fraction } : { qty: sig.qty }),
         sourceNodeId: "python", ...guard,
       };
     case "close":

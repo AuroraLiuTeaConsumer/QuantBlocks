@@ -108,8 +108,9 @@ function runBarPhases(
   // `pendingActions` is optional on persisted state: sessions written before
   // deferred fills existed resume with an empty queue.
   const pending = state.pendingActions ?? [];
+  const rejectedEntries: string[] = [];
   if (pending.length > 0) {
-    events.push(...fillActions(s, pending, bar, slippageBps, opts));
+    events.push(...fillActions(s, pending, bar, slippageBps, opts, rejectedEntries));
   }
 
   // ── 2. Intrabar risk exit ────────────────────────────────────────────────
@@ -123,7 +124,7 @@ function runBarPhases(
 
   // ── 4. Mark to market at this bar's close ────────────────────────────────
   markToMarket(s, bar.close);
-  if(opts.accountRules || s.pendingActions.some(a=>a.whenAccount)){
+  if(opts.accountRules || opts.feeBps || opts.fundingCost || s.pendingActions.some(a=>a.whenAccount)){
     const fees=events.reduce((sum,e)=>sum+(e.kind==="OPENED"?e.entryPrice:e.exitPrice)*e.qty*(opts.feeBps??0)/10000,0);
     s.accountCosts=(s.accountCosts??0)+fees+(s.position?opts.fundingCost?.(s.position,bar)??0:0);
     const unrealized=s.position?(bar.close-s.position.entryPrice)*s.position.qty*(s.position.side==="long"?1:-1):0;
@@ -138,6 +139,7 @@ function runBarPhases(
 
   return {
     state: s,
+    ...(rejectedEntries.length && { rejectedEntries }),
     actions: s.pendingActions,
     events,
     ...(trace ? { trace } : {}),
@@ -365,12 +367,18 @@ function buildAction(node: CompiledNode, state: EngineState): Action | null {
       const stop = getNumericInput(node.inputs, "stop", -1, state);
       const first = getNumericInput(node.inputs, "first", -1, state);
       const final = getNumericInput(node.inputs, "final", -1, state);
+      let fraction = data.equityFraction as number | undefined;
+      if (data.allocationUnit) {
+        const value = getNumericInput(node.inputs, "allocation", -1, state);
+        if (value == null || !Number.isFinite(value) || value <= 0) return null;
+        fraction = Math.min(1, value / (data.allocationUnit === "percent" ? 100 : 1));
+      }
       if (plan && (stop == null || first == null || final == null)) return null;
       return {
         ...(plan && { stagedExit: { ...plan, stop: stop!, first: first!, final: final! } }),
         type: "OPEN",
         side: (data.side as "long" | "short") ?? "long",
-        qty: (data.qty as number) ?? 1,
+        ...(data.qtyType === "fullEquity" ? { qtyType: "fullEquity", ...(fraction != null && { equityFraction: fraction }) } : data.qtyType === "stopRisk" ? {qtyType:"stopRisk",riskBudgetPct:data.riskBudgetPct as number} : { qty: data.qty as number }),
         sourceNodeId: node.id,
       };
     }
@@ -414,6 +422,7 @@ function fillActions(
   bar: Bar,
   slippageBps: number,
   opts:StepOptions,
+  rejectedEntries?: string[],
 ): TradeEvent[] {
   const events: TradeEvent[] = [];
 
@@ -456,16 +465,45 @@ function fillActions(
             slippageBps,
           );
           const equity=s.initialEquity+s.realizedPnl-(s.accountCosts??0)-events.reduce((sum,e)=>sum+(e.kind==="CLOSED"?e.exitPrice*e.qty*(opts.feeBps??0)/10000:0),0);
-          if(opts.accountRules?.entryRiskPct && equity<=0)break;
+
           const staged = action.stagedExit;
-          let qty = action.qty;
+          let qty = action.qty ?? NaN;
           if (staged) {
             const dir = action.side === "long" ? 1 : -1;
             const distance = dir * (entryPrice - staged.stop);
             if (!(distance > 0 && dir * (staged.first - entryPrice) > 0 && dir * (staged.final - staged.first) > 0)) break;
-            const budget = staged.riskCash ?? (staged.riskPct == null ? undefined : equity * staged.riskPct / 100);
-            if (budget !== undefined) qty = budget / distance;
-            if (!(qty > 0 && Number.isFinite(qty))) break;
+          }
+          // Reserve gross exposure at the open plus the cost of executing there.
+          // For shorts the sell fill is below the mark, but collateral is still needed at the mark.
+          const capitalPerUnit = bar.open + Math.abs(entryPrice - bar.open) + entryPrice * (opts.feeBps ?? 0) / 10_000;
+          const stopPrice = staged ? staged.stop : s.risk.slPct != null ? computeSlPrice(action.side, entryPrice, s.risk.slPct) : null;
+          const riskPct = action.qtyType === "stopRisk" ? action.riskBudgetPct : staged?.riskPct;
+          const lossBudget = staged?.riskCash ?? (riskPct == null ? undefined : equity * riskPct / 100);
+          if (lossBudget !== undefined || action.qtyType === "stopRisk") {
+            if (!(lossBudget != null && lossBudget > 0 && Number.isFinite(lossBudget)) ||
+                stopPrice == null || stopPrice <= 0 || !(action.side === "long" ? stopPrice < entryPrice : stopPrice > entryPrice)) {
+              rejectedEntries?.push("Risk-based sizing requires a positive budget and a protective stop on the loss side of the fill.");
+              break;
+            }
+            const stopFill = applySlippage(stopPrice, action.side === "long" ? "sell" : "buy", slippageBps);
+            const lossPerUnit = Math.abs(entryPrice - stopFill) + (entryPrice + stopFill) * (opts.feeBps ?? 0) / 10_000;
+            qty = lossBudget / lossPerUnit;
+            if (action.qtyType === "stopRisk") {
+              qty = Math.min(qty, equity / capitalPerUnit);
+              if (qty * capitalPerUnit > equity) qty *= 1 - Number.EPSILON;
+            }
+          }
+          if (action.qtyType === "fullEquity") {
+            const fraction = action.equityFraction ?? 1;
+            if (!(fraction > 0 && fraction <= 1)) break;
+            qty = equity * fraction / capitalPerUnit;
+            // Division can round up one ULP at the affordability boundary.
+            if (qty * capitalPerUnit > equity) qty *= 1 - Number.EPSILON;
+          }
+          if (!(qty > 0 && Number.isFinite(qty) && entryPrice > 0 && capitalPerUnit > 0)) break;
+          if (!(Number.isFinite(equity) && qty * capitalPerUnit <= equity)) {
+            rejectedEntries?.push(`Insufficient capital for ${qty} units: required ${(qty * capitalPerUnit).toFixed(2)}, available ${equity.toFixed(2)}.`);
+            break;
           }
           s.position = {
             ...(opts.accountRules?.entryRiskPct && {equityStop:equityStopPrice(entryPrice,action.side==="long"?qty:-qty,equity*opts.accountRules.entryRiskPct/100)}),
@@ -474,7 +512,7 @@ function fillActions(
             entryPrice,
             ...(staged && { stagedExit: staged }),
             entryTimeSec: bar.timeSec,
-            slPrice: staged ? staged.stop : s.risk.slPct != null ? computeSlPrice(action.side, entryPrice, s.risk.slPct) : null,
+            slPrice: stopPrice,
             tpPrice: staged ? staged.first : s.risk.tpPct != null ? computeTpPrice(action.side, entryPrice, s.risk.tpPct) : null,
           };
           events.push({

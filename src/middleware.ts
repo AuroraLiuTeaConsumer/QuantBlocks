@@ -82,6 +82,13 @@ const POLICIES: Policy[] = [
     windowMs: 60_000,
   },
 
+  {
+    test: (p, method) => method === "GET" && /^\/api\/backtests\/[^/]+$/.test(p),
+    category: "backtest-status",
+    limit: 240,
+    windowMs: 60_000,
+  },
+
   // ── Backtest: trigger + poll + export ────────────────────────────────────
   {
     test: (p) =>

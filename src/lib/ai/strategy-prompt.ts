@@ -83,7 +83,7 @@ Use a clean grid layout: x steps of ~250, y steps of ~150. Data nodes on the lef
 
 | type            | data fields                                              |
 |-----------------|----------------------------------------------------------|
-| open_position   | { "side": "long" | "short", "qtyType": "fixed", "qty": <positive number> } |
+| open_position   | { "side": "long" | "short", "qtyType": "fullEquity" } by default; for explicit fixed units use "qtyType": "fixed" and "qty": <positive number> |
 | close_position  | {}                                                       |
 | set_risk        | { "slPct": <number, optional>, "tpPct": <number, optional> } |
 

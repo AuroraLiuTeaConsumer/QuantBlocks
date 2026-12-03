@@ -1,3 +1,4 @@
+import { indicatorTimeInstructions } from "./indicator-time";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { prisma } from "../prisma";
@@ -5,7 +6,7 @@ import { indicatorRegistry } from "../indicators/registry";
 import { customIndicatorSchema, type CustomIndicator } from "../indicators/custom-schema";
 import { validateGeneratedIndicator } from "../python/validate-indicator";
 
-export const indicatorInstructions = `Compare requested indicators with the built-in and shared catalogs first. Reuse a matching indicator, including aliases; tune its parameters for different periods. If a requested formula is clear and computable from closed OHLCV, return missingIndicators containing ONLY new definitions (max 3) and use custom:<id> in the draft. Each definition is {id,name,pane,outputs,params,code}; stable lowercase snake_case id independent of parameter values; pane overlay or separate; 1-8 lowercase output identifiers. Python defines update(bar,state,params) returning (outputs_dict,next_state_dict); use bounded JSON state, None during warmup, numeric or string defaults, math/statistics only, no external I/O. Explain any assumptions. For an ambiguous proprietary formula or missing inputs ask for the formula/data; never invent a proxy. Do not claim a definition was saved yourself.`;
+export const indicatorInstructions = `Compare requested indicators with the built-in and shared catalogs first. Reuse a matching indicator, including aliases; tune its parameters for different periods. If a requested formula is clear and computable from closed OHLCV, return missingIndicators containing ONLY new definitions (max 3) and use custom:<id> in the draft. Each definition is {id,name,pane,outputs,params,code}; stable lowercase snake_case id independent of parameter values; pane overlay or separate; 1-8 lowercase output identifiers. Return None for conditional levels until they are defined. Python defines update(bar,state,params) returning (outputs_dict,next_state_dict); use bounded JSON state, None during warmup, numeric or string defaults, math/statistics/datetime only, no external I/O. ${indicatorTimeInstructions} Explain any assumptions. For an ambiguous proprietary formula or missing inputs ask for the formula/data; never invent a proxy. Do not claim a definition was saved yourself.`;
 
 export const missingSchema = {
   type: "array",
@@ -33,6 +34,7 @@ export async function provisionIndicators(
   raw: unknown,
   catalog: CustomIndicator[],
   strategyId: unknown,
+  repairTimestamp?: (def: CustomIndicator) => Promise<string>,
 ) {
   const specs = z
     .array(customIndicatorSchema)
@@ -60,7 +62,17 @@ export async function provisionIndicators(
   )
     throw Error("Duplicate indicator definitions");
   if (!fresh.length) return specs;
-  for (const def of fresh) await validateGeneratedIndicator(def);
+  for (const def of fresh) {
+    try {
+      await validateGeneratedIndicator(def);
+    } catch (error) {
+      // Repair only unpublished code that failed on an ISO candle timestamp.
+      if (!repairTimestamp || !(error instanceof Error) ||
+          !/could not convert string to float: '\d{4}-\d{2}-\d{2}T/.test(error.message)) throw error;
+      def.code = customIndicatorSchema.shape.code.parse(await repairTimestamp(def));
+      await validateGeneratedIndicator(def);
+    }
+  }
   return prisma.$transaction(async (tx) => {
     // Serialize only creation, after Python has finished. Competing builders
     // must never overwrite an existing strategy's shared definition.

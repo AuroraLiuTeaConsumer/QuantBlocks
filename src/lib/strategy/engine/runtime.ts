@@ -113,8 +113,7 @@ function runBarPhases(
   }
 
   // ── 2. Intrabar risk exit ────────────────────────────────────────────────
-  const riskEvent = checkRisk(s, bar, slippageBps);
-  if (riskEvent) events.push(riskEvent);
+  events.push(...riskFills(s, bar, slippageBps));
 
   // ── 3. Decide this bar's orders; they fill at the NEXT bar's open ────────
   const { actions, trace } = decide(s);
@@ -199,7 +198,7 @@ export function step(
       const prev = state.prevBooleans[nodeId] ?? false;
       if (prev) continue; // already true last bar — not a new trigger
 
-      const action = buildAction(node);
+      const action = buildAction(node, s);
       if (action) rawActions.push(action);
     }
 
@@ -358,16 +357,23 @@ function evaluateNode(
 
 // ── Action building ──────────────────────────────────────────
 
-function buildAction(node: CompiledNode): Action | null {
+function buildAction(node: CompiledNode, state: EngineState): Action | null {
   const { data } = node;
   switch (node.type) {
-    case "open_position":
+    case "open_position": {
+      const plan = data.stagedExit as NonNullable<Extract<Action, {type:"OPEN"}>["stagedExit"]> | undefined;
+      const stop = getNumericInput(node.inputs, "stop", -1, state);
+      const first = getNumericInput(node.inputs, "first", -1, state);
+      const final = getNumericInput(node.inputs, "final", -1, state);
+      if (plan && (stop == null || first == null || final == null)) return null;
       return {
+        ...(plan && { stagedExit: { ...plan, stop: stop!, first: first!, final: final! } }),
         type: "OPEN",
         side: (data.side as "long" | "short") ?? "long",
         qty: (data.qty as number) ?? 1,
         sourceNodeId: node.id,
       };
+    }
     case "close_position":
       return {
         type: "CLOSE",
@@ -451,19 +457,30 @@ function fillActions(
           );
           const equity=s.initialEquity+s.realizedPnl-(s.accountCosts??0)-events.reduce((sum,e)=>sum+(e.kind==="CLOSED"?e.exitPrice*e.qty*(opts.feeBps??0)/10000:0),0);
           if(opts.accountRules?.entryRiskPct && equity<=0)break;
+          const staged = action.stagedExit;
+          let qty = action.qty;
+          if (staged) {
+            const dir = action.side === "long" ? 1 : -1;
+            const distance = dir * (entryPrice - staged.stop);
+            if (!(distance > 0 && dir * (staged.first - entryPrice) > 0 && dir * (staged.final - staged.first) > 0)) break;
+            const budget = staged.riskCash ?? (staged.riskPct == null ? undefined : equity * staged.riskPct / 100);
+            if (budget !== undefined) qty = budget / distance;
+            if (!(qty > 0 && Number.isFinite(qty))) break;
+          }
           s.position = {
-            ...(opts.accountRules?.entryRiskPct && {equityStop:equityStopPrice(entryPrice,action.side==="long"?action.qty:-action.qty,equity*opts.accountRules.entryRiskPct/100)}),
+            ...(opts.accountRules?.entryRiskPct && {equityStop:equityStopPrice(entryPrice,action.side==="long"?qty:-qty,equity*opts.accountRules.entryRiskPct/100)}),
             side: action.side,
-            qty: action.qty,
+            qty,
             entryPrice,
+            ...(staged && { stagedExit: staged }),
             entryTimeSec: bar.timeSec,
-            slPrice: s.risk.slPct != null ? computeSlPrice(action.side, entryPrice, s.risk.slPct) : null,
-            tpPrice: s.risk.tpPct != null ? computeTpPrice(action.side, entryPrice, s.risk.tpPct) : null,
+            slPrice: staged ? staged.stop : s.risk.slPct != null ? computeSlPrice(action.side, entryPrice, s.risk.slPct) : null,
+            tpPrice: staged ? staged.first : s.risk.tpPct != null ? computeTpPrice(action.side, entryPrice, s.risk.tpPct) : null,
           };
           events.push({
             kind: "OPENED",
             side: action.side,
-            qty: action.qty,
+            qty,
             entryPrice,
             timeSec: bar.timeSec,
             sourceNodeId: action.sourceNodeId,
@@ -484,7 +501,28 @@ function fillActions(
  * range happens at or after entry. When both levels are touched in one bar we
  * cannot know the order from OHLC alone, so the stop wins (worst case).
  */
-function checkRisk(s: EngineState, bar: Bar, slippageBps: number): TradeEvent | null {
+function riskFills(s: EngineState, bar: Bar, slippageBps: number): TradeEvent[] {
+  const position = s.position;
+  const plan = position?.stagedExit;
+  if (!position || !plan) {
+    const event = checkRisk(s, bar, slippageBps);
+    return event ? [event] : [];
+  }
+  // Resolve opening gaps before the unknown intrabar path. For ambiguous
+  // high/low crossings use the existing stop-first convention.
+  const atOpen = { ...bar, high: bar.open, low: bar.open };
+  const first = checkRisk(s, atOpen, slippageBps, plan.firstFraction) ?? checkRisk(s, bar, slippageBps, plan.firstFraction);
+  if (!first || first.kind !== "CLOSED" || first.reason !== "takeProfit") return first ? [first] : [];
+  const remaining = position.qty - first.qty;
+  s.position = { ...position, qty: remaining, stagedExit: undefined,
+    slPrice: plan.moveToBreakeven ? position.entryPrice : position.slPrice, tpPrice: plan.final };
+  const openedPastFirst = position.side === "long" ? bar.open >= plan.first : bar.open <= plan.first;
+  const second = (openedPastFirst && checkRisk(s, atOpen, slippageBps)) ||
+    checkRisk(s, { ...bar, open: openedPastFirst ? bar.open : plan.first }, slippageBps);
+  return [{ ...first, remainingQty: remaining }, ...(second ? [second] : [])];
+}
+
+function checkRisk(s: EngineState, bar: Bar, slippageBps: number, takeProfitFraction = 1): Extract<TradeEvent, {kind:"CLOSED"}> | null {
   const pos = s.position;
   if (!pos) return null;
 
@@ -505,6 +543,7 @@ function checkRisk(s: EngineState, bar: Bar, slippageBps: number): TradeEvent | 
     : level;
   const exitPrice = applySlippage(referencePrice, pos.side === "long" ? "sell" : "buy", slippageBps);
 
+  if (!slHit && takeProfitFraction < 1) s.position = { ...pos, qty: pos.qty * takeProfitFraction };
   return closePosition(s, exitPrice, bar.timeSec, reason, slHit && stop===pos.equityStop?"entry-equity-stop":undefined);
 }
 
@@ -532,7 +571,7 @@ function closePosition(
   timeSec: number,
   reason: "signal" | "stopLoss" | "takeProfit" | "endOfRun",
   sourceNodeId?: string,
-): TradeEvent {
+): Extract<TradeEvent, {kind:"CLOSED"}> {
   const pos = state.position!;
   const raw = pos.side === "long"
     ? (exitPrice - pos.entryPrice) * pos.qty
@@ -650,7 +689,7 @@ export function projectPosition(
   };
   const bar: Bar = { timeSec, open: price, high: price, low: price, close: price, volume: 0 };
   fillActions(s, sortActions(state.pendingActions ?? []), bar, 0, opts);
-  checkRisk(s, bar, 0);
+  riskFills(s, bar, 0);
   return s.position;
 }
 

@@ -324,7 +324,17 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           onSaveSuccess={(graph) => {savedGraphRef.current={nodes:graph.nodes,edges:graph.edges};savedPythonRef.current=graphToPython(graph);setPythonCode(savedPythonRef.current);setLanguage("graph");onSaveSuccess();}}
           onSaveError={onSaveError}
           onSavingChange={setIsCanvasSaving}
-          onClose={() => {setGraphEditorOpen(false);if(savedGraphRef.current){setAppliedGraph(savedGraphRef.current);reviewSaved(n=>n+1);}savedGraphRef.current=null;}}
+          onClose={() => {
+            // Done awaits the final save. The canvas may unmount before its
+            // last saving-state effect reaches the workspace.
+            setIsCanvasSaving(false);
+            setGraphEditorOpen(false);
+            if (savedGraphRef.current) {
+              setAppliedGraph(savedGraphRef.current);
+              reviewSaved(n => n + 1);
+              savedGraphRef.current = null;
+            }
+          }}
         />
       )}
       {pythonEditorOpen && (

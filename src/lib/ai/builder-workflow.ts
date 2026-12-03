@@ -1,3 +1,4 @@
+import { stagedEntrySchema, stagedEntryGraph } from "./staged-entry";
 import {accountRulesSchema,type AccountRules} from "../strategy/account-rules";
 import { sourceEditsSchema, patchImplementation } from "./saved-implementation";
 import { isDeepStrictEqual } from "node:util";
@@ -128,6 +129,7 @@ export const builderReply = z.object({
   quickReplies: z.array(z.string()).optional(),
   portfolioDraft: customPortfolioSchema.nullish(),
   sourceEdits: sourceEditsSchema.optional(),
+  stagedEntry: stagedEntrySchema.optional(),
   portfolioCode: z.string().max(50000).optional(),
 });
 export type Reply = z.infer<typeof builderReply>;
@@ -243,6 +245,16 @@ export async function executablePatch(
     };
   }
   const settings = { instrument: selection.instrument, timeframe: selection.timeframe };
+  if (reply.stagedEntry) {
+    if (revising) throw Error("Use source edits to revise an existing strategy.");
+    const plan = reply.stagedEntry;
+    if (draft.direction === "both" && (!plan.long || !plan.short))
+      throw Error("Both long and short entry rules are required.");
+    const graph = stagedEntryGraph(plan, await aiCustomIndicators(s.id));
+    const checked = validateGraph(graph);
+    if (!checked.valid) throw Error(checked.errors.map(e => e.message).join(" "));
+    return { ...settings, language: "python", ...graph, pythonCode: graphToPython(graph) };
+  }
   const rulesUpdated = Object.keys(reply.draftUpdate ?? {}).some((k) =>
     [
       "entryConditions",

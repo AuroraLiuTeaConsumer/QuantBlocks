@@ -1,0 +1,2 @@
+// The same UTC representation is passed to indicators in previews, backtests and paper trading.
+export const indicatorTimeInstructions = `bar["time"] is a UTC ISO 8601 string such as "2023-11-14T22:13:20.000Z"; only OHLCV values are numeric. Never cast bar["time"] to float or int. For calendar anchors use from datetime import datetime and dt = datetime.fromisoformat(bar["time"].replace("Z", "+00:00")). Use dt.isocalendar()[:2] for an ISO week, (dt.year, (dt.month-1)//3+1) for a calendar quarter, and dt.year for a year. For Unix seconds use dt.timestamp().`;

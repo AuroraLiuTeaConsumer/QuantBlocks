@@ -1,5 +1,11 @@
 // English source text doubles as the fallback for untranslated locales.
 export const chineseUI: Record<string, string> = {
+  "Trigger": "触发条件",
+  "Stop price": "止损价",
+  "Risk amount": "风险金额",
+  "Equity risk (%)": "风险占净值（%）",
+  "Final target": "最终止盈价",
+  "First target": "第一止盈价",
   today: "今天",
   yesterday: "昨天",
   "RSI mean reversion on BTC": "BTC 的 RSI 均值回归策略",

@@ -14,6 +14,8 @@ export function OpenPositionNode(props: NodeProps) {
     ? (data.side as string)
     : "long";
   const qty = typeof data?.qty === "number" ? data.qty : 0.01;
+  const plan = data.stagedExit as { riskCash?:number; riskPct?:number; firstFraction:number; moveToBreakeven:boolean } | undefined;
+  const riskKey = plan?.riskCash != null ? "riskCash" : plan?.riskPct != null ? "riskPct" : null;
   const { setNodes } = useReactFlow();
 
   const update = (updates: Record<string, unknown>) => {
@@ -30,7 +32,7 @@ export function OpenPositionNode(props: NodeProps) {
     <BaseNode
       {...props}
       title={tr("Open Position")}
-      inputHandles={[{ id: "trigger" }]}
+      inputHandles={plan ? ["trigger", "stop", "first", "final"].map((id, i) => ({ id, title: tr(["Trigger", "Stop price", "First target", "Final target"][i]), top: (20 + 20*i) + "%" })) : [{ id:"trigger" }]}
       outputHandle={false}
     >
       <div className="space-y-1">
@@ -47,13 +49,13 @@ export function OpenPositionNode(props: NodeProps) {
           ))}
         </div>
         <div className="flex items-center gap-1.5">
-          <label className="node-label">{tr("qty")}</label>
+          <label className="node-label">{tr(riskKey === "riskCash" ? "Risk amount" : riskKey === "riskPct" ? "Equity risk (%)" : "qty")}</label>
           <input
             type="number"
             step="0.001"
             min={0}
-            value={qty}
-            onChange={(e) => update({ qty: Number(e.target.value) || 0 })}
+            value={riskKey && plan ? plan[riskKey] : qty}
+            onChange={(e) => update(riskKey ? { stagedExit: { ...plan, [riskKey]: Number(e.target.value) } } : { qty: Number(e.target.value) || 0 })}
             className="node-input w-14"
           />
         </div>

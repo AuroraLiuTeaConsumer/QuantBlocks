@@ -19,6 +19,27 @@ export async function ruleSignals(
   state: EngineState = createInitialState(),
   previousMs?: number,
 ) {
+  // Custom indicators can hold a full volume profile. Bound per-bar state
+  // snapshots in each Python job while carrying its final state across batches.
+  if (bars.length > 128 && graph.nodes.some(n => n.type === "indicator" && n.data.customDefinition)) {
+    const actions: Action[][] = [], rows: Record<string, number | null>[] = [];
+    let cursor = state, prev = previousMs;
+    for (let i = 0; i < bars.length; i += 128) {
+      const slice = bars.slice(i, i + 128);
+      const part = await evaluateBatch(graph, slice, timeframeMs, cursor, prev);
+      actions.push(...part.actions);
+      rows.push(...part.rows);
+      cursor = { ...cursor, indicators: part.indicators, nodeValues: part.last, prevBooleans: {}, prevSeries: {} };
+      prev = Date.parse(slice[slice.length - 1].time);
+    }
+    return { actions, rows, indicators: cursor.indicators, last: cursor.nodeValues };
+  }
+  return evaluateBatch(graph, bars, timeframeMs, state, previousMs);
+}
+
+async function evaluateBatch(
+  graph: StrategyGraph, bars: Candle[], timeframeMs: number | undefined, state: EngineState, previousMs?: number,
+) {
   const compiled = compileGraph(graph);
   if (!compiled.ok) throw new Error(compiled.errors.map((e) => e.message).join("; "));
   const indicators = structuredClone(state.indicators);

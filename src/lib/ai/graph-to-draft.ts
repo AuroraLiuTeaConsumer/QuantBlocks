@@ -48,6 +48,12 @@ export function graphToStrategyDraft(graph: StrategyGraph): StrategyDraft {
   const entryVisited = new Set<string>();
   const exitVisited = new Set<string>();
 
+  const openNodes = graph.nodes.filter(node => node.type === "open_position");
+  const quantity = openNodes[0]?.data.qty;
+  if (quantity !== undefined && openNodes.every(node => node.data.qty === quantity && !node.data.stagedExit?.riskCash && !node.data.stagedExit?.riskPct)) {
+    riskRules = { fixedQuantity: quantity };
+  }
+
   for (const node of graph.nodes) {
     if (node.type === "open_position") {
       const data = node.data as { side: "long" | "short" };
@@ -74,6 +80,7 @@ export function graphToStrategyDraft(graph: StrategyGraph): StrategyDraft {
       // Skip empty set_risk nodes (neither field set) to avoid a truthy-but-empty riskRules.
       if (data.accountPolicy || data.slPct != null || data.tpPct != null) {
         riskRules = {
+          ...riskRules,
           stopLoss: riskRules?.stopLoss ?? (data.slPct != null ? { type: "pct", value: data.slPct } : data.accountPolicy ? {type:"account_policy"} : undefined),
           takeProfit: riskRules?.takeProfit ?? (data.tpPct != null ? { type: "pct", value: data.tpPct } : undefined),
         };

@@ -5,15 +5,12 @@ import { toSnapshot } from "@/lib/paper/engine";
 import type { SessionRow } from "@/lib/paper/engine";
 import { createInitialState } from "@/lib/strategy/engine";
 import type { Prisma } from "@prisma/client";
-import { resolveInstrument, isTimeframe } from "@/lib/market-data/types";
-import type { Timeframe } from "@/lib/market-data/types";
-import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
+import { resolveInstrument, isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
 import { getBacktestDataLoader, InsufficientDataError } from "@/lib/backtest/data-loader";
 import { HistoricalDataIngestionService } from "@/lib/market-data/ingestion/historical-service";
 import { isWorkerAlive } from "@/lib/redis/client";
 
 const INITIAL_EQUITY = 10_000;
-const FALLBACK_PRICE = 100;
 
 export async function POST(
   req: NextRequest,
@@ -23,14 +20,14 @@ export async function POST(
 
   // Optional body: { replayFrom?: string (ISO date), replaySpeed?: number (bars/sec, max 600) }
   let requestBody: Record<string, unknown> = {};
-  let barCursor: Date | null = null;
+  let replayFrom: Date | null = null;
   let replaySpeed: number | null = null;
   try {
     const body = await req.json() as Record<string, unknown>;
     requestBody = body;
     if (typeof body.replayFrom === "string" && body.replayFrom) {
       const d = new Date(body.replayFrom);
-      if (!isNaN(d.getTime())) barCursor = d;
+      if (!isNaN(d.getTime())) replayFrom = d;
     }
     if (typeof body.replaySpeed === "number" && body.replaySpeed > 0)
       replaySpeed = Math.min(Math.floor(body.replaySpeed), 600);
@@ -67,7 +64,7 @@ export async function POST(
     });
 
     if (existing) {
-      if (barCursor !== null) {
+      if (replayFrom !== null) {
         return NextResponse.json(
           {
             error:
@@ -80,7 +77,6 @@ export async function POST(
       return NextResponse.json(toSnapshot(existing as unknown as SessionRow));
     }
 
-    let initialPrice = FALLBACK_PRICE;
     const mapping = resolveInstrument(strategy.instrument);
     const tf = isTimeframe(strategy.timeframe) ? strategy.timeframe : null;
 
@@ -93,16 +89,12 @@ export async function POST(
 
     // ── Ensure data exists for the replay window — auto-ingest if needed ────
     const windowEnd = new Date();
-    const windowStart = barCursor ?? new Date(windowEnd.getTime() - 90 * 24 * 3600 * 1_000);
-    // Persist the resolved replay start so the snapshot's barCursor always
-    // reflects where playback actually begins (not just explicit replayFrom).
-    // The chart seed endpoint relies on this to avoid seeding bars that are
-    // newer than the first bar the replay will append.
-    barCursor = windowStart;
+    const windowStart = replayFrom ?? new Date(windowEnd.getTime() - 90 * 24 * 3600 * 1_000);
     const loader = getBacktestDataLoader();
-
+    const query = { ...mapping, timeframe: tf, startTime: windowStart, endTime: windowEnd };
+    let dataset;
     try {
-      await loader.load({ exchange: mapping.exchange, symbol: mapping.symbol, timeframe: tf as Timeframe, startTime: windowStart, endTime: windowEnd });
+      dataset = await loader.load(query);
     } catch (loadErr) {
       if (!(loadErr instanceof InsufficientDataError)) {
         const msg = loadErr instanceof Error ? loadErr.message : String(loadErr);
@@ -112,10 +104,10 @@ export async function POST(
       try {
         const ingestService = new HistoricalDataIngestionService();
         await ingestService.ingest(
-          { exchange: mapping.exchange, symbol: mapping.symbol, timeframe: tf as Timeframe, startTime: windowStart, endTime: windowEnd },
+          query,
           (msg) => console.log(`[paper ingest] ${msg}`),
         );
-        await loader.load({ exchange: mapping.exchange, symbol: mapping.symbol, timeframe: tf as Timeframe, startTime: windowStart, endTime: windowEnd });
+        dataset = await loader.load(query);
       } catch (retryErr) {
         const message =
           retryErr instanceof InsufficientDataError
@@ -125,24 +117,10 @@ export async function POST(
       }
     }
 
-    // ── Seed lastPrice from the most recent closed candle ───────────────────
-    try {
-      const repo = getTimescaleRepo();
-      const latestTime = await repo.getLatestOpenTime(mapping.exchange, mapping.symbol, tf as Timeframe);
-      if (latestTime) {
-        const candles = await repo.queryCandles({
-          exchange: mapping.exchange,
-          symbol: mapping.symbol,
-          timeframe: tf as Timeframe,
-          startTime: latestTime,
-          endTime: new Date(latestTime.getTime() + 1),
-          limit: 1,
-        });
-        if (candles.length > 0) initialPrice = candles[0].close;
-      }
-    } catch {
-      // TimescaleDB unavailable — proceed with fallback
-    }
+    // A cursor is exclusive. The worker expects the next open exactly one interval later.
+    const firstBar = dataset.candles[0];
+    const barCursor = new Date(Date.parse(firstBar.time) - TIMEFRAME_MS[tf]);
+    const initialPrice = firstBar.open;
 
     const engineState = createInitialState(INITIAL_EQUITY);
 

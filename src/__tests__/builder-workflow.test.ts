@@ -61,6 +61,15 @@ describe("saved builder workflow", () => {
     expect(patch).toHaveProperty("pythonCode", expect.stringContaining("build_strategy"));
     expect(materiallyChanges({ ...btc, ...patch } as Strategy, patch!)).toBe(false);
   });
+  it("retains fractional fixed units through draft compilation and canvas import", async () => {
+    const { selection, draft } = currentDraft(btc);
+    const sized = { ...rules, draftUpdate: { ...rules.draftUpdate, riskRules: { fixedQuantity: 0.05 } } };
+    const patch = await executablePatch(btc, updateDraft(draft, sized, selection), selection, sized);
+    expect(patch).toHaveProperty("nodes", expect.arrayContaining([
+      expect.objectContaining({ type: "open_position", data: expect.objectContaining({ qty: 0.05 }) }),
+    ]));
+    expect(currentDraft({ ...btc, ...patch } as Strategy).draft.riskRules?.fixedQuantity).toBe(0.05);
+  });
   it("requires quoted evidence for execution changes and rejects a mismatched timeframe", () => {
     const base = savedSelection({ ...btc, timeframe: "1h" });
     expect(resolveSelection(base, undefined, "use a 15m filter").timeframe).toBe("1h");

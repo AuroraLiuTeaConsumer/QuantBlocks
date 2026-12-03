@@ -92,11 +92,19 @@ export function validateGraph(graph: unknown): ValidationResult {
       message: "Graph must contain at least one open_position node",
     });
   }
-  if (!hasClosePosition && !hasSetRisk) {
+  if (!hasClosePosition && !hasSetRisk && nodes.some(n => n.type === "open_position" && !n.data.stagedExit)) {
     errors.push({
       code: "MISSING_EXIT",
       message: "Graph must contain at least one close_position or set_risk node",
     });
+  }
+
+  for (const n of nodes) {
+    if (n.type !== "open_position" || !n.data.stagedExit) continue;
+    for (const port of ["trigger", "stop", "first", "final"]) {
+      if (edges.filter(e => e.target === n.id && e.targetHandle === port).length !== 1)
+        errors.push({ code: "STAGED_EXIT_INPUT", nodeId: n.id, message: `Expected one ${port} input on ${n.id}` });
+    }
   }
 
   // 4. Edge references valid

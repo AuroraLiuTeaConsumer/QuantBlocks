@@ -72,6 +72,7 @@ export type StrategyDraftTakeProfit = {
 export type StrategyDraftRiskRule = {
   stopLoss?: StrategyDraftStopLoss;
   takeProfit?: StrategyDraftTakeProfit;
+  fixedQuantity?: number;
   positionSizePct?: number;
 };
 

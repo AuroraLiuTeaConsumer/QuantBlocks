@@ -59,7 +59,7 @@ const COLOR: Record<
 
 type BaseNodeProps = NodeProps & {
   title: string;
-  inputHandles?: { id: string }[];
+  inputHandles?: { id: string; title?: string; top?: string }[];
   outputHandle?: boolean;
   children?: React.ReactNode;
 };
@@ -151,7 +151,7 @@ export function BaseNode({
 
       {/* Handles */}
       {inputHandles.map((h) => (
-        <Handle key={h.id} type="target" position={Position.Left} id={h.id} />
+        <Handle key={h.id} type="target" position={Position.Left} id={h.id} title={h.title} style={h.top ? { top: h.top } : undefined} />
       ))}
       {outputHandle && (
         <Handle type="source" position={Position.Right} id="out" />

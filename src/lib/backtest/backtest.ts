@@ -291,8 +291,11 @@ function simulate(
 
     const openIdx = trades.findLastIndex((t) => t.exitPrice === null);
     if (openIdx >= 0) {
+      const opened = trades[openIdx];
+      if (evt.remainingQty) trades.push({ ...opened, qty: evt.remainingQty });
       trades[openIdx] = {
-        ...trades[openIdx],
+        ...opened,
+        qty: evt.qty,
         exitTime,
         exitPrice,
         pnl: netPnl,
@@ -314,7 +317,7 @@ function simulate(
     debugEvents.push(
       `[bar ${barIndex}] Closed ${evt.side} @ ${exitPrice} (${evt.reason}) pnl=${netPnl}`,
     );
-    lastOpenReason = "";
+    if (!evt.remainingQty) lastOpenReason = "";
   }
 }
 

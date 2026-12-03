@@ -32,6 +32,7 @@ exitConditions: StrategyDraftCondition[]
 riskRules?: {
   stopLoss?: { type: "pct" | "candle_low" | "atr", value?: number }
   takeProfit?: { type: "pct" | "rr_ratio" | "atr", value?: number }
+  fixedQuantity?: number  // Explicit positive quantity in instrument units, e.g. 0.05 BTC -> 0.05
   positionSizePct?: number
 }
 filters: StrategyDraftFilter[]

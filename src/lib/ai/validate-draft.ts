@@ -56,6 +56,11 @@ export function validateStrategyDraft(draft: StrategyDraft): DraftValidationResu
     }
   }
 
+  const qty = draft.riskRules?.fixedQuantity;
+  if (qty !== undefined && (!Number.isFinite(qty) || qty <= 0)) {
+    errors.push("Fixed order quantity must be a positive finite number");
+  }
+
   const hasExit =
     draft.exitConditions.length > 0 ||
     draft.riskRules?.stopLoss != null;

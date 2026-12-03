@@ -6,16 +6,22 @@ export async function validateGeneratedIndicator(def: CustomIndicator) {
   const periods = Object.values(def.params).filter(
     (v): v is number => typeof v === "number" && Number.isInteger(v) && v > 0,
   );
-  const length = Math.min(2048, Math.max(256, ...periods.map((v) => v * 2 + 8)));
+  const length = Math.min(2048, Math.max(512, ...periods.map((v) => v * 2 + 8)));
+  // Start on a Monday and span the next week, quarter and year boundary.
+  const start = Date.UTC(2023, 11, 25);
   const bars = Array.from({ length }, (_, i) => {
-    const close = 100 + i / 12 + Math.sin(i / 4) * 3;
+    // Alternate high-volume excursions and reclaims against a ranging market.
+    const phase = i % 48;
+    const level = 100 + Math.sin(i / 4) * 8;
+    const close = phase === 20 ? level - 25 : phase === 44 ? level + 25 : level;
+    const open = close + (phase >= 24 ? 1 : -1);
     return {
-      time: new Date(1700000000000 + i * 60000).toISOString(),
-      open: close - 0.1,
-      high: close + 1,
-      low: close - 1,
+      time: new Date(start + i * 30 * 60000).toISOString(),
+      open,
+      high: Math.max(open, close) + 1,
+      low: Math.min(open, close) - 1,
       close,
-      volume: 100 + (i % 20),
+      volume: phase === 20 || phase === 44 ? 450 : 100 + (i % 20),
     };
   });
   const input = [...bars.slice(0, 32), null, ...bars];
@@ -61,13 +67,9 @@ export async function validateGeneratedIndicator(def: CustomIndicator) {
   const rows = (
     result as Record<string, { values: Record<string, number | null>[]; states: unknown[] }>
   )[def.id];
-  if (
-    rows?.values.length !== input.length ||
-    !def.outputs.every((k) => rows.values.some((v) => Number.isFinite(v[k])))
-  )
-    throw Error(
-      "Indicator produced no usable output within " + length + " validation bars: " + def.name,
-    );
+  if (rows?.values.length !== input.length || rows.states.length !== input.length)
+    throw Error("Indicator validation results are misaligned: " + def.name);
+  // Python checks the output schema and numeric values. An entire window of None is valid.
   if (rows.states.some((state) => JSON.stringify(state).length > 65536))
     throw Error("Indicator state is too large: " + def.name);
 }

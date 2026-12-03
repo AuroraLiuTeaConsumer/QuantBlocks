@@ -48,6 +48,13 @@ export const OpenPositionNodeData = z.object({
   side: z.enum(["long", "short"]),
   qtyType: z.literal("fixed").default("fixed"),
   qty: z.number().positive(),
+  // Levels come from the three named input ports on the signal bar.
+  stagedExit: z.object({
+    firstFraction: z.number().gt(0).lt(1),
+    moveToBreakeven: z.boolean(),
+    riskPct: z.number().positive().max(100).optional(),
+    riskCash: z.number().positive().optional(),
+  }).refine(v => !(v.riskPct && v.riskCash)).optional(),
 });
 
 export const ClosePositionNodeData = z.object({});

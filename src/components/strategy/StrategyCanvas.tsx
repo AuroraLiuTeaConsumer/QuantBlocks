@@ -94,7 +94,7 @@ function FlowCanvas({
   const hasUserChangedRef = useRef(false);
   const lastSaveRequestKeyRef = useRef(saveRequestKey ?? -1);
 
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
   const save = useCallback(async () => {
     hasUserChangedRef.current = false;
     const task = queue.current.then(async () => {
@@ -123,7 +123,11 @@ function FlowCanvas({
   useEffect(() => {
     if(!flushRef)return;
     flushRef.current=async()=>{
-      if(autosaveTimerRef.current)clearTimeout(autosaveTimerRef.current);
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      if (hasUserChangedRef.current) return save();
+      // A pending autosave already owns the current changes. Retry a failed
+      // save on Done, but leave an untouched strategy in its original language.
+      if (await queue.current) return true;
       return save();
     };
     return ()=>{flushRef.current=null;};
@@ -167,7 +171,7 @@ function FlowCanvas({
   );
   const onEdgesChangeWithDirty = useCallback(
     (changes: Parameters<typeof onEdgesChange>[0]) => {
-      hasUserChangedRef.current = true;
+      if (changes.some(c => c.type !== "select")) hasUserChangedRef.current = true;
       onEdgesChange(changes);
     },
     [onEdgesChange]

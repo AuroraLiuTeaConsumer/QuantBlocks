@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { DEFAULT_CUSTOM_PORTFOLIO } from "../lib/strategy/cross-market/custom";
-const { create } = vi.hoisted(() => ({ create: vi.fn() }));
+const { create, stream } = vi.hoisted(() => ({ create: vi.fn(), stream: vi.fn() }));
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
-    messages = { create };
+    messages = { create, stream };
   },
 }));
 import { POST } from "../app/api/ai/builder/message/route";
@@ -21,6 +21,7 @@ function request(extra = {}) {
 beforeEach(() => {
   vi.stubEnv("ANTHROPIC_API_KEY", "test-only");
   create.mockReset();
+  stream.mockReset();
 });
 describe("cross-market AI endpoint", () => {
   it("returns executable rules and uses the portfolio prompt", async () => {
@@ -53,6 +54,34 @@ describe("cross-market AI endpoint", () => {
     expect((await result.json()).portfolioDraft).toEqual(DEFAULT_CUSTOM_PORTFOLIO);
     expect(create.mock.calls[0][0].tool_choice).toEqual({ type: "auto" });
     expect(create.mock.calls[0][0].tools[0].name).toBe("return_builder_reply");
+  });
+  it("regenerates a truncated response once and returns only the complete strategy", async () => {
+    create.mockResolvedValue({ stop_reason: "max_tokens", content: [] });
+    stream.mockReturnValue({ finalMessage: async () => ({
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", name: "return_builder_reply", input: {
+        message: "规则已生成", portfolioDraft: DEFAULT_CUSTOM_PORTFOLIO,
+      } }],
+    }) });
+    const result = await POST(request({ lang: "zh" }));
+    expect(result.status).toBe(200);
+    expect((await result.json()).portfolioDraft).toEqual(DEFAULT_CUSTOM_PORTFOLIO);
+    expect(stream).toHaveBeenCalledTimes(1);
+    const initial = create.mock.calls[0][0];
+    const retry = stream.mock.calls[0][0];
+    expect(retry.messages).toEqual(initial.messages);
+    expect(retry.max_tokens).toBeGreaterThan(initial.max_tokens);
+  });
+  it("rejects a second truncation even if the partial response looks valid", async () => {
+    const partial = { stop_reason: "max_tokens", content: [
+      { type: "tool_use", name: "return_builder_reply", input: { message: "Done", draftUpdate: {} } },
+    ] };
+    create.mockResolvedValue(partial);
+    stream.mockReturnValue({ finalMessage: async () => partial });
+    const result = await POST(request({ mode: "single", lang: "zh" }));
+    expect(result.status).toBe(422);
+    expect(await result.json()).toEqual({ error: expect.stringContaining("核心交易规则") });
+    expect(stream).toHaveBeenCalledTimes(1);
   });
   it("rejects invalid generated rules instead of applying them", async () => {
     create.mockResolvedValue({

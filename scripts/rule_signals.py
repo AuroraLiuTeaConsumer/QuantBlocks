@@ -61,6 +61,18 @@ def evaluate(program, bars, indicators, previous):
             data = node["data"]
             if node["type"] == "open_position":
                 action = dict(type="OPEN", side=data.get("side", "long"), qty=data.get("qty", 1))
+                plan = data.get("stagedExit")
+                if plan:
+                    levels = {}
+                    for edge in node["inputs"]:
+                        port = edge.get("targetHandle")
+                        if port in ("stop", "first", "final"):
+                            field = edge.get("sourceHandle")
+                            ref = edge["sourceId"] if not field or field == "out" else edge["sourceId"] + ":" + field
+                            levels[port] = values.get(ref)
+                    if len(levels) != 3 or any(v is None for v in levels.values()):
+                        continue
+                    action["stagedExit"] = dict(plan, **levels)
             elif node["type"] == "close_position":
                 action = dict(type="CLOSE", reason="signal", exitPrice=0)
             else:

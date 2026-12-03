@@ -54,9 +54,19 @@ export interface CompileError {
 
 // ── Actions ──────────────────────────────────────────────────
 
+export interface StagedExit {
+  stop: number;
+  first: number;
+  final: number;
+  firstFraction: number;
+  moveToBreakeven: boolean;
+  riskPct?: number;
+  riskCash?: number;
+}
+
 export type Action = {whenAccount?:import("../account-rules").AccountPredicate} & (
   | { type: "SET_RISK"; slPct?: number; tpPct?: number; sourceNodeId: string }
-  | { type: "OPEN"; side: "long" | "short"; qty: number; sourceNodeId: string }
+  | { type: "OPEN"; side: "long" | "short"; qty: number; sourceNodeId: string; stagedExit?: StagedExit }
   | { type: "CLOSE"; reason: "signal" | "stopLoss" | "takeProfit"; sourceNodeId?: string; exitPrice: number });
 
 // ── Trade Events (output of applyActions) ────────────────────
@@ -75,6 +85,7 @@ export type TradeEvent =
       side: "long" | "short";
       qty: number;
       entryPrice: number;
+      remainingQty?: number;
       exitPrice: number;
       pnl: number;
       timeSec: number;
@@ -140,6 +151,7 @@ export interface PositionState {
   qty: number;
   entryPrice: number;
   entryTimeSec: number;
+  stagedExit?: StagedExit;
   equityStop?:number;
   slPrice: number | null;
   tpPrice: number | null;

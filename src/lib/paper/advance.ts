@@ -85,7 +85,7 @@ async function persistTrades(
   tx: Prisma.TransactionClient,
   sessionId: string,
   tradesToCreate: TradeData[],
-  prevPollCloses: Array<{ exitTime: Date; exitPrice: number; pnl: number }>,
+  prevPollCloses: Array<{ qty: number; exitTime?: Date; exitPrice?: number; pnl?: number }>,
 ): Promise<void> {
   if (prevPollCloses.length > 0) {
     const open = await tx.paperTrade.findFirst({
@@ -95,7 +95,7 @@ async function persistTrades(
     if (!open) throw new Error(`Missing open trade for paper session ${sessionId}`);
     await tx.paperTrade.update({
       where: { id: open.id },
-      data: prevPollCloses[0],
+      data: prevPollCloses[prevPollCloses.length - 1],
     });
   }
   if (tradesToCreate.length > 0) {
@@ -251,7 +251,7 @@ export async function advanceSession(
 
     const accountRules=accountRulesSchema.parse(session.strategy.accountRules??{});
     const tradesToCreate: TradeData[] = [];
-    const prevPollCloses: Array<{ exitTime: Date; exitPrice: number; pnl: number }> = [];
+    const prevPollCloses: Array<{ qty: number; exitTime?: Date; exitPrice?: number; pnl?: number }> = [];
     const processedBars: LastBar[] = [];
     let lastPrice = session.lastPrice;
     let lastBar: LastBar | null = null;
@@ -331,7 +331,13 @@ export async function advanceSession(
           });
         } else if (evt.kind === "CLOSED") {
           const openIdx = tradesToCreate.findLastIndex((t) => t.exitTime === null);
-          if (openIdx >= 0) {
+          if (evt.remainingQty) {
+            tradesToCreate.push({ sessionId, side: evt.side, qty: evt.qty,
+              entryTime: new Date(evt.entryTimeSec * 1000), entryPrice: evt.entryPrice,
+              exitTime: new Date(evt.timeSec * 1000), exitPrice: evt.exitPrice, pnl: evt.pnl });
+            if (openIdx >= 0) tradesToCreate[openIdx].qty = evt.remainingQty;
+            else prevPollCloses.push({ qty: evt.remainingQty });
+          } else if (openIdx >= 0) {
             tradesToCreate[openIdx] = {
               ...tradesToCreate[openIdx],
               exitTime: new Date(evt.timeSec * 1000),
@@ -340,6 +346,7 @@ export async function advanceSession(
             };
           } else {
             prevPollCloses.push({
+              qty: evt.qty,
               exitTime: new Date(evt.timeSec * 1000),
               exitPrice: evt.exitPrice,
               pnl: evt.pnl,

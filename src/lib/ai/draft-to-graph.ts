@@ -547,7 +547,7 @@ export function draftToStrategyGraph(draft: StrategyDraft): DraftToGraphResult {
     id: openId,
     type: "open_position",
     position: { x: X_ACTION, y: b.nextActionY() },
-    data: { side, qtyType: "fixed", qty: 1 },
+    data: { side, qtyType: "fixed", qty: draft.riskRules?.fixedQuantity ?? 1 },
   });
   b.addEdge(entryGateId, openId);
 

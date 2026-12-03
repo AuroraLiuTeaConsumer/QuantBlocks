@@ -4,6 +4,9 @@ import { reviewStrategy } from "../lib/ai/strategy-review";
 import { POST } from "../app/api/ai/builder/message/route";
 import { draftToCustomGraph } from "../lib/ai/custom-graph";
 import { normalizeDraft } from "../lib/ai/ai-builder-state";
+import { builderReply, executablePatch } from "../lib/ai/builder-workflow";
+import { pythonToGraph } from "../lib/strategy/python-source";
+import type { Strategy } from "@prisma/client";
 import { provisionIndicators } from "../lib/ai/provision-indicators";
 import { EMPTY_DRAFT } from "../lib/ai/ai-builder-state";
 
@@ -108,6 +111,43 @@ describe("shared AI indicators", () => {
     expect(provider.mock.calls[1][0].system[1].text).toContain("custom:range_pressure");
     expect(validate).toHaveBeenCalledTimes(1);
     expect(rows.size).toBe(1);
+  });
+  it("recovers a legacy bidirectional draft using the shared indicator and produces executable Python", async () => {
+    const shared = { ...def, outputs:["buy","sell","stop","first","upper","lower"] };
+    rows.set(def.id,{id:def.id,definition:shared});
+    const draftUpdate = {direction:"both",exitConditions:[{type:"custom",description:"half at first target, remainder at breakeven or second target"}]};
+    const stagedEntry = {indicator:def.id, long:{signal:"buy",stop:"stop",first:"first",final:"upper"},
+      short:{signal:"sell",stop:"stop",first:"first",final:"lower"},firstFraction:0.5,
+      moveToBreakeven:true,sizing:{kind:"riskCash",value:25}};
+    provider.mockResolvedValueOnce({stop_reason:"tool_use",content:[{type:"tool_use",name:"return_builder_reply",
+      input:{action:"build",message:"Ready",draftUpdate}}]});
+    provider.mockResolvedValueOnce({stop_reason:"tool_use",content:[{type:"tool_use",name:"map_execution",
+      input:{message:"Ready",stagedEntry}}]});
+    const res = await POST(new NextRequest("http://localhost/api/ai/builder/message", {
+      method:"POST",body:JSON.stringify({strategyId:"s",workflow:"automatic",messages:[{role:"user",content:"Risk $25 per entry."}]}),
+    }));
+    expect(res.status).toBe(200);
+    const reply=builderReply.parse(await res.json());
+    const patch=await executablePatch({id:"s",language:"graph"} as Strategy,
+      {...EMPTY_DRAFT,direction:"both"},{instrument:"BTC-PERP",timeframe:"30m"},reply);
+    expect(patch && "pythonCode" in patch && pythonToGraph(patch.pythonCode!)?.nodes.filter(n=>n.type==="open_position").length).toBe(2);
+    expect(validate).not.toHaveBeenCalled();
+  });
+  it("revalidates repaired timestamp code before publishing the shared indicator", async () => {
+    const error = Error("could not convert string to float: '2023-11-14T22:13:20.000Z'");
+    validate.mockRejectedValueOnce(error).mockResolvedValueOnce(undefined);
+    const repair = vi.fn().mockResolvedValue(def.code);
+    await provisionIndicators([{ ...def, code: 'def update(bar,state,params):\n return {"value":float(bar["time"])}, {}' }], [], "s", repair);
+    expect(repair).toHaveBeenCalledTimes(1);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(rows.get(def.id).definition).toEqual(def);
+  });
+  it("does not publish or repeatedly repair an indicator that still fails validation", async () => {
+    validate.mockRejectedValue(Error("could not convert string to float: '2023-11-14T22:13:20.000Z'"));
+    const repair = vi.fn().mockResolvedValue(def.code);
+    await expect(provisionIndicators([def], [], "s", repair)).rejects.toThrow("could not convert");
+    expect(repair).toHaveBeenCalledTimes(1);
+    expect(rows.size).toBe(0);
   });
   it("keeps the catalog untouched when any definition fails its runtime check", async () => {
     validate.mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error("output mismatch"));

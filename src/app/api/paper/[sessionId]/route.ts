@@ -57,7 +57,7 @@ export async function GET(
     const repo = getTimescaleRepo();
     const sessionStart = session.startedAt ?? new Date();
     const defaultStart = new Date(sessionStart.getTime() - 90 * 24 * 3600 * 1_000);
-    const cursor = session.barCursor ?? defaultStart;
+    const cursor = session.barCursor ? new Date(session.barCursor.getTime() + 1) : defaultStart;
     const candles = await repo.queryCandles({
       exchange: mapping.exchange,
       symbol: mapping.symbol,

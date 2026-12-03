@@ -11,7 +11,10 @@ import { StatBar, type Stat, type Stage } from "./StatBar";
 import { ChartPanel } from "./ChartPanel";
 import { RecordsColumn, type RecordsTab } from "./RecordsColumn";
 import { ResultsDock, type DockTab } from "./ResultsDock";
-import { EditorRail, type RailPanel, type EditorMode } from "./EditorRail";
+import { EditorRail, GraphMode, PythonMode, IndicatorsPanel, SetupPanel, type RailPanel, type EditorMode } from "./EditorRail";
+import { LivePanel } from "./LivePanel";
+import { MobileWorkspace } from "./MobileWorkspace";
+import { useIsMobile } from "@/lib/useIsMobile";
 import { verdictFor, VERDICT_STYLE, type SplitLike } from "./overfit";
 import { fmtNum, fmtPct, fmtUsd, isNum, toneOf } from "./format";
 
@@ -57,6 +60,10 @@ export function SingleMarketLayout(props: {
   const [dock, setDock] = useState<DockTab>("performance");
   const [panel, setPanel] = useState<RailPanel>("strategy");
   const [mode, setMode] = useState<EditorMode>("ai");
+  const isMobile = useIsMobile();
+  const [mobileTab, setMobileTab] = useState("chart");
+  const [mobileSettings, setMobileSettings] = useState<string | null>(null);
+  const [rulesMode, setRulesMode] = useState<"graph" | "python">(props.language === "python" ? "python" : "graph");
 
   // Default the records column to whichever run actually has data.
   const recordsTab: RecordsTab = records ?? (paper.session ? "paper" : "backtest");
@@ -93,6 +100,88 @@ export function SingleMarketLayout(props: {
   if (verdict) {
     const st = VERDICT_STYLE[verdict.level];
     stats.push({ label: "Overfit check", value: `${st.icon} ${tr(verdict.stat)}`, color: st.fg, tip: verdict.title });
+  }
+
+  if (isMobile) {
+    const exchangeLabel = mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance";
+    const headline = s && isNum(s.equity)
+      ? { label: "Paper P&L", value: fmtPct(((s.equity - props.initialCapital) / props.initialCapital) * 100), color: toneOf(s.equity - props.initialCapital) }
+      : bt.metrics
+        ? { label: "Backtest return", value: fmtPct(bt.metrics.totalReturnPct), color: toneOf(bt.metrics.totalReturnPct) }
+        : null;
+    const showPaper = () => { setRecords("paper"); setDock("paper"); setMobileTab("trades"); };
+    return (
+      <MobileWorkspace
+        name={strategy.name}
+        subtitle={`${strategy.instrument} · ${props.timeframe} · ${tr("Single market")}`}
+        stage={stage}
+        saveStatus={props.saveStatus}
+        onRename={props.onRename}
+        onDelete={props.onDelete}
+        headline={headline ? { ...headline, label: tr(headline.label) } : null}
+        overfit={bt.metrics ? { split, unavailable: bt.splitUnavailable } : null}
+        stats={stats.filter((x) => x.label !== "Market" && x.label !== "Overfit check")}
+        banners={props.banners}
+        tab={mobileTab}
+        onTab={setMobileTab}
+        tabs={[
+          {
+            id: "chart",
+            label: "Chart",
+            scroll: false,
+            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel bt={bt} paper={paper} source={chartSource} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
+          },
+          {
+            id: "results",
+            label: "Results",
+            scroll: false,
+            content: <ResultsDock compact bt={bt} paper={paper} tab={dock} onTab={setDock} onEditSplit={() => setMobileSettings("setup")} initialCapital={props.initialCapital} />,
+          },
+          { id: "trades", label: "Trades", scroll: false, content: <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={setRecords} className="w-full flex-1 rounded-none pb-14" /> },
+          {
+            id: "rules",
+            label: "Rules",
+            content: (
+              <div className="flex flex-col gap-3 px-4 pb-20 pt-3">
+                <div role="tablist" aria-label={tr("Edit strategy with")} className="flex rounded-[9px] bg-surface-alt p-[3px]">
+                  {(["graph", "python"] as const).map((m) => (
+                    <button key={m} type="button" role="tab" aria-selected={rulesMode === m} onClick={() => setRulesMode(m)} className={`h-[34px] flex-1 rounded-[7px] text-[13px] ${rulesMode === m ? "bg-surface shadow-[0_1px_2px_rgba(4,6,12,0.08)]" : "text-ink-2"}`}>
+                      {tr(m === "graph" ? "Graph" : "Python")}
+                    </button>
+                  ))}
+                </div>
+                {rulesMode === "graph" ? <GraphMode graph={props.graph} language={props.language} onOpen={props.onOpenGraph} /> : <PythonMode code={props.pythonCode} language={props.language} onOpen={props.onOpenPython} />}
+              </div>
+            ),
+          },
+        ]}
+        ai={props.ai(bt.runOptions, !bt.canRun || paper.isRunning)}
+        settings={[
+          { id: "setup", label: "Setup", content: <SetupPanel bt={bt} instrument={strategy.instrument} timeframe={props.timeframe} timeframeLocked={props.timeframeLocked} onTimeframe={props.onTimeframe} initialCapital={props.initialCapital} feeBps={props.feeBps} /> },
+          { id: "indicators", label: "Indicators", content: <IndicatorsPanel bt={bt} attached={props.attached} onCreate={props.onCreateIndicator} /> },
+          { id: "live", label: "Live", content: <LivePanel strategyId={strategy.id} instrument={strategy.instrument} language={props.language} /> },
+        ]}
+        settingsTab={mobileSettings}
+        onSettingsTab={setMobileSettings}
+        actions={
+          <>
+            <button type="button" onClick={() => { setMobileTab("results"); setDock("performance"); void bt.run(); }} disabled={!bt.canRun} className="hl-btn-primary h-11 flex-1 text-[14px]">
+              {bt.status === "running" ? tr("Running…") : tr("Run backtest")}
+            </button>
+            {paper.isRunning ? (
+              <button type="button" onClick={showPaper} className="hl-btn-sage flex h-11 flex-1 items-center justify-center gap-1.5 text-[14px]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#145f56]" />{tr("Paper running")}
+              </button>
+            ) : (
+              <button type="button" onClick={() => { showPaper(); void paper.start(); }} disabled={!paper.canStart} className="hl-btn-outline h-11 flex-1 text-[14px] disabled:opacity-50">
+                {tr(paper.loading ? "Starting…" : "Start paper")}
+              </button>
+            )}
+            <button type="button" onClick={() => setMobileSettings("live")} className="hl-btn-outline h-11 w-12 shrink-0 text-[12.5px]">{tr("Live")}</button>
+          </>
+        }
+      />
+    );
   }
 
   return (

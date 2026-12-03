@@ -40,6 +40,7 @@ export default function StrategiesPage() {
     if (params.get("create") === "1") openNewStrategy({ market: params.get("instrument") ?? undefined });
     const stage = params.get("stage");
     if (stage === "Draft" || stage === "Backtested" || stage === "Paper" || stage === "Live") setTab(stage);
+    if (params.get("view") === "deleted") setShowTrash(true);
   }, [loadAll, openNewStrategy]);
 
   useEffect(() => {
@@ -98,7 +99,7 @@ export default function StrategiesPage() {
 
   return (
     <main className="desk-page flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="hidden flex-wrap items-end justify-between gap-3 md:flex">
         <div>
           <h1 className="desk-title">{tr("Strategies")}</h1>
           <p className="mt-1 text-[12.5px] text-ink-2">{tr("Every strategy moves through the same stages: Draft → Backtested → Paper → Live.")}</p>
@@ -139,14 +140,14 @@ export default function StrategiesPage() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <div role="tablist" aria-label={tr("Stage")} className="flex gap-0.5 rounded-lg bg-secondary p-[3px]">
+            <div role="tablist" aria-label={tr("Stage")} className="qb-no-scrollbar flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-secondary p-[3px]">
               {(["All", "Draft", "Backtested", "Paper", "Live"] as const).map((s) => (
                 <button key={s} type="button" role="tab" aria-selected={tab === s} onClick={() => setTab(s)} className="desk-range flex items-center gap-1.5 text-[12.5px]">
                   {tr(s)}<span className="text-[11px] text-ink-3">{counts[s]}</span>
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-1.5 text-[12px] text-ink-2">
+            <label className="hidden items-center gap-1.5 text-[12px] text-ink-2 md:flex">
               {tr("Scope")}
               <select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)} className="hl-input h-[30px] text-[12.5px]">
                 <option value="all">{tr("All")}</option>
@@ -154,7 +155,7 @@ export default function StrategiesPage() {
                 <option value="Portfolio">{tr("Multi-market portfolio")}</option>
               </select>
             </label>
-            <label className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-2">
+            <label className="flex items-center gap-1.5 text-[12px] text-ink-2 md:ml-auto">
               {tr("Sort")}
               <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="hl-input h-[30px] text-[12.5px]">
                 <option value="edited">{tr("Last edited")}</option>

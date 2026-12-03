@@ -193,6 +193,18 @@ export function AiBuilderPanel({
               : "Describe your trading rules. The completed strategy will backtest automatically."}
           </p>
         )}
+        {ready && !turns.length && (
+          <div className="flex flex-wrap gap-1.5">
+            {(hasImplementation
+              ? zh ? ["解释这些规则", "加一个 3% 止损", "让它在样本外更稳健"] : ["Explain these rules", "Add a 3% stop loss", "Make it hold up out-of-sample"]
+              : zh ? ["RSI(14) 低于 30 买入，高于 70 卖出", "50/200 均线交叉做趋势", "加一个 3% 止损"] : ["Buy when RSI(14) < 30, sell above 70", "Trend-follow a 50/200 SMA cross", "Add a 3% stop loss"]
+            ).map((label) => (
+              <button key={label} type="button" disabled={busy || disabled} onClick={() => setInput(label)} className="min-h-[32px] rounded-full border border-line bg-surface px-3 text-[12px] text-ink-2 hover:text-ink-1">
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {turns.map((t, i) => (
           <div key={t.key} className="flex flex-col gap-2 text-[13px]">
             <p className="max-w-[90%] self-end whitespace-pre-wrap rounded-lg bg-secondary p-2">
@@ -279,7 +291,7 @@ export function AiBuilderPanel({
           {zh ? "清空对话" : "Clear chat"}
         </button>
         <button
-          className="hl-btn-primary px-3"
+          className="hl-btn-primary h-10 px-5 md:h-auto md:px-3"
           disabled={!ready || busy || !!watch || disabled || !input.trim()}
           onClick={() => void send(input)}
         >

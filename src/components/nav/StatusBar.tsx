@@ -43,7 +43,7 @@ export function StatusBar({ note }: { note?: string }) {
   const onlineOk = online !== false;
 
   return (
-    <footer className="flex h-[30px] shrink-0 flex-wrap items-center gap-3.5 bg-surface px-2 text-[12px] text-ink-2">
+    <footer className="hidden h-[30px] md:flex shrink-0 flex-wrap items-center gap-3.5 bg-surface px-2 text-[12px] text-ink-2">
       <span
         className="inline-flex h-[18px] items-center gap-1 rounded-[5px] border px-1.5 text-[10.5px]"
         style={{

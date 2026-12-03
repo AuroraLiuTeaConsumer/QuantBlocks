@@ -356,6 +356,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           pythonRequestKey={pythonRequestKey} saveRequestKey={saveRequestKey}
           seedPrompt={seedPrompt} onSeedConsumed={consumeSeed}
           onCreateIndicator={() => setIndicatorLibraryOpen(true)}
+          mobile={{ name: strategyName, saveStatus, onRename: handleRename, onDelete: () => setConfirmDelete(true), banners }}
           renderHeader={(stats, stage) => (
             <>
               <StatBar

@@ -4,8 +4,26 @@
     {
       "name": "quantblocks-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "quantblocks-mobile",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--",
+        "-p",
+        "3010"
+      ],
+      "env": {
+        "NEXT_DIST_DIR": ".next-mobile"
+      },
+      "port": 3010
     }
   ]
 }

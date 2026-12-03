@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "phone:build": "NEXT_DIST_DIR=.next-phone next build",
+    "phone:start": "NEXT_DIST_DIR=.next-phone next start -H 0.0.0.0 -p 3010",
     "lint": "next lint",
     "format": "prettier --write .",
     "test": "vitest run",

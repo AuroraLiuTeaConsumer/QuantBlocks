@@ -146,7 +146,7 @@ function GlobalSearch() {
   );
 }
 
-function LanguageMenu() {
+export function LanguageMenu() {
   const tr = useUITranslation();
   const { lang, setLang } = useLang();
   const [open, setOpen] = useState(false);
@@ -193,7 +193,7 @@ export function GlobalNav() {
   const tr = useUITranslation();
   const { openNewStrategy } = useNewStrategy();
   return (
-    <header className="flex h-[52px] shrink-0 flex-wrap items-center gap-7 bg-surface px-4">
+    <header className="hidden h-[52px] shrink-0 flex-wrap md:flex items-center gap-7 bg-surface px-4">
       <Link href="/" className="flex items-center gap-2 text-ink-1" aria-label="QuantBlocks">
         <BrandMark />
         <span className="text-[18px] font-medium tracking-[-0.02em]">QuantBlocks</span>

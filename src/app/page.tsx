@@ -13,8 +13,8 @@ type ChartTab = "equity" | "pnl" | "drawdown";
 
 function Card({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-lg bg-surface p-4">
-      <div className="text-[12px] text-ink-3">{label}</div>
+    <div className="min-w-0 rounded-lg bg-surface p-3 md:p-4">
+      <div className="truncate text-[12px] text-ink-3">{label}</div>
       {children}
     </div>
   );
@@ -119,7 +119,7 @@ export default function Home() {
   return (
     <main className="desk-page flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="hidden md:block">
           <h1 className="desk-title">{tr("Portfolio")}</h1>
           <p className="mt-1 text-[12.5px] text-ink-2">{tr("Paper-traded and backtested results. No live capital is deployed yet.")}</p>
         </div>
@@ -130,9 +130,9 @@ export default function Home() {
         </div>
       </div>
 
-      <section aria-label={tr("Summary")} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label={tr("Summary")} className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
         <Card label={tr("Paper equity")}>
-          <div className="mt-1.5 text-[26px]">{paper.length ? fmtUsd(paperEquity) : "—"}</div>
+          <div className="mt-1.5 text-[19px] md:text-[26px]">{paper.length ? fmtUsd(paperEquity) : "—"}</div>
           {paper.length > 0 && (
             <div className="mt-1 flex items-center gap-2 text-[12px]" style={{ color: pnl >= 0 ? "var(--green)" : "var(--red)" }}>
               {fmtUsd(pnl, 2, true)}
@@ -141,11 +141,11 @@ export default function Home() {
           )}
         </Card>
         <Card label={tr("Capital in paper sessions")}>
-          <div className="mt-1.5 text-[26px]">{paper.length ? fmtUsd(allocated, 0) : "—"}</div>
+          <div className="mt-1.5 text-[19px] md:text-[26px]">{paper.length ? fmtUsd(allocated, 0) : "—"}</div>
           <div className="mt-1 text-[12px] text-ink-2">{tr("{n} session(s) running", { n: paper.length })}</div>
         </Card>
         <Card label={tr("Max drawdown (paper)")}>
-          <div className="mt-1.5 text-[26px] text-loss">{worst ? fmtPct(-Math.abs(worst.maxDd)) : "—"}</div>
+          <div className="mt-1.5 text-[19px] md:text-[26px] text-loss">{worst ? fmtPct(-Math.abs(worst.maxDd)) : "—"}</div>
           <div className="mt-1 truncate text-[12px] text-ink-2">{worst?.name ?? tr("No paper sessions")}</div>
         </Card>
         <Card label={tr("Pipeline")}>
@@ -164,12 +164,12 @@ export default function Home() {
       </section>
 
       <div className="flex flex-wrap gap-3">
-        <section aria-label={tr("Equity")} className="min-w-0 flex-[2_1_560px] rounded-lg bg-surface p-4">
+        <section aria-label={tr("Equity")} className="min-w-0 flex-[2_1_340px] rounded-lg bg-surface p-3 md:p-4">
           <div className="-mt-1 mb-3 flex items-center gap-4 border-b border-line-hair">
             {([["equity", "Equity"], ["pnl", "P&L"], ["drawdown", "Drawdown"]] as const).map(([id, l]) => (
               <button key={id} type="button" aria-selected={chartTab === id} role="tab" onClick={() => setChartTab(id)} className="hl-tab pb-2.5 pt-1.5">{tr(l)}</button>
             ))}
-            <span className="ml-auto text-[12px] text-ink-3">{tr("Paper sessions only · backtests excluded")}</span>
+            <span className="ml-auto hidden text-[12px] text-ink-3 sm:inline">{tr("Paper sessions only · backtests excluded")}</span>
           </div>
           {chartReady ? (
             <>
@@ -185,7 +185,7 @@ export default function Home() {
             </div>
           )}
         </section>
-        <section aria-label={tr("Needs attention")} className="flex min-w-0 flex-[1_1_320px] flex-col gap-2.5 rounded-lg bg-surface p-4">
+        <section aria-label={tr("Needs attention")} className="flex min-w-0 flex-[1_1_300px] flex-col gap-2.5 rounded-lg bg-surface p-3 md:p-4">
           <h2 className="text-[14px] font-medium">{tr("Needs attention")}</h2>
           {strategies && alerts.length === 0 && <div className="text-[12.5px] text-ink-3">{tr("Nothing needs attention.")}</div>}
           {alerts.map((a) => (

@@ -99,7 +99,7 @@ export function EquitySplitChart({
         {pct != null && model.oosRange && (
           <span
             className="absolute top-1 ml-1.5 whitespace-nowrap rounded-[3px] bg-[rgba(238,243,243,0.9)] px-1 text-[11.5px] text-ink-1"
-            style={pct > 72 ? { right: 4 } : { left: `${pct}%` }}
+            style={pct > 55 ? { right: 4 } : { left: `${pct}%` }}
           >
             {tr("Out-of-sample")} · {model.oosRange}
           </span>

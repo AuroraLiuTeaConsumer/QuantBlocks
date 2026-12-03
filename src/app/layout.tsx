@@ -1,12 +1,21 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { GlobalNav } from "@/components/nav/GlobalNav";
 import { StatusBar } from "@/components/nav/StatusBar";
+import { MobileHeader, MobileTabBar } from "@/components/nav/MobileNav";
 import { Providers } from "./Providers";
 
 export const metadata: Metadata = {
   title: "QuantBlocks",
   description: "Strategy building + backtesting workspace for perpetual trading",
+  appleWebApp: { capable: true, title: "QuantBlocks", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -25,8 +34,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers>
           <div className="qb-shell">
             <GlobalNav />
+            <MobileHeader />
             <div className="qb-main">{children}</div>
             <StatusBar />
+            <MobileTabBar />
           </div>
         </Providers>
       </body>

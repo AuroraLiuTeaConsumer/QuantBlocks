@@ -42,11 +42,14 @@ export function RecordsColumn({
   paper,
   tab,
   onTab,
+  className = "w-full max-w-[300px] shrink-0 xl:w-[290px]",
 }: {
   bt: BacktestController;
   paper: PaperController;
   tab: RecordsTab;
   onTab: (t: RecordsTab) => void;
+  /** Width classes; the phone layout passes a full-width override. */
+  className?: string;
 }) {
   const tr = useUITranslation();
   const [filter, setFilter] = useState<Filter>("all");
@@ -96,7 +99,7 @@ export function RecordsColumn({
   else if (tab === "paper" && source.length === 0 && !hasOpen) empty = { title: "No closed trades yet", body: "Closed paper trades appear here as the replay runs." };
 
   return (
-    <section aria-label={tr("Trade records")} className="hl-panel flex min-h-0 w-full max-w-[300px] shrink-0 flex-col overflow-hidden xl:w-[290px]">
+    <section aria-label={tr("Trade records")} className={`hl-panel flex min-h-0 flex-col overflow-hidden ${className}`}>
       <TabBar
         stretch
         label={tr("Trade records")}

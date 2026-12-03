@@ -17,6 +17,8 @@ import { EquitySplitChart } from "@/components/workspace/EquitySplitChart";
 import { OverfitChip, SplitTable } from "@/components/workspace/ResultsDock";
 import { splitFromEquity, verdictFor, VERDICT_STYLE } from "@/components/workspace/overfit";
 import { useElementSize } from "@/components/workspace/useElementSize";
+import { MobileWorkspace } from "@/components/workspace/MobileWorkspace";
+import { useIsMobile } from "@/lib/useIsMobile";
 import { MarketSelector } from "../strategy/MarketSelector";
 import { CrossMarketPaperPanel } from "./CrossMarketPaperPanel";
 import { CrossMarketEquityChart } from "./CrossMarketEquityChart";
@@ -257,11 +259,13 @@ function initialForm(strategy: ExistingStrategy): FormState {
   return form;
 }
 
-export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKey, onSaveSuccess, onError, onBusyChange, renderHeader, onCreateIndicator, seedPrompt, onSeedConsumed }: {
+export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKey, onSaveSuccess, onError, onBusyChange, renderHeader, mobile, onCreateIndicator, seedPrompt, onSeedConsumed }: {
   strategy: ExistingStrategy;
   pythonRequestKey?: number;
   saveRequestKey?: number;
   renderHeader: (stats: Stat[], stage: Stage) => ReactNode;
+  /** Header pieces for the phone layout, which draws its own header. */
+  mobile: { name: string; saveStatus: "idle" | "saving" | "saved" | "error"; onRename: (name: string) => Promise<void>; onDelete: () => void; banners: ReactNode };
   onCreateIndicator: () => void;
   seedPrompt?: string | null;
   onSeedConsumed?: () => void;
@@ -270,6 +274,10 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
   onBusyChange: (busy: boolean) => void;
 }) {
   const tr = useUITranslation();
+  const isMobile = useIsMobile();
+  const [mobileTab, setMobileTab] = useState("chart");
+  const [mobileSettings, setMobileSettings] = useState<string | null>(null);
+  const [rulesMode, setRulesMode] = useState<"graph" | "python">(strategy.crossMarketKind === "python-portfolio" ? "python" : "graph");
   const [form, setForm] = useState<FormState>(() => initialForm(strategy));
   const [graphOpen,setGraphOpen]=useState(false);
   const [graph,setGraph]=useState<MarketGraph>(()=>(strategy.params as {graph?:MarketGraph}|null)?.graph??{nodes:[],edges:[]});
@@ -861,161 +869,269 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
       initialCapital:form.initialCapital,feeBps:form.feeBps,slippageBps:form.slippageBps,includeFunding:form.includeFunding}}
     seedPrompt={seedPrompt} onSeedConsumed={onSeedConsumed}/>;
 
+  const showPaperDock = () => { setDock("paper"); setMobileTab("results"); };
+  const openSetup = () => (isMobile ? setMobileSettings("setup") : setPanel("setup"));
+
+  const chartSection = (
+    <section aria-label={tr("Chart")} className="hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col">
+      <TabBar label={tr("Chart view")} value={chartTab} onChange={setChartTab} tabs={[{ id: "equity", label: tr("Equity") }, { id: "markets", label: tr("Markets") }]}>
+        <span className="ml-auto hidden self-center pr-3 text-[12px] text-ink-3 sm:inline">{tr("Strategy vs equal-weight universe · log scale")}</span>
+      </TabBar>
+      <div ref={chartBox.ref} className="relative min-h-0 flex-1 overflow-hidden">
+        {chartTab === "equity" ? (
+          run && cm && equityCurve.length > 1 ? (
+            <div className="absolute inset-0 p-2">
+              <CrossMarketEquityChart equityCurve={equityCurve} benchmarkCurve={cm.benchmarkCurve} height={Math.max(200, chartBox.height - 44)} />
+            </div>
+          ) : (
+            <EmptyState
+              title={tr(running ? "Running portfolio backtest…" : "Test your markets together")}
+              body={tr(running ? "Loading the panel and estimating weights per rebalance. Large universes take a minute or two." : "Run a backtest to see portfolio equity against the equal-weight universe.")}
+              action={!running && <button type="button" onClick={handleRun} disabled={!canRun} className="hl-btn-primary h-8 px-4">{tr("Run backtest")}</button>}
+            />
+          )
+        ) : (
+          <div className="absolute inset-0 overflow-auto p-2"><ResearchChart strategyId={strategyId} universe={payload.universe} indicators={strategy.customIndicators ?? []} /></div>
+        )}
+      </div>
+    </section>
+  );
+
+  const recordsSection = (
+    <section aria-label={tr("Trade records")} className={isMobile ? "flex min-h-0 flex-1 flex-col overflow-hidden pb-14" : "hl-panel flex min-h-0 w-full max-w-[300px] shrink-0 flex-col overflow-hidden xl:w-[290px]"}>
+      <TabBar stretch label={tr("Trade records")} value={records} onChange={setRecords} tabs={[{ id: "backtest", label: tr("Backtest") }, { id: "paper", label: tr("Paper") }, { id: "live", label: tr("Live") }]} />
+      {records === "backtest" ? (
+        <>
+          <div className="flex h-[38px] shrink-0 items-center justify-between border-b border-line-hair px-2.5 text-[12.5px]">
+            <span>{tr("Rebalances")}</span>
+            <span className="text-ink-3">{tr("{n} total", { n: cm?.rebalances.length ?? 0 })}</span>
+          </div>
+          <div className="grid shrink-0 grid-cols-[1.1fr_0.8fr_1fr] px-2.5 pb-1 pt-[7px] text-[12px] text-ink-3">
+            <span>{tr("Date")}</span><span className="text-right">{tr("Positions")}</span><span className="text-right">{tr("Turnover")}</span>
+          </div>
+          {recordRows.length === 0 ? (
+            <EmptyState title={tr(running ? "Running…" : "No backtest yet")} body={tr("Rebalances appear here after a run.")} />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {recordRows.map((r) => (
+                <div key={r.index} className="hl-row relative grid grid-cols-[1.1fr_0.8fr_1fr] px-2.5 py-1 text-[12.5px]">
+                  <span aria-hidden="true" className="absolute bottom-px right-0 top-px bg-accent-bg" style={{ width: `${Math.round((r.turnover / maxTurnover) * 100)}%` }} />
+                  <span className="relative text-ink-2">{r.time.slice(0, 10)}</span>
+                  <span className="relative text-right">{r.positionCount}</span>
+                  <span className="relative text-right">{pct(r.turnover * 100, 0)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex shrink-0 justify-between bg-surface-alt px-2.5 py-[7px] text-[12.5px]">
+            <span><span className="text-ink-3">{tr("Win")}</span> {metrics ? pct((metrics.winRate ?? 0) * 100, 0) : "—"}</span>
+            <span><span className="text-ink-3">{tr("Fees")}</span> {cm ? usd(cm.costs.feesPaid) : "—"}</span>
+            <span><span className="text-ink-3">{tr("Funding")}</span> {cm ? usd(cm.costs.fundingPaid) : "—"}</span>
+          </div>
+        </>
+      ) : records === "paper" ? (
+        <EmptyState title={tr("Paper rebalances")} body={tr("Open the Paper session tab below to start, stop and follow the replay.")} action={<button type="button" onClick={showPaperDock} className="hl-btn-sage h-8 px-3">{tr("Open paper session")}</button>} />
+      ) : (
+        <EmptyState title={tr("No live trades")} body={tr("Live execution is not available yet. Fills will appear here once a strategy goes live.")} />
+      )}
+    </section>
+  );
+
+  const resultsSection = (
+    <section aria-label={tr("Results")} className={isMobile ? "flex min-h-0 flex-1 flex-col" : "hl-panel flex h-[290px] shrink-0 flex-col"}>
+      <TabBar
+        className={isMobile ? "qb-no-scrollbar overflow-x-auto" : ""}
+        label={tr("Results")}
+        value={dock}
+        onChange={setDock}
+        tabs={[
+          { id: "performance", label: tr("Performance") },
+          { id: "positions", label: tr("Positions"), count: `(${lastWeights?.rows.length ?? 0})` },
+          { id: "paper", label: tr("Paper session") },
+          { id: "activity", label: tr("Activity") },
+        ]}
+      >
+        {!isMobile && <div className="ml-auto flex items-center gap-3.5 pr-2.5 text-[12px] text-ink-2">
+          <span className="text-ink-3">{tr("Period")}</span>
+          <span>{form.from} → {form.to}</span>
+        </div>}
+      </TabBar>
+      <div className={`flex min-h-0 flex-1 flex-col ${isMobile ? "overflow-y-auto pb-16" : "overflow-hidden"}`}>
+        {dock === "performance" && (
+          !metrics ? (
+            <EmptyState title={tr(error ? "Backtest failed" : "No backtest yet")} body={error ? <span className="text-loss">{tr(error)}</span> : tr("Run a backtest to compare in-sample and out-of-sample results.")} />
+          ) : (
+            <div className="flex flex-wrap gap-6 overflow-y-auto px-4 pb-2 pt-2.5">
+              <div className="min-w-0 flex-[1_1_360px]">
+                <EquitySplitChart equity={run?.log?.equityCurve ?? []} benchmark={(cm?.benchmarkCurve ?? []).map((b) => ({ time: Math.floor(new Date(b.time).getTime() / 1000), value: b.value }))} splitTime={split?.splitTime} benchLabel={tr("Universe (EW)")} />
+              </div>
+              <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
+                <OverfitChip split={split} unavailable={split ? null : "The run is too short to hold back an out-of-sample segment."} />
+                {split ? <SplitTable split={split} /> : null}
+                <div className="flex flex-wrap justify-between gap-2.5 text-[12px] text-ink-3">
+                  <span>{tr("Split {a} / {b} by time · measured within one continuous run", { a: Math.round(trainFraction * 100), b: 100 - Math.round(trainFraction * 100) })}</span>
+                  <button type="button" onClick={openSetup} className="text-accent-ink hover:underline">{tr("Change split →")}</button>
+                </div>
+              </div>
+            </div>
+          )
+        )}
+        {dock === "positions" && (
+          !lastWeights ? (
+            <EmptyState title={tr("No positions")} body={tr("Target weights from the latest rebalance appear here after a backtest.")} />
+          ) : (
+            <div className="overflow-auto">
+              <table className="w-full border-collapse text-[12.5px]">
+                <thead><tr className="text-left text-ink-3">{["Side", "Market", "Weight", "Realised P&L", "Episodes"].map((h) => <th key={h} className="sticky top-0 border-b border-line-hair bg-surface px-4 py-[9px] font-normal">{tr(h)}</th>)}</tr></thead>
+                <tbody>
+                  {lastWeights.rows.map(([sym, w]) => {
+                    const a = attributionBy.get(sym);
+                    return (
+                      <tr key={sym} className="hl-row">
+                        <td className="px-4 py-[6px]" style={{ color: w >= 0 ? "var(--green)" : "var(--red)" }}>{tr(w >= 0 ? "Long" : "Short")}</td>
+                        <td className="px-4 py-[6px]">{ticker(sym)}</td>
+                        <td className="px-4 py-[6px]">{signedPct(w * 100, 1)}</td>
+                        <td className="px-4 py-[6px]" style={{ color: a ? (a.realizedPnl >= 0 ? "var(--green)" : "var(--red)") : undefined }}>{a ? usd(a.realizedPnl) : "—"}</td>
+                        <td className="px-4 py-[6px] text-ink-2">{a?.episodes ?? "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="px-4 py-2 text-[12px] text-ink-3">{tr("As of the last rebalance · {d}", { d: lastWeights.time.slice(0, 10) })}</div>
+            </div>
+          )
+        )}
+        <div className={dock === "paper" ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : "hidden"}>
+          <CrossMarketPaperPanel strategyId={strategyId} active={dock === "paper"}
+            onPrepare={saveConfiguration} initialCapital={form.initialCapital} feeBps={form.feeBps}
+            slippageBps={form.slippageBps} includeFunding={form.includeFunding}
+            onBusyChange={busy => { setPaperBusy(busy); onBusyChange(busy); }} />
+        </div>
+        {dock === "activity" && (
+          <div className="overflow-y-auto py-1.5">
+            {!cm ? <EmptyState title={tr("Nothing logged yet")} /> : (
+              <>
+                {cm.warnings.map((w, i) => (
+                  <div key={`w${i}`} className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredTo.slice(0, 10)}</span><span className="text-sage-ink">{tr("Warning")}</span><span className="text-ink-2">{tr(w)}</span></div>
+                ))}
+                {cm.universe.excludedCount > 0 && <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-sage-ink">{tr("Excluded")}</span><span className="text-ink-2">{tr("{n} candidate instruments were excluded for insufficient bars or coverage.", { n: cm.universe.excludedCount })}</span></div>}
+                <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-sage-ink">{tr("Universe")}</span><span className="text-ink-2">{tr("Stored instruments only. Delisted symbols are included only if they were backfilled.")}</span></div>
+                <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-ink-2">{tr("Costs")}</span><span className="text-ink-2">{tr("Fills at next bar open · {s} bps slippage · {f} bps fees · funding {fund}. No margin calls or liquidations are simulated.", { s: run?.log?.slippageBps ?? "—", f: run?.log?.feeBps ?? "—", fund: run?.log?.includeFunding === false ? tr("not charged") : tr("charged when stored") })}</span></div>
+                {recordRows.slice(0, 40).map((r) => (
+                  <div key={`r${r.index}`} className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{r.time.slice(0, 10)}</span><span className="text-ink-2">{tr("Rebalance")}</span><span className="text-ink-2">{tr("{p} positions · turnover {t} · equity {e}{s}", { p: r.positionCount, t: pct(r.turnover * 100, 0), e: usd(r.equityBefore), s: r.skipped.length ? ` · ${r.skipped.length} skipped` : "" })}</span></div>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  const indicatorsContent = (
+      <div className="flex flex-col gap-0.5">
+        <div className="pb-1 text-[12px] text-ink-3">{tr("Custom indicators ({n})", { n: (strategy.customIndicators ?? []).length })}</div>
+        {(strategy.customIndicators ?? []).map((ind) => (
+          <div key={ind.id} className="hl-row flex justify-between rounded-md px-1 py-[7px] text-[12.5px]"><span>{ind.name}</span><span className="text-ink-3">Python</span></div>
+        ))}
+        {(strategy.customIndicators ?? []).length === 0 && <div className="py-1.5 text-[12.5px] text-ink-3">{tr("None attached. Use them in Python with indicator(\"id\", series).")}</div>}
+        <button type="button" onClick={onCreateIndicator} className="hl-btn-primary mt-2.5 h-9">{tr("Create indicator")}</button>
+      </div>
+  );
+
+  const setupContent = (
+      <div className="flex flex-col gap-3.5">
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="pb-1.5 text-[12px] text-ink-3">{tr("Validation")}</legend>
+          <RailField label={tr("Out-of-sample hold-out")}>
+            <select value={String(Math.round((1 - trainFraction) * 100))} onChange={(e) => setTrainFraction(1 - Number(e.target.value) / 100)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none">
+              {[20, 30, 40, 50].map((p) => <option key={p} value={p}>{tr("Last {p}%", { p })}</option>)}
+            </select>
+          </RailField>
+        </fieldset>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="pb-1.5 text-[12px] text-ink-3">{tr("Backtest period")}</legend>
+          <RailField label={tr("From")}><input type="date" value={form.from} onChange={(e) => set("from", e.target.value)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none" /></RailField>
+          <RailField label={tr("To")}><input type="date" value={form.to} onChange={(e) => set("to", e.target.value)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none" /></RailField>
+        </fieldset>
+        {configuration}
+        <button type="button" disabled={running || paperBusy} onClick={() => void saveConfiguration().catch(e => onError(e.message))} className="hl-btn-secondary h-9">{tr("Save settings")}</button>
+      </div>
+  );
+
+  if (isMobile) {
+    return (
+      <>
+        <MobileWorkspace
+          name={mobile.name}
+          subtitle={`${form.symbols ? tr("{n} markets", { n: form.symbols.length }) : tr("All stored")} · ${form.timeframe} · ${tr("Portfolio")}`}
+          stage={stage}
+          saveStatus={mobile.saveStatus}
+          onRename={mobile.onRename}
+          onDelete={mobile.onDelete}
+          headline={metrics ? { label: tr("Backtest return"), value: signedPct(metrics.totalReturnPct), color: metrics.totalReturnPct != null && metrics.totalReturnPct < 0 ? "var(--red)" : "var(--green)" } : null}
+          overfit={metrics ? { split, unavailable: split ? null : "The run is too short to hold back an out-of-sample segment." } : null}
+          stats={stats.filter((x) => x.label !== "Universe" && x.label !== "Return" && x.label !== "Overfit check")}
+          banners={<>{mobile.banners}{error && <div role="alert" className="shrink-0 bg-loss-bg px-4 py-2 text-[12.5px] text-loss-ink">{tr(error)}</div>}</>}
+          tab={mobileTab}
+          onTab={setMobileTab}
+          tabs={[
+            { id: "chart", label: "Chart", scroll: false, content: <div className="flex min-h-0 flex-1 flex-col pb-14">{chartSection}</div> },
+            { id: "results", label: "Results", scroll: false, content: resultsSection },
+            { id: "trades", label: "Rebalances", scroll: false, content: recordsSection },
+            {
+              id: "rules",
+              label: "Rules",
+              content: (
+                <div className="flex flex-col gap-3 px-4 pb-20 pt-3">
+                  <div role="tablist" aria-label={tr("Edit strategy with")} className="flex rounded-[9px] bg-surface-alt p-[3px]">
+                    {(["graph", "python"] as const).map((m) => (
+                      <button key={m} type="button" role="tab" aria-selected={rulesMode === m} onClick={() => setRulesMode(m)} className={`h-[34px] flex-1 rounded-[7px] text-[13px] ${rulesMode === m ? "bg-surface shadow-[0_1px_2px_rgba(4,6,12,0.08)]" : "text-ink-2"}`}>
+                        {tr(m === "graph" ? "Graph" : "Python")}
+                      </button>
+                    ))}
+                  </div>
+                  {rulesMode === "graph" ? graphSummary : pythonPanel}
+                </div>
+              ),
+            },
+          ]}
+          ai={aiPanel}
+          settings={[
+            { id: "setup", label: "Setup", content: setupContent },
+            { id: "indicators", label: "Indicators", content: indicatorsContent },
+          ]}
+          settingsTab={mobileSettings}
+          onSettingsTab={setMobileSettings}
+          actions={
+            <>
+              <button type="button" onClick={() => { setMobileTab("results"); setDock("performance"); handleRun(); }} disabled={!canRun} className="hl-btn-primary h-11 flex-1 text-[14px]">
+                {running ? tr("Running…") : tr("Run backtest")}
+              </button>
+              <button type="button" onClick={showPaperDock} className={`${paperBusy ? "hl-btn-sage" : "hl-btn-outline"} flex h-11 flex-1 items-center justify-center gap-1.5 text-[14px]`}>
+                {paperBusy && <span className="h-1.5 w-1.5 rounded-full bg-[#145f56]" />}
+                {tr(paperBusy ? "Paper running" : "Start paper")}
+              </button>
+            </>
+          }
+        />
+        {graphOpen && !paperBusy && <MarketGraphEditor graph={graph} onChange={setGraph} symbols={form.symbols??universe?.series.map(s=>s.symbol)??[]} attached={strategy.customIndicators??[]} strategyId={strategyId} onDismiss={() => setGraphOpen(false)} onClose={async () => {await saveConfiguration(); setGraphOpen(false);}}/>}
+      </>
+    );
+  }
+
   return (
     <div className="flex min-h-[760px] flex-1 flex-wrap gap-1 lg:h-[calc(100dvh-90px)] lg:min-h-[640px] lg:flex-none lg:flex-nowrap">
       <div className="flex min-h-0 min-w-0 flex-[999_1_720px] flex-col gap-1">
         {renderHeader(stats, stage)}
         <div className="flex min-h-[300px] flex-1 flex-wrap gap-1 md:flex-nowrap">
-          <section aria-label={tr("Chart")} className="hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col">
-            <TabBar label={tr("Chart view")} value={chartTab} onChange={setChartTab} tabs={[{ id: "equity", label: tr("Equity") }, { id: "markets", label: tr("Markets") }]}>
-              <span className="ml-auto self-center pr-3 text-[12px] text-ink-3">{tr("Strategy vs equal-weight universe · log scale")}</span>
-            </TabBar>
-            <div ref={chartBox.ref} className="relative min-h-0 flex-1 overflow-hidden">
-              {chartTab === "equity" ? (
-                run && cm && equityCurve.length > 1 ? (
-                  <div className="absolute inset-0 p-2">
-                    <CrossMarketEquityChart equityCurve={equityCurve} benchmarkCurve={cm.benchmarkCurve} height={Math.max(200, chartBox.height - 44)} />
-                  </div>
-                ) : (
-                  <EmptyState
-                    title={tr(running ? "Running portfolio backtest…" : "Test your markets together")}
-                    body={tr(running ? "Loading the panel and estimating weights per rebalance. Large universes take a minute or two." : "Run a backtest to see portfolio equity against the equal-weight universe.")}
-                    action={!running && <button type="button" onClick={handleRun} disabled={!canRun} className="hl-btn-primary h-8 px-4">{tr("Run backtest")}</button>}
-                  />
-                )
-              ) : (
-                <div className="absolute inset-0 overflow-auto p-2"><ResearchChart strategyId={strategyId} universe={payload.universe} indicators={strategy.customIndicators ?? []} /></div>
-              )}
-            </div>
-          </section>
+          {chartSection}
 
-          <section aria-label={tr("Trade records")} className="hl-panel flex min-h-0 w-full max-w-[300px] shrink-0 flex-col overflow-hidden xl:w-[290px]">
-            <TabBar stretch label={tr("Trade records")} value={records} onChange={setRecords} tabs={[{ id: "backtest", label: tr("Backtest") }, { id: "paper", label: tr("Paper") }, { id: "live", label: tr("Live") }]} />
-            {records === "backtest" ? (
-              <>
-                <div className="flex h-[38px] shrink-0 items-center justify-between border-b border-line-hair px-2.5 text-[12.5px]">
-                  <span>{tr("Rebalances")}</span>
-                  <span className="text-ink-3">{tr("{n} total", { n: cm?.rebalances.length ?? 0 })}</span>
-                </div>
-                <div className="grid shrink-0 grid-cols-[1.1fr_0.8fr_1fr] px-2.5 pb-1 pt-[7px] text-[12px] text-ink-3">
-                  <span>{tr("Date")}</span><span className="text-right">{tr("Positions")}</span><span className="text-right">{tr("Turnover")}</span>
-                </div>
-                {recordRows.length === 0 ? (
-                  <EmptyState title={tr(running ? "Running…" : "No backtest yet")} body={tr("Rebalances appear here after a run.")} />
-                ) : (
-                  <div className="min-h-0 flex-1 overflow-y-auto">
-                    {recordRows.map((r) => (
-                      <div key={r.index} className="hl-row relative grid grid-cols-[1.1fr_0.8fr_1fr] px-2.5 py-1 text-[12.5px]">
-                        <span aria-hidden="true" className="absolute bottom-px right-0 top-px bg-accent-bg" style={{ width: `${Math.round((r.turnover / maxTurnover) * 100)}%` }} />
-                        <span className="relative text-ink-2">{r.time.slice(0, 10)}</span>
-                        <span className="relative text-right">{r.positionCount}</span>
-                        <span className="relative text-right">{pct(r.turnover * 100, 0)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex shrink-0 justify-between bg-surface-alt px-2.5 py-[7px] text-[12.5px]">
-                  <span><span className="text-ink-3">{tr("Win")}</span> {metrics ? pct((metrics.winRate ?? 0) * 100, 0) : "—"}</span>
-                  <span><span className="text-ink-3">{tr("Fees")}</span> {cm ? usd(cm.costs.feesPaid) : "—"}</span>
-                  <span><span className="text-ink-3">{tr("Funding")}</span> {cm ? usd(cm.costs.fundingPaid) : "—"}</span>
-                </div>
-              </>
-            ) : records === "paper" ? (
-              <EmptyState title={tr("Paper rebalances")} body={tr("Open the Paper session tab below to start, stop and follow the replay.")} action={<button type="button" onClick={() => setDock("paper")} className="hl-btn-sage h-8 px-3">{tr("Open paper session")}</button>} />
-            ) : (
-              <EmptyState title={tr("No live trades")} body={tr("Live execution is not available yet. Fills will appear here once a strategy goes live.")} />
-            )}
-          </section>
+          {recordsSection}
         </div>
 
-        <section aria-label={tr("Results")} className="hl-panel flex h-[290px] shrink-0 flex-col">
-          <TabBar
-            label={tr("Results")}
-            value={dock}
-            onChange={setDock}
-            tabs={[
-              { id: "performance", label: tr("Performance") },
-              { id: "positions", label: tr("Positions"), count: `(${lastWeights?.rows.length ?? 0})` },
-              { id: "paper", label: tr("Paper session") },
-              { id: "activity", label: tr("Activity") },
-            ]}
-          >
-            <div className="ml-auto flex items-center gap-3.5 pr-2.5 text-[12px] text-ink-2">
-              <span className="text-ink-3">{tr("Period")}</span>
-              <span>{form.from} → {form.to}</span>
-            </div>
-          </TabBar>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {dock === "performance" && (
-              !metrics ? (
-                <EmptyState title={tr(error ? "Backtest failed" : "No backtest yet")} body={error ? <span className="text-loss">{tr(error)}</span> : tr("Run a backtest to compare in-sample and out-of-sample results.")} />
-              ) : (
-                <div className="flex flex-wrap gap-6 overflow-y-auto px-4 pb-2 pt-2.5">
-                  <div className="min-w-0 flex-[1_1_360px]">
-                    <EquitySplitChart equity={run?.log?.equityCurve ?? []} benchmark={(cm?.benchmarkCurve ?? []).map((b) => ({ time: Math.floor(new Date(b.time).getTime() / 1000), value: b.value }))} splitTime={split?.splitTime} benchLabel={tr("Universe (EW)")} />
-                  </div>
-                  <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
-                    <OverfitChip split={split} unavailable={split ? null : "The run is too short to hold back an out-of-sample segment."} />
-                    {split ? <SplitTable split={split} /> : null}
-                    <div className="flex flex-wrap justify-between gap-2.5 text-[12px] text-ink-3">
-                      <span>{tr("Split {a} / {b} by time · measured within one continuous run", { a: Math.round(trainFraction * 100), b: 100 - Math.round(trainFraction * 100) })}</span>
-                      <button type="button" onClick={() => setPanel("setup")} className="text-accent-ink hover:underline">{tr("Change split →")}</button>
-                    </div>
-                  </div>
-                </div>
-              )
-            )}
-            {dock === "positions" && (
-              !lastWeights ? (
-                <EmptyState title={tr("No positions")} body={tr("Target weights from the latest rebalance appear here after a backtest.")} />
-              ) : (
-                <div className="overflow-auto">
-                  <table className="w-full border-collapse text-[12.5px]">
-                    <thead><tr className="text-left text-ink-3">{["Side", "Market", "Weight", "Realised P&L", "Episodes"].map((h) => <th key={h} className="sticky top-0 border-b border-line-hair bg-surface px-4 py-[9px] font-normal">{tr(h)}</th>)}</tr></thead>
-                    <tbody>
-                      {lastWeights.rows.map(([sym, w]) => {
-                        const a = attributionBy.get(sym);
-                        return (
-                          <tr key={sym} className="hl-row">
-                            <td className="px-4 py-[6px]" style={{ color: w >= 0 ? "var(--green)" : "var(--red)" }}>{tr(w >= 0 ? "Long" : "Short")}</td>
-                            <td className="px-4 py-[6px]">{ticker(sym)}</td>
-                            <td className="px-4 py-[6px]">{signedPct(w * 100, 1)}</td>
-                            <td className="px-4 py-[6px]" style={{ color: a ? (a.realizedPnl >= 0 ? "var(--green)" : "var(--red)") : undefined }}>{a ? usd(a.realizedPnl) : "—"}</td>
-                            <td className="px-4 py-[6px] text-ink-2">{a?.episodes ?? "—"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                  <div className="px-4 py-2 text-[12px] text-ink-3">{tr("As of the last rebalance · {d}", { d: lastWeights.time.slice(0, 10) })}</div>
-                </div>
-              )
-            )}
-            <div className={dock === "paper" ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : "hidden"}>
-              <CrossMarketPaperPanel strategyId={strategyId} active={dock === "paper"}
-                onPrepare={saveConfiguration} initialCapital={form.initialCapital} feeBps={form.feeBps}
-                slippageBps={form.slippageBps} includeFunding={form.includeFunding}
-                onBusyChange={busy => { setPaperBusy(busy); onBusyChange(busy); }} />
-            </div>
-            {dock === "activity" && (
-              <div className="overflow-y-auto py-1.5">
-                {!cm ? <EmptyState title={tr("Nothing logged yet")} /> : (
-                  <>
-                    {cm.warnings.map((w, i) => (
-                      <div key={`w${i}`} className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredTo.slice(0, 10)}</span><span className="text-sage-ink">{tr("Warning")}</span><span className="text-ink-2">{tr(w)}</span></div>
-                    ))}
-                    {cm.universe.excludedCount > 0 && <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-sage-ink">{tr("Excluded")}</span><span className="text-ink-2">{tr("{n} candidate instruments were excluded for insufficient bars or coverage.", { n: cm.universe.excludedCount })}</span></div>}
-                    <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-sage-ink">{tr("Universe")}</span><span className="text-ink-2">{tr("Stored instruments only. Delisted symbols are included only if they were backfilled.")}</span></div>
-                    <div className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{cm.scoredFrom.slice(0, 10)}</span><span className="text-ink-2">{tr("Costs")}</span><span className="text-ink-2">{tr("Fills at next bar open · {s} bps slippage · {f} bps fees · funding {fund}. No margin calls or liquidations are simulated.", { s: run?.log?.slippageBps ?? "—", f: run?.log?.feeBps ?? "—", fund: run?.log?.includeFunding === false ? tr("not charged") : tr("charged when stored") })}</span></div>
-                    {recordRows.slice(0, 40).map((r) => (
-                      <div key={`r${r.index}`} className="hl-row grid grid-cols-[150px_120px_1fr] gap-3 px-4 py-1.5 text-[12.5px]"><span className="text-ink-3">{r.time.slice(0, 10)}</span><span className="text-ink-2">{tr("Rebalance")}</span><span className="text-ink-2">{tr("{p} positions · turnover {t} · equity {e}{s}", { p: r.positionCount, t: pct(r.turnover * 100, 0), e: usd(r.equityBefore), s: r.skipped.length ? ` · ${r.skipped.length} skipped` : "" })}</span></div>
-                    ))}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
+        {resultsSection}
       </div>
 
       <aside aria-label={tr("Strategy editor")} className="hl-panel flex min-h-0 w-full flex-col gap-3 p-3 lg:w-[360px] lg:shrink-0 xl:w-[380px]">
@@ -1037,40 +1153,13 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
               {mode === "python" && pythonPanel}
             </>
           )}
-          {panel === "indicators" && (
-            <div className="flex flex-col gap-0.5">
-              <div className="pb-1 text-[12px] text-ink-3">{tr("Custom indicators ({n})", { n: (strategy.customIndicators ?? []).length })}</div>
-              {(strategy.customIndicators ?? []).map((ind) => (
-                <div key={ind.id} className="hl-row flex justify-between rounded-md px-1 py-[7px] text-[12.5px]"><span>{ind.name}</span><span className="text-ink-3">Python</span></div>
-              ))}
-              {(strategy.customIndicators ?? []).length === 0 && <div className="py-1.5 text-[12.5px] text-ink-3">{tr("None attached. Use them in Python with indicator(\"id\", series).")}</div>}
-              <button type="button" onClick={onCreateIndicator} className="hl-btn-primary mt-2.5 h-9">{tr("Create indicator")}</button>
-            </div>
-          )}
-          {panel === "setup" && (
-            <div className="flex flex-col gap-3.5">
-              <fieldset className="flex flex-col gap-1.5">
-                <legend className="pb-1.5 text-[12px] text-ink-3">{tr("Validation")}</legend>
-                <RailField label={tr("Out-of-sample hold-out")}>
-                  <select value={String(Math.round((1 - trainFraction) * 100))} onChange={(e) => setTrainFraction(1 - Number(e.target.value) / 100)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none">
-                    {[20, 30, 40, 50].map((p) => <option key={p} value={p}>{tr("Last {p}%", { p })}</option>)}
-                  </select>
-                </RailField>
-              </fieldset>
-              <fieldset className="flex flex-col gap-1.5">
-                <legend className="pb-1.5 text-[12px] text-ink-3">{tr("Backtest period")}</legend>
-                <RailField label={tr("From")}><input type="date" value={form.from} onChange={(e) => set("from", e.target.value)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none" /></RailField>
-                <RailField label={tr("To")}><input type="date" value={form.to} onChange={(e) => set("to", e.target.value)} className="w-[150px] bg-transparent text-right text-ink-1 outline-none" /></RailField>
-              </fieldset>
-              {configuration}
-              <button type="button" disabled={running || paperBusy} onClick={() => void saveConfiguration().catch(e => onError(e.message))} className="hl-btn-secondary h-9">{tr("Save settings")}</button>
-            </div>
-          )}
+          {panel === "indicators" && indicatorsContent}
+          {panel === "setup" && setupContent}
         </div>
         <div className="flex shrink-0 flex-col gap-2 border-t border-line-hair pt-3">
           <button type="button" onClick={handleRun} disabled={!canRun} className="hl-btn-primary h-10 text-[13.5px]">{running ? tr("Running backtest…") : tr("Run backtest")}</button>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => setDock("paper")} className="hl-btn-sage flex h-9 items-center justify-center gap-1.5 text-[12.5px]">
+            <button type="button" onClick={showPaperDock} className="hl-btn-sage flex h-9 items-center justify-center gap-1.5 text-[12.5px]">
               {paperBusy && <span className="h-1.5 w-1.5 rounded-full bg-[#145f56]" />}
               {tr(paperBusy ? "Paper running" : "Start paper")}
             </button>

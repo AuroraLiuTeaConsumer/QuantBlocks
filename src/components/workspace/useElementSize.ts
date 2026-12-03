@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-/** Tracks an element's content box size (for charts that need explicit pixel heights). */
+/**
+ * Tracks an element's content box size (for charts that need explicit pixel
+ * heights). `ref` is a callback ref, so it follows the element when it is
+ * remounted, e.g. when the phone layout swaps tabs.
+ */
 export function useElementSize<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  const [el, setEl] = useState<T | null>(null);
+  const ref = useCallback((node: T | null) => setEl(node), []);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
@@ -15,6 +19,6 @@ export function useElementSize<T extends HTMLElement>() {
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [el]);
   return { ref, ...size };
 }

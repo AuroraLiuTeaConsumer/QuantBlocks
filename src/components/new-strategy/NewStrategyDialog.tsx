@@ -141,15 +141,15 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
 
   return (
     <div className="fixed inset-0 z-[80] overflow-y-auto bg-[rgba(4,6,12,0.42)]" onMouseDown={(e) => e.target === e.currentTarget && !submitting && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="ns-title" className="relative mx-auto mt-16 mb-10 w-[calc(100%-32px)] max-w-[680px] overflow-hidden rounded-[14px] bg-surface shadow-[0_16px_48px_rgba(0,0,0,0.22)]">
-        <div className="flex items-center justify-between px-[22px] pt-[18px]">
+      <div role="dialog" aria-modal="true" aria-labelledby="ns-title" className="absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_16px_48px_rgba(0,0,0,0.22)] md:relative md:inset-auto md:mx-auto md:mb-10 md:mt-16 md:max-h-none md:w-[calc(100%-32px)] md:max-w-[680px] md:overflow-hidden md:rounded-[14px] md:pb-0">
+        <div className="flex items-center justify-between px-4 pt-4 md:px-[22px] md:pt-[18px]">
           <h1 id="ns-title" className="text-[18px] font-medium">{tr("New strategy")}</h1>
-          <button type="button" aria-label={tr("Close")} onClick={onClose} className="flex h-[30px] w-[30px] items-center justify-center rounded-md text-ink-2 hover:bg-surface-alt">
+          <button type="button" aria-label={tr("Close")} onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-md text-ink-2 hover:bg-surface-alt md:h-[30px] md:w-[30px]">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </button>
         </div>
 
-        <div className="flex flex-col gap-4 px-[22px] pb-[22px] pt-4">
+        <div className="flex flex-col gap-4 px-4 pb-4 pt-3 md:px-[22px] md:pb-[22px] md:pt-4">
           <label className="flex flex-col gap-1.5 text-[12px] text-ink-2">
             <span className="flex items-center gap-1.5 text-[13px] text-ink-1"><span className="text-accent-line">✦</span>{tr("Describe your idea")}</span>
             <textarea
@@ -166,7 +166,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
             <span className="text-ink-3">{tr("The AI drafts the rules; you review them before anything is saved. Switch to Graph or Python any time in the workspace.")}</span>
           </label>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="qb-no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
             {EXAMPLES.map((ex) => (
               <button
                 key={ex.text}
@@ -177,7 +177,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
                   else if (markets.length !== 1 || allStored) setMarkets(["BTC/USDT:USDT"]);
                   if (ex.timeframe) setTimeframe(ex.timeframe);
                 }}
-                className="rounded-[14px] border border-line bg-surface-alt px-2.5 py-[5px] text-[12px] text-ink-2 hover:border-line-strong"
+                className="shrink-0 rounded-[14px] border border-line bg-surface-alt px-3 py-[7px] text-[12px] text-ink-2 hover:border-line-strong md:px-2.5 md:py-[5px]"
               >
                 {tr(ex.text.split(":")[0].split(",")[0])}
               </button>
@@ -185,7 +185,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <div className="relative flex min-w-[280px] flex-[2] flex-col gap-1.5 text-[12px] text-ink-2">
+            <div className="relative flex min-w-[240px] flex-[2] flex-col gap-1.5 text-[12px] text-ink-2">
               {tr("Markets")}
               <div className="flex min-h-[36px] flex-wrap gap-1.5 rounded-lg border border-line-strong p-1.5">
                 {markets.map((m) => (
@@ -205,7 +205,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
               </div>
               <span style={{ color: isPortfolio || singleUnsupported ? "var(--sage-ink)" : "var(--text-3)" }}>{scopeNote}</span>
               {picking && (
-                <div className="absolute left-0 top-[64px] z-10 w-[300px] rounded-lg border border-line bg-surface p-2 shadow-[0_8px_24px_rgba(4,6,12,0.12)]">
+                <div className="absolute left-0 top-[64px] z-10 w-[min(300px,calc(100vw-32px))] rounded-lg border border-line bg-surface p-2 shadow-[0_8px_24px_rgba(4,6,12,0.12)]">
                   <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={tr("Filter BTC, ETH…")} className="hl-input mb-1.5 h-8 w-full text-[12.5px]" />
                   <button type="button" onClick={() => { setMarkets([ALL_STORED]); setPicking(false); }} className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-surface-alt">
                     {tr("All stored markets")}<span className="text-ink-3">{tr("portfolio")}</span>
@@ -242,11 +242,11 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
           {error && <div role="alert" className="rounded-lg bg-loss-bg px-3 py-2 text-[12px] text-loss-ink">{tr(error)}</div>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface-alt px-[22px] py-3.5">
+        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface-alt px-4 py-3 md:px-[22px] md:py-3.5">
           <button type="button" onClick={() => void create(false)} disabled={submitting} className="text-[12.5px] text-accent-ink hover:underline disabled:opacity-50">{tr("Start blank instead")}</button>
           <span className="ml-auto" />
-          <button type="button" onClick={onClose} disabled={submitting} className="hl-btn-outline h-[34px] px-3.5">{tr("Cancel")}</button>
-          <button type="button" onClick={() => void create(true)} disabled={submitting} className="hl-btn-primary h-[34px] px-4">
+          <button type="button" onClick={onClose} disabled={submitting} className="hl-btn-outline hidden h-[34px] px-3.5 md:block">{tr("Cancel")}</button>
+          <button type="button" onClick={() => void create(true)} disabled={submitting} className="hl-btn-primary h-11 flex-1 px-4 text-[14px] md:h-[34px] md:flex-none md:text-[12.5px]">
             {submitting ? tr("Creating…") : `✦ ${tr("Draft with AI")}`}
           </button>
         </div>

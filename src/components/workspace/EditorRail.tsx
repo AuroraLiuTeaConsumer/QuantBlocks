@@ -39,7 +39,7 @@ export function Segmented({ value, onChange, label }: { value: RailPanel; onChan
   );
 }
 
-function GraphMode({ graph, language, onOpen }: { graph: StrategyGraph; language: string; onOpen: () => void }) {
+export function GraphMode({ graph, language, onOpen }: { graph: StrategyGraph; language: string; onOpen: () => void }) {
   const tr = useUITranslation();
   const validation = useMemo(() => validateGraph(graph), [graph]);
   const draft = useMemo(() => (graph.nodes.length ? graphToStrategyDraft(graph) : null), [graph]);
@@ -77,7 +77,7 @@ function GraphMode({ graph, language, onOpen }: { graph: StrategyGraph; language
   );
 }
 
-function PythonMode({ code, language, onOpen }: { code: string; language: string; onOpen: () => void }) {
+export function PythonMode({ code, language, onOpen }: { code: string; language: string; onOpen: () => void }) {
   const tr = useUITranslation();
   const preview = code.trim() ? code.split("\n").slice(0, 18).join("\n") : "# " + tr("No Python yet. Open the editor to write one.");
   return (
@@ -93,7 +93,7 @@ function PythonMode({ code, language, onOpen }: { code: string; language: string
   );
 }
 
-function IndicatorsPanel({
+export function IndicatorsPanel({
   bt,
   attached,
   onCreate,
@@ -141,7 +141,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 const fieldInput = "w-[150px] bg-transparent text-right text-ink-1 outline-none";
 
-function SetupPanel({
+export function SetupPanel({
   bt,
   instrument,
   timeframe,
@@ -217,7 +217,7 @@ function SetupPanel({
   );
 }
 
-function RunBlock({ bt, paper, onShowPaper, onShowLive, feeBps }: { bt: BacktestController; paper: PaperController; onShowPaper: () => void; onShowLive: () => void; feeBps: number }) {
+export function RunBlock({ bt, paper, onShowPaper, onShowLive, feeBps }: { bt: BacktestController; paper: PaperController; onShowPaper: () => void; onShowLive: () => void; feeBps: number }) {
   const { lang } = useLang();
   const tr = useUITranslation();
   const bars = bt.dataSourceLabel?.match(/(\d[\d,]*)\s+bars/i)?.[1];

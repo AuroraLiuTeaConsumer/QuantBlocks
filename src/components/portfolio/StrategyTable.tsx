@@ -49,7 +49,38 @@ export function StrategyTable({
     : ["Strategy", "Scope", "Stage", "Markets · TF", "Return", "Sharpe IS → OOS", "Max DD", "Win", "Edited", ""];
   const right = new Set(["Return", "Sharpe IS → OOS", "Max DD", "Trades", "Win"]);
   return (
-    <div className="overflow-x-auto">
+    <>
+    {/* Phones: one tappable row per strategy, like a markets list. */}
+    <ul className="flex flex-col md:hidden">
+      {rows.map((s) => {
+        const ret = returnOf(s);
+        const flag = s.oos ? oosFlagStyle(s.oos.level) : null;
+        return (
+          <li key={s.id} className="border-b border-line-hair last:border-0">
+            <Link href={`/strategies/${s.id}`} className="flex items-center gap-3 px-4 py-3 text-ink-1">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="truncate text-[14px]">{s.name}</span>
+                <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
+                  <StagePillFor s={s} />
+                  <span className="truncate">{marketsOf(s, tr)}</span>
+                </span>
+              </span>
+              <span className="flex shrink-0 flex-col items-end gap-1">
+                <span className="text-[14px]" style={{ color: ret == null ? "var(--text-3)" : ret >= 0 ? "var(--green)" : "var(--red)" }}>{fmtPct(ret)}</span>
+                {s.oos?.isSharpe != null && s.oos.oosSharpe != null ? (
+                  <span className="rounded px-1.5 py-px text-[11px]" style={flag && s.oos.level !== "ok" ? { background: flag.bg, color: flag.fg } : { color: "var(--text-3)" }}>
+                    {fmtNum(s.oos.isSharpe)} → {fmtNum(s.oos.oosSharpe)}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-ink-3">{s.sharpe != null ? `Sharpe ${fmtNum(s.sharpe)}` : tr("No run")}</span>
+                )}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+    <div className="hidden overflow-x-auto md:block">
       <table className="w-full min-w-[980px] border-collapse text-[12.5px]">
         <thead>
           <tr className="text-left text-[12px] text-ink-3">
@@ -105,5 +136,6 @@ export function StrategyTable({
         </tbody>
       </table>
     </div>
+    </>
   );
 }

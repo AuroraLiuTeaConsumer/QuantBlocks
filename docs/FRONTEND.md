@@ -53,6 +53,38 @@ fraction is chosen in Setup (stored per strategy in `localStorage`).
 and streams `DataCoverage` (the former `/market-data` dashboard) into the
 "Data coverage" tab. `/market-data` redirects there.
 
+## Phones (below the `md` breakpoint, 768px)
+
+Laid out like a mobile trading app. The phone screens are on the design canvas
+(M1–M9).
+
+- **Shell.** `MobileHeader` and `MobileTabBar` (`components/nav/MobileNav.tsx`)
+  replace `GlobalNav` and `StatusBar`. The tabs are Portfolio, Strategies,
+  ✦ AI, Markets and More (`/more`: data coverage, feeds, live-trading status,
+  language and recently deleted).
+- **The ✦ tab.** On a strategy it fires `OPEN_AI_EVENT`, which opens that
+  strategy's AI builder. Anywhere else it opens the New strategy sheet.
+- **Workspace.** `SingleMarketLayout` and `CrossMarketWorkspace` switch on
+  `useIsMobile()` and render `MobileWorkspace`, using the same hooks, so there
+  is one backtest and one paper controller per strategy, never two.
+  - The layout is a header, the headline return with the overfit pill, a
+    swipeable stat strip, and the tabs Chart / Results / Trades (or
+    Rebalances) / Rules.
+  - A fixed action bar holds Run backtest, paper and Live.
+  - Setup, Indicators and Live open in a bottom sheet.
+  - Every tab stays mounted while hidden, so paper sessions and charts
+    survive tab switches. The AI chat sheet also stays mounted.
+- **Shared components.** `StrategyTable`, `MarketsView` and
+  `NewStrategyDialog` render phone variants (row lists, a detail sheet, a
+  bottom sheet) through responsive classes.
+- **Inputs.** Form fields are 16px on phones, so iOS does not zoom in.
+- **Testing on phones.** Run `npm run phone:build`, then
+  `npm run phone:start`. That serves a production build on port 3010 on all
+  interfaces. It uses its own `.next-phone` folder (`NEXT_DIST_DIR`), so it
+  can run next to `npm run dev`.
+  - Starting Next with a different `NEXT_DIST_DIR` adds that folder's types
+    to `tsconfig.json`'s `include`. Don't commit that line.
+
 ## State Management Patterns
 
 - **Local useState** for panels (run, session, trades, metrics, etc.)

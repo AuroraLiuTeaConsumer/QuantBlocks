@@ -34,6 +34,7 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
   const [exchange, setExchange] = useState("all");
   const [sort, setSort] = useState("volume");
   const [selected, setSelected] = useState<string | null>(null);
+  const [sheet, setSheet] = useState(false);
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -59,10 +60,49 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
   const gaps = data?.series.filter((s) => s.error || s.stale || (s.cursor && s.latest && new Date(s.cursor) < new Date(s.latest))).length ?? 0;
   const feedState = (ex: "binance" | "hyperliquid") => data?.feeds.find((f) => f.exchange === ex);
 
+  const detail = sel ? (
+    <>
+              <div className="flex items-center gap-2.5">
+                <CoinBadge sym={sel.coin} size={30} />
+                <div>
+                  <div className="text-[15px]">{sel.coin}</div>
+                  <div className="text-[11.5px] text-ink-3">{sel.exchange === "binance" ? "Binance" : "Hyperliquid"} · {tr(sel.equity ? "equity perp" : "perp")}</div>
+                </div>
+                <div className="ml-auto text-right">
+                  <div className="text-[17px]">${price(sel.price)}</div>
+                  <div className="text-[12px]" style={{ color: (sel.changePct ?? 0) >= 0 ? "var(--green)" : "var(--red)" }}>{signed(sel.changePct)}</div>
+                </div>
+              </div>
+              <BigSpark data={sel.spark} />
+              <div className="text-[11.5px] text-ink-3">{tr("7-day stored trend")}</div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-line-hair px-2.5 py-2">
+                  <div className="text-[12px] text-ink-3">{tr("Funding")}{sel.fundingIntervalHours ? ` / ${sel.fundingIntervalHours}h` : ""}</div>
+                  <div className="mt-0.5">{sel.fundingRate === null ? "—" : `${(sel.fundingRate * 100).toFixed(4)}%`}</div>
+                </div>
+                <div className="rounded-lg border border-line-hair px-2.5 py-2">
+                  <div className="text-[12px] text-ink-3">{tr("24h volume")}</div>
+                  <div className="mt-0.5">{sel.quoteVolume === null ? "—" : `$${volume(sel.quoteVolume, lang)}`}</div>
+                </div>
+                <div className="col-span-2 rounded-lg border border-line-hair px-2.5 py-2">
+                  <div className="text-[12px] text-ink-3">{tr("Stored history")}</div>
+                  <div className="mt-0.5 text-[12px] text-ink-2">
+                    {stored.length ? stored.map((s) => s.timeframe).join(", ") + ` · ${tr("latest")} ${stored[0].latest?.slice(0, 10)}` : tr("No stored candles yet")}
+                  </div>
+                </div>
+              </div>
+              {!sel.equity && (
+                <button type="button" onClick={() => openNewStrategy({ market: sel.instrument ?? sel.symbol })} className="hl-btn-primary h-11 md:h-9">
+                  {tr("New strategy on {m}", { m: sel.coin })}
+                </button>
+              )}
+    </>
+  ) : null;
+
   return (
     <main className="desk-page flex flex-col gap-4" style={{ maxWidth: 1320 }}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="hidden md:block">
           <h1 className="desk-title">{tr("Markets")}</h1>
           <p className="mt-1 text-[12.5px] text-ink-2">{tr("Live quotes and the history stored for backtests.")}</p>
         </div>
@@ -111,7 +151,30 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
               </select>
             </div>
             {error && <p role="alert" className="px-3 pt-2 text-[12px] text-loss">{tr(error)} {tr("Previously received quotes are marked stale.")}</p>}
-            <div className="overflow-x-auto">
+            <ul className="flex flex-col md:hidden">
+              {filtered.map((r) => {
+                const up = (r.changePct ?? 0) >= 0;
+                return (
+                  <li key={key(r)}>
+                    <button type="button" onClick={() => { setSelected(key(r)); setSheet(true); }} className="grid w-full grid-cols-[1fr_auto_76px] items-center gap-3 px-3.5 py-2.5 text-left">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <CoinBadge sym={r.coin} size={26} />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate text-[14px]">{r.coin}</span>
+                          <span className="truncate text-[11.5px] text-ink-3">{r.exchange === "binance" ? "Binance" : "Hyperliquid"}{r.quoteVolume === null ? "" : ` · $${volume(r.quoteVolume, lang)}`}</span>
+                        </span>
+                      </span>
+                      <span className="text-right text-[14px]">
+                        ${price(r.price)}
+                        {r.stale && <span className="block text-[10.5px] text-loss">{tr("stale")}</span>}
+                      </span>
+                      <span className="rounded-md py-1.5 text-center text-[13px] text-white" style={{ background: r.changePct == null ? "var(--text-4)" : up ? "var(--green-mark)" : "var(--red-mark)" }}>{signed(r.changePct)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[640px] border-collapse text-[12.5px]">
                 <thead>
                   <tr className="text-left text-[12px] text-ink-3">
@@ -161,42 +224,18 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
           </section>
 
           {sel && (
-            <aside aria-label={tr("Market detail")} className="flex min-w-0 flex-[1_1_340px] flex-col gap-3 rounded-lg bg-surface p-4">
-              <div className="flex items-center gap-2.5">
-                <CoinBadge sym={sel.coin} size={30} />
-                <div>
-                  <div className="text-[15px]">{sel.coin}</div>
-                  <div className="text-[11.5px] text-ink-3">{sel.exchange === "binance" ? "Binance" : "Hyperliquid"} · {tr(sel.equity ? "equity perp" : "perp")}</div>
-                </div>
-                <div className="ml-auto text-right">
-                  <div className="text-[17px]">${price(sel.price)}</div>
-                  <div className="text-[12px]" style={{ color: (sel.changePct ?? 0) >= 0 ? "var(--green)" : "var(--red)" }}>{signed(sel.changePct)}</div>
-                </div>
-              </div>
-              <BigSpark data={sel.spark} />
-              <div className="text-[11.5px] text-ink-3">{tr("7-day stored trend")}</div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg border border-line-hair px-2.5 py-2">
-                  <div className="text-[12px] text-ink-3">{tr("Funding")}{sel.fundingIntervalHours ? ` / ${sel.fundingIntervalHours}h` : ""}</div>
-                  <div className="mt-0.5">{sel.fundingRate === null ? "—" : `${(sel.fundingRate * 100).toFixed(4)}%`}</div>
-                </div>
-                <div className="rounded-lg border border-line-hair px-2.5 py-2">
-                  <div className="text-[12px] text-ink-3">{tr("24h volume")}</div>
-                  <div className="mt-0.5">{sel.quoteVolume === null ? "—" : `$${volume(sel.quoteVolume, lang)}`}</div>
-                </div>
-                <div className="col-span-2 rounded-lg border border-line-hair px-2.5 py-2">
-                  <div className="text-[12px] text-ink-3">{tr("Stored history")}</div>
-                  <div className="mt-0.5 text-[12px] text-ink-2">
-                    {stored.length ? stored.map((s) => s.timeframe).join(", ") + ` · ${tr("latest")} ${stored[0].latest?.slice(0, 10)}` : tr("No stored candles yet")}
-                  </div>
-                </div>
-              </div>
-              {!sel.equity && (
-                <button type="button" onClick={() => openNewStrategy({ market: sel.instrument ?? sel.symbol })} className="hl-btn-primary h-9">
-                  {tr("New strategy on {m}", { m: sel.coin })}
-                </button>
-              )}
+            <aside aria-label={tr("Market detail")} className="hidden min-w-0 flex-[1_1_340px] flex-col gap-3 rounded-lg bg-surface p-4 md:flex">
+              {detail}
             </aside>
+          )}
+          {sel && sheet && (
+            <div className="fixed inset-0 z-50 md:hidden">
+              <button type="button" aria-label={tr("Close")} onClick={() => setSheet(false)} className="absolute inset-0 bg-[rgba(19,23,34,0.42)]" />
+              <div role="dialog" aria-modal="true" aria-label={tr("Market detail")} className="qb-sheet gap-3 px-4 pb-5 pt-2">
+                <span aria-hidden="true" className="mx-auto h-1 w-9 shrink-0 rounded-full bg-line-strong" />
+                {detail}
+              </div>
+            </div>
           )}
         </div>
       )}

@@ -231,6 +231,7 @@ export function ResultsDock({
   onTab,
   onEditSplit,
   initialCapital,
+  compact = false,
 }: {
   bt: BacktestController;
   paper: PaperController;
@@ -238,6 +239,8 @@ export function ResultsDock({
   onTab: (t: DockTab) => void;
   onEditSplit: () => void;
   initialCapital: number;
+  /** Phone layout: fills its parent and drops the period/range controls (they live in Setup). */
+  compact?: boolean;
 }) {
   const tr = useUITranslation();
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -266,8 +269,9 @@ export function ResultsDock({
   }, [bt.error, bt.metrics, bt.runStartedAt, bt.dataSourceLabel, bt.runCosts, bt.splitUnavailable, bt.pythonWarnings, bt.pythonStdout, paper.session?.startedAt, paper.session?.instrument, paper.session?.timeframe, paper.closedTrades, paper.error]);
 
   return (
-    <section aria-label={tr("Results")} className="hl-panel flex h-[290px] shrink-0 flex-col">
+    <section aria-label={tr("Results")} className={compact ? "flex min-h-0 flex-1 flex-col" : "hl-panel flex h-[290px] shrink-0 flex-col"}>
       <TabBar
+        className={compact ? "qb-no-scrollbar overflow-x-auto" : ""}
         label={tr("Results")}
         value={tab}
         onChange={onTab}
@@ -278,7 +282,7 @@ export function ResultsDock({
           { id: "logs", label: tr("Logs") },
         ]}
       >
-        <div className="ml-auto flex items-center gap-3.5 pr-2.5 text-[12px] text-ink-2">
+        {!compact && <div className="ml-auto flex items-center gap-3.5 pr-2.5 text-[12px] text-ink-2">
           <span className="text-ink-3">{tr("Period")}</span>
           <span>{bt.fromDate} → {bt.toDate}</span>
           <div className="relative">
@@ -295,9 +299,9 @@ export function ResultsDock({
               </div>
             )}
           </div>
-        </div>
+        </div>}
       </TabBar>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className={`flex min-h-0 flex-1 flex-col ${compact ? "overflow-y-auto pb-16" : "overflow-hidden"}`}>
         {tab === "performance" && <Performance bt={bt} onEditSplit={onEditSplit} />}
         {tab === "positions" && <Positions paper={paper} />}
         {tab === "paper" && <PaperSessionTab paper={paper} initialCapital={initialCapital} />}

@@ -1,3 +1,4 @@
+import { MAINTENANCE_RATE } from "../strategy/margin";
 import {accountSnapshot,accountDecision,equityStopPrice,type AccountRules,type AccountSnapshot} from "../strategy/account-rules";
 /**
  * Cross-market (cross-sectional) backtest engine.
@@ -25,12 +26,9 @@ import {accountSnapshot,accountDecision,equityStopPrice,type AccountRules,type A
  *
  *     equity = cash + Σ qty_i · close_i          (qty_i signed)
  *
- * Buying debits cash, shorting credits it, and gross exposure above equity
- * simply shows up as negative cash — which is what leverage is. The engine
- * reports the gross leverage it ran at instead of silently capping it, and a
- * strategy that levers 3× is visibly a strategy that levers 3×. No margin
- * calls or liquidations are simulated; a run whose equity reaches zero stops
- * and says so.
+ * Gross notional reserves initial margin at the configured strategy leverage.
+ * Fees and slippage consume equity independently of that multiplier.
+
  */
 
 import { computeMetrics } from "./metrics";
@@ -223,6 +221,7 @@ interface Lot {
 export interface CrossMarketCheckpoint {
   account?:AccountSnapshot;
   accountHalted?:boolean;
+  liquidatedAt?:string;
   blockEntry?:boolean;
   nextIndex: number;
   scoreStartIndex: number;
@@ -292,6 +291,8 @@ export function runCrossMarketBacktest(
   let grossMax = prior?.grossMax ?? 0;
   let netSum = prior?.netSum ?? 0;
   let positionCountSum = prior?.positionCountSum ?? 0;
+  const leverage = config.accountRules?.leverage ?? 1;
+  let liquidatedAt = prior?.liquidatedAt;
   let stopped = false;
   let account=prior?.account;
   let accountHalted=prior?.accountHalted??false;
@@ -302,7 +303,8 @@ export function runCrossMarketBacktest(
     const time = panel.timeline[i];
 
     // ── 1. Fill the previous bar's decision at this bar's open ─────────────
-    if (pendingWeights) {
+    checkMargin(i, time, "open");
+    if (pendingWeights && !liquidatedAt) {
       const equityAtOpen = markEquity(panel, cash, positions, lastMark, i, "open");
       entryEquity=equityAtOpen;
       const record = rebalance(
@@ -317,17 +319,29 @@ export function runCrossMarketBacktest(
       pendingDiagnostics = undefined;
     }
 
-    if(config.accountRules?.entryRiskPct){
-      for(const symbol of Object.keys(lots).sort()){
-        const lot=lots[symbol], qty=positions[symbol], bar=panel.series[symbol]?.bars[i];
-        if(!qty || lot.episodeRiskBudget==null || !bar)continue;
-        const stop=equityStopPrice(lot.avgEntry,qty,lot.episodeRiskBudget,lot.realizedPricePnl);
-        if(qty>0?bar.low<=stop:bar.high>=stop){
-          closeOut(symbol,qty>0?Math.min(stop,bar.open):Math.max(stop,bar.open),time);
-          trades[trades.length-1].reasonClose="Entry equity stop ("+symbol+")";
-        }
+    // Evaluate protective stops and cross-margin calls in price order along the
+    // same adverse path. Recompute the margin buffer after each protective fill.
+    const stops: {symbol:string; price:number; at:number}[] = [];
+    if (config.accountRules?.entryRiskPct) {
+      for (const symbol of Object.keys(lots).sort()) {
+        const lot = lots[symbol], qty = positions[symbol], bar = panel.series[symbol]?.bars[i];
+        if (!qty || lot.episodeRiskBudget == null || !bar) continue;
+        const stop = equityStopPrice(lot.avgEntry, qty, lot.episodeRiskBudget, lot.realizedPricePnl);
+        const end = qty > 0 ? bar.low : bar.high;
+        if (qty > 0 ? end > stop : end < stop) continue;
+        const price = qty > 0 ? Math.min(stop, bar.open) : Math.max(stop, bar.open);
+        stops.push({symbol, price, at:price === bar.open ? 0 : (price - bar.open) / (end - bar.open)});
       }
     }
+    let from = 0;
+    for (const stop of stops.sort((a,b) => a.at - b.at)) {
+      checkMargin(i, time, "adverse", from, stop.at);
+      if (liquidatedAt) break;
+      closeOut(stop.symbol, stop.price, time);
+      trades[trades.length - 1].reasonClose = "Entry equity stop (" + stop.symbol + ")";
+      from = stop.at;
+    }
+    checkMargin(i, time, "adverse", from, 1);
 
     // ── 2. Funding on open positions ──────────────────────────────────────
     for (const symbol of Object.keys(positions).sort()) {
@@ -368,6 +382,7 @@ export function runCrossMarketBacktest(
       if (c != null) lastMark[symbol] = c;
     }
 
+    checkMargin(i, time, "close");
     const equity = markEquity(panel, cash, positions, lastMark, i, "close");
     equityCurve.push({ time, equity: round(equity) });
 
@@ -396,13 +411,14 @@ export function runCrossMarketBacktest(
     let flatten=false;
     if(config.accountRules){
       const unrealized=Object.entries(lots).reduce((sum,[symbol,lot])=>sum+(positions[symbol]??0)*((lastMark[symbol]??lot.avgEntry)-lot.avgEntry),0);
-      account=accountSnapshot(config.initialCapital,equity,unrealized,gross,account?.peakEquity);
+      account=accountSnapshot(config.initialCapital,equity,unrealized,gross,account?.peakEquity,leverage);
       const decision=accountDecision(config.accountRules,account);
       if(decision==="halt" && !accountHalted){accountHalted=true;warnings.push("Account risk halt at "+time);}
       flatten=decision==="flatten" || accountHalted;
       blockEntry=decision==="blockEntry";
     }
-    if (equity <= 0) {
+    if (liquidatedAt && count === 0) { stopped = true; break; }
+    if (equity <= 0 && !liquidatedAt) {
       warnings.push(
         `Equity reached ${round(equity)} at ${time}; the run stops there. ` +
           `A levered book can be wiped out — read this as a blown account, not a 100% loss.`,
@@ -471,7 +487,7 @@ export function runCrossMarketBacktest(
 
   return {
     checkpoint: {
-      account,accountHalted,blockEntry,
+      account,accountHalted,blockEntry,liquidatedAt,
       nextIndex: finalIndex + 1, scoreStartIndex, cash, positions, lots, lastMark,
       trades, equityCurve, rebalances, attribution, pendingWeights, pendingDiagnostics,
       totalFees, totalFunding, grossSum, grossMax, netSum, positionCountSum, warnings,
@@ -581,12 +597,12 @@ export function runCrossMarketBacktest(
     }
 
     function requiredCapital(scale: number) {
-      let total = frozenGross;
+      let total = frozenGross / leverage;
       for (const { openPrice, currentQty, targetQty } of orders) {
         const qty = targetQty * scale;
         const delta = qty - currentQty;
         const fill = openPrice * (1 + Math.sign(delta) * slipRate);
-        total += Math.abs(qty * openPrice) + Math.abs(delta) * (openPrice * slipRate + fill * feeRate);
+        total += Math.abs(qty * openPrice) / leverage + Math.abs(delta) * (openPrice * slipRate + fill * feeRate);
       }
       return total;
     }
@@ -742,6 +758,38 @@ export function runCrossMarketBacktest(
         reasonClose: `${strategy.name}(${symbol})`,
       });
       delete lots[symbol];
+    }
+  }
+
+  // Model adverse intrabar moves along a straight path from each quoted open
+  // to the long low / short high. Missing quotes are marked but never filled.
+  function checkMargin(i: number, time: string, phase: "open" | "adverse" | "close", from = 0, to = 1) {
+    const held = Object.entries(positions).filter(([, qty]) => qty !== 0);
+    if (!held.length) return;
+    let startBuffer = cash, endBuffer = cash;
+    const quotes: {symbol:string; start:number; end:number}[] = [];
+    for (const [symbol, qty] of held) {
+      const bar = panel.series[symbol]?.bars[i];
+      const open = bar?.open ?? lastMark[symbol];
+      const extreme = !bar || phase === "open" ? open : phase === "close" ? bar.close : qty > 0 ? bar.low : bar.high;
+      const start = open + (extreme - open) * from, end = open + (extreme - open) * to;
+      const factor = qty - Math.abs(qty) * MAINTENANCE_RATE;
+      startBuffer += factor * start;
+      endBuffer += factor * end;
+      if (bar) quotes.push({symbol,start,end});
+    }
+    if (!liquidatedAt && endBuffer > 0) return;
+    let t = 1;
+    if (phase === "adverse" && !liquidatedAt) {
+      t = startBuffer <= 0 ? 0 : startBuffer / (startBuffer - endBuffer);
+    }
+    if (!liquidatedAt) warnings.push("Margin liquidation at " + time);
+    liquidatedAt ??= time;
+    accountHalted = true;
+    pendingWeights = null;
+    for (const {symbol,start,end} of quotes) {
+      closeOut(symbol, start + t * (end - start), time);
+      trades[trades.length - 1].reasonClose = "Margin liquidation (" + symbol + ")";
     }
   }
 

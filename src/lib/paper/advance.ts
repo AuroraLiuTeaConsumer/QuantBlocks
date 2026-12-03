@@ -354,9 +354,10 @@ export async function advanceSession(
           }
         }
       }
+      if (engineState.liquidatedAt != null) break;
     }
 
-    if(batch){engineState.nodeValues=batch.last;engineState.indicators=batch.indicators;engineState.prevBooleans={};engineState.prevSeries={};}
+    if(batch && engineState.liquidatedAt == null){engineState.nodeValues=batch.last;engineState.indicators=batch.indicators;engineState.prevBooleans={};engineState.prevSeries={};}
     let unrealizedPnl = 0;
     if (engineState.position) {
       const diff = lastPrice - engineState.position.entryPrice;
@@ -366,6 +367,7 @@ export async function advanceSession(
 
     const now = new Date();
     const updates = {
+      ...(engineState.liquidatedAt != null && {status:"stopped"}),
       lastPrice,
       equity: engineState.equity,
       realizedPnl: engineState.realizedPnl,

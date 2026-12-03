@@ -18,6 +18,7 @@ import { computePaperMetrics } from "./metrics";
 export type SessionSnapshot = {
   account?:import("../strategy/account-rules").AccountSnapshot;
   accountHalted?:boolean;
+  liquidatedAt?:string;
   crossMarket?: {
     positions: CrossMarketPaperState["openPositions"];
     equityCurve: CrossMarketPaperState["checkpoint"]["equityCurve"];
@@ -102,6 +103,7 @@ export function toSnapshot(row: SessionRow): SessionSnapshot {
   const initialEquity = engineState?.initialEquity ?? 10_000;
   return {
     account:cross?.checkpoint.account??engineState?.account,
+    liquidatedAt:cross?.checkpoint.liquidatedAt ?? (engineState?.liquidatedAt != null ? new Date(engineState.liquidatedAt * 1000).toISOString() : undefined),
     accountHalted:cross?.checkpoint.accountHalted??engineState?.accountHalted,
     id: row.id,
     strategyId: row.strategyId,

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { toSnapshot } from "@/lib/paper/engine";
 import type { SessionRow } from "@/lib/paper/engine";
+import { accountRulesSchema, accountSnapshot } from "@/lib/strategy/account-rules";
 import { createInitialState } from "@/lib/strategy/engine";
 import type { Prisma } from "@prisma/client";
 import { resolveInstrument, isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
@@ -123,6 +124,8 @@ export async function POST(
     const initialPrice = firstBar.open;
 
     const engineState = createInitialState(INITIAL_EQUITY);
+    const rules = accountRulesSchema.parse(strategy.accountRules ?? {});
+    engineState.account = accountSnapshot(INITIAL_EQUITY, INITIAL_EQUITY, 0, 0, undefined, rules.leverage);
 
     // Choose "worker" mode only when the paper-worker process is confirmed alive
     // via its Redis heartbeat key. A live Redis with no running worker would

@@ -170,7 +170,7 @@ async function accountStopFills(ctx: Ctx): Promise<boolean> {
 
 // ── 5. Target ────────────────────────────────────────────────────────────────
 
-async function computeTarget(ctx: Ctx, actual: number, mark: number, equity: number): Promise<number> {
+async function computeTarget(ctx: Ctx, actual: number, mark: number, equity: number, otherGross: number): Promise<number> {
   const { s } = ctx;
   if (s.status === "stopping") return 0;
   if (s.status === "paused" || s.status === "halted") return actual;
@@ -179,6 +179,10 @@ async function computeTarget(ctx: Ctx, actual: number, mark: number, equity: num
   if (!shadow || shadow.strategyDeleted) {
     await halt(ctx, "The strategy was deleted or its evaluation session is gone.");
     return actual;
+  }
+  if (shadow.engineState?.liquidatedAt != null) {
+    await setStatus(ctx, "stopping", { haltReason: "Strategy margin liquidation" });
+    return 0;
   }
   if (shadow.status !== "running") {
     await halt(ctx, `Strategy evaluation is ${shadow.status}; live trading needs it running.`);
@@ -208,11 +212,12 @@ async function computeTarget(ctx: Ctx, actual: number, mark: number, equity: num
   const limits: Limits = {
     maxNotionalUsd: s.maxNotionalUsd,
     maxLeverage: s.maxLeverage,
+    strategyLeverage: rules.success ? rules.data.leverage : undefined,
     maxSlippageBps: s.maxSlippageBps,
     hardStopPct: s.hardStopPct,
   };
   let target = targetFromEngine(projected, Math.floor(s.armedAt.getTime() / 1000), s.qtyMultiplier);
-  target = capTarget(target, mark, Math.min(equity, s.allocationUsd), limits);
+  target = capTarget(target, mark, Math.min(equity - otherGross / Math.min(limits.strategyLeverage ?? 1, limits.maxLeverage), s.allocationUsd), limits);
   if (target.note) await noteOnce(ctx, "target-note", target.note);
 
   // Exchange and strategy prices should agree; if not, only allow reducing.
@@ -401,7 +406,7 @@ export async function runCycle(sessionId: string, deps: CycleDeps): Promise<Cycl
   }
 
   // 5 + 6. Target and orders
-  const target = await computeTarget(ctx, pos.qty, mark, account.equity - (pos.otherGrossNotional ?? 0));
+  const target = await computeTarget(ctx, pos.qty, mark, account.equity, pos.otherGrossNotional ?? 0);
   const ordersPlaced = await sendOrders(ctx, pos.qty, target, mark);
   if (ordersPlaced > 0) pos = await deps.venue.getPosition(ctx.s.venueSymbol);
 

@@ -1,3 +1,5 @@
+import { requestedLeverage } from "@/lib/ai/leverage";
+import { accountRulesSchema } from "@/lib/strategy/account-rules";
 import { savedImplementation } from "@/lib/ai/saved-implementation";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma, type BuilderTurn } from "@prisma/client";
@@ -207,7 +209,13 @@ export async function POST(req: NextRequest, { params }: Context) {
           );
         const draft =
           reply.action === "answer" ? base.draft : updateDraft(base.draft, reply, selection);
-        const accountRules=reply.action==="answer"?pendingAccountRules:reply.accountRules??pendingAccountRules;
+        const priorRules = accountRulesSchema.parse(currentAccountRules);
+        const explicit = reply.action === "build" ? requestedLeverage(text) : undefined;
+        const proposed = reply.accountRules?.leverage;
+        if (proposed != null && proposed !== (priorRules.leverage ?? 1) && proposed !== explicit)
+          throw Error("请明确指定倍数，例如「将杠杆设为 2 倍」。To change leverage, say “Set leverage to 2x”.");
+        const accountRules = reply.action === "answer" ? pendingAccountRules :
+          explicit != null || reply.accountRules ? { ...(explicit != null ? priorRules : {}), ...reply.accountRules, leverage: explicit ?? priorRules.leverage } : pendingAccountRules;
         if(!implementation && !cross && !draft.riskRules?.stopLoss && accountRules && (accountRules.entryRiskPct || accountRules.maxDrawdownPct || accountRules.conditions?.some(c=>c.effect!=="allowEntry")))draft.riskRules={...draft.riskRules,stopLoss:{type:"account_policy"}};
         state = {
           accountRules,selection,

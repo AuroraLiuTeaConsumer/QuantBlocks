@@ -143,7 +143,7 @@ function PaperSessionTab({ paper, initialCapital }: { paper: PaperController; in
   const tr = useUITranslation();
   const s = paper.session;
   const m = paper.paperMetrics;
-  const stateLabel = paper.restoring
+  const stateLabel = s?.liquidatedAt ? "Margin liquidation" : paper.restoring
     ? "Checking for a paper session…"
     : paper.isRunning
       ? "Paper session running"
@@ -154,6 +154,9 @@ function PaperSessionTab({ paper, initialCapital }: { paper: PaperController; in
           : "Paper trading not started";
   const kpis: Array<[string, string, string?]> = [
     ["Equity", fmtUsd(s?.equity)],
+    ["Initial margin", fmtUsd(s?.account?.initialMargin)],
+    ["Available margin", fmtUsd(s?.account?.availableMargin)],
+    ["Maintenance margin", fmtUsd(s?.account?.maintenanceMargin)],
     ["Session P&L", fmtUsd(isNum(s?.equity) ? s!.equity - initialCapital : null, 2, true), toneOf(isNum(s?.equity) ? s!.equity - initialCapital : null)],
     ["Unrealised", fmtUsd(s?.unrealizedPnl, 2, true), toneOf(s?.unrealizedPnl)],
     ["Realised", fmtUsd(s?.realizedPnl, 2, true), toneOf(s?.realizedPnl)],

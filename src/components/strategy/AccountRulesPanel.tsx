@@ -50,6 +50,10 @@ export function AccountRulesPanel({
         }}
       >
         <fieldset disabled={disabled || busy} className="flex flex-col gap-2">
+          <label>{zh ? "策略杠杆（倍）" : "Strategy leverage (×)"}{" "}
+            <input type="number" className="hl-input w-20" min={1} max={20} step={1} value={rules.leverage ?? ""}
+              placeholder="1" onChange={e => change({...rules, leverage:e.target.value === "" ? undefined : e.target.valueAsNumber})} />
+          </label>
           {(["entryRiskPct", "maxDrawdownPct"] as const).map((key, i) => (
             <label key={key}>
               {i === 0

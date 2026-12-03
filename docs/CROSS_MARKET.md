@@ -49,14 +49,12 @@ Accounting is cash plus mark-to-market:
 equity = cash + Σ qtyᵢ · closeᵢ        (qty signed)
 ```
 
-Buying debits cash, shorting credits it, and gross exposure above equity shows
-up as negative cash. The engine **reports** the leverage it ran at rather than
-capping it; a strategy that levers 3× is visibly one that levers 3×.
+Opening and rebalancing reserve gross marked notional divided by the strategy leverage, plus execution costs. The default is 1×. Explicit strategy settings allow 1–20×. Weights specify target exposure, and the account leverage limits the combined long and short legs.
+
+The backtest and paper replay share a cross-margin account. Maintenance margin is 0.5% of gross marked exposure. On a gap the engine liquidates at the quoted open. Intrabar it models a simultaneous move from each open toward the long low or short high, evaluates protective stops in price order, and closes at the maintenance threshold with configured slippage and fees. A missing quote delays that leg's liquidation until it trades again. Liquidation halts new entries.
 
 ### What is not modelled
 
-- No margin calls or liquidations. A run whose equity reaches zero stops and
-  says so, but a real account at 3× gross could be closed out well before that.
 - No market impact beyond flat slippage, and no cap on position size relative to
   an instrument's own turnover.
 - No borrow cost or margin interest beyond perp funding.
@@ -255,8 +253,7 @@ than misusing the single-instrument `PaperTrade` rows.
 
 Limitations: this implementation reloads the aligned history and stores cumulative
 checkpoint history, so long sessions over large universes are more expensive than
-a dedicated streaming worker. There is still no margin/liquidation model or
-cross-market out-of-sample split. Data gaps require ingestion; an entirely missing
+a dedicated streaming worker. Cross-market out-of-sample splitting is unavailable. Data gaps require ingestion; an entirely missing
 next slot waits rather than inventing bars.
 
 ### Verification

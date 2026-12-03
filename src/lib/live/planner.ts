@@ -13,6 +13,7 @@ import type { MarketSpec } from "./types";
 export interface Limits {
   maxNotionalUsd: number;
   maxLeverage: number;
+  strategyLeverage?: number;
   maxSlippageBps: number;
   hardStopPct: number | null;
 }
@@ -61,7 +62,7 @@ export function capTarget(target: Target, mark: number, equity: number, limits: 
   if (s === 0) return target;
   const worstPrice = mark * (1 + limits.maxSlippageBps / 10_000);
   const byNotional = limits.maxNotionalUsd / worstPrice;
-  const leverage = Math.min(1, limits.maxLeverage);
+  const leverage = Math.min(limits.strategyLeverage ?? 1, limits.maxLeverage);
   const byLeverage = equity > 0 ? equity * leverage / worstPrice : 0;
   const cap = Math.min(byNotional, byLeverage);
   if (Math.abs(target.qty) <= cap) return target;

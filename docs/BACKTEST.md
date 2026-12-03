@@ -199,3 +199,7 @@ The filename is `backtest-<runId[:8]>.csv` (first 8 chars of the UUID).
 5. ~~**More instruments**: Run `npm run ingest -- --symbol "ETH/USDT:USDT"` and add to INSTRUMENT_MAP~~ — resolved; multi-exchange INSTRUMENT_MAP entries added in Phase 4
 6. ~~**CSV export**~~ — resolved in Phase 5; `GET /api/backtests/:runId/export`
 7. ~~**Funding rate cost**~~ — resolved in Phase 5; `barFundingCost` deducts per-bar from equity
+
+### Leverage and liquidation
+
+Single-market backtests and paper sessions use the strategy account's leverage (1× by default; integer settings through 20×). Full-position sizing uses available buying power, fixed orders reserve margin at the mark, and risk-sized entries continue to budget losses against net equity. Trading costs consume equity in full. Maintenance margin is 0.5% of marked exposure in the simulator. Liquidation closes the position, records the fill, and halts the account. Opening gaps execute at the open and may leave negative equity. Intrabar stops closer than the liquidation threshold can close the trade first. Live exchange maintenance schedules and liquidation prices can differ.

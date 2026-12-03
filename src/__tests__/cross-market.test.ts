@@ -436,13 +436,14 @@ describe("cross-market paper checkpoints", () => {
   });
 });
 
-it("closes a bankrupt paper book instead of leaving stopped positions open", () => {
+it("liquidates a short book at maintenance before the intrabar high", () => {
   // Even a fully collateralized short can go bankrupt when prices more than double.
   const panel = makePanel({ A: [100, 100, 400], B: [100, 100, 400] });
   const result = runCrossMarketBacktest(fixedWeights({ A: -0.5, B: -0.5 }), panel, {
     initialCapital: 10_000, feeBps: 5, slippageBps: 10, finalize: false,
   });
-  expect(result.metrics.totalReturnPct).toBeLessThan(-100);
+  expect(result.metrics.totalReturnPct).toBeGreaterThan(-100);
+  expect(result.trades.every(t => t.reasonClose?.startsWith("Margin liquidation"))).toBe(true);
   expect(result.openPositions).toHaveLength(0);
   expect(result.trades).toHaveLength(2);
 });
@@ -465,4 +466,18 @@ describe("account risk controls",()=>{
    expect(resumed.openPositions).toEqual([]);
    expect(full.trades[0].exitPrice).toBe(96);
  });
+});
+
+it("resumes a 2x long/short portfolio and liquidates on a gap before rebalancing", () => {
+  const panel = makePanel({ A: [100,100,45], B: [100,100,155] }, {openEqualsClose:true});
+  const strategy = fixedWeights({A:1, B:-1});
+  const config = {...NO_COST,initialCapital:10_000,accountRules:{leverage:2},finalize:false};
+  const first = runCrossMarketBacktest(strategy,panel,{...config,endIndex:1});
+  expect(first.checkpoint.account).toMatchObject({grossExposure:20000,initialMargin:10000,availableMargin:0,maintenanceMargin:100});
+  const resumed = runCrossMarketBacktest(strategy,panel,{...config,initialState:first.checkpoint});
+  expect(resumed.checkpoint.accountHalted).toBe(true);
+  expect(resumed.openPositions).toEqual([]);
+  expect(resumed.trades.map(t => t.exitPrice)).toEqual([45,155]);
+  const whole = runCrossMarketBacktest(fixedWeights({A:1,B:-1}),panel,config);
+  expect(resumed.trades).toEqual(whole.trades);
 });

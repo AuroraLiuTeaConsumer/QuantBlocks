@@ -1,3 +1,5 @@
+import { MAX_LEVERAGE } from "../strategy/margin";
+import { accountRulesSchema } from "../strategy/account-rules";
 /**
  * Live trading operations used by the API routes: accounts, arming a
  * strategy, and operator requests. Only the live worker sends orders; routes
@@ -96,7 +98,7 @@ export const armInput = z
     qtyMultiplier: z.number().positive().max(1_000).default(1),
     allocationUsd: z.number().positive(),
     maxNotionalUsd: z.number().positive(),
-    maxLeverage: z.number().positive().max(1),
+    maxLeverage: z.number().positive().max(MAX_LEVERAGE).refine(v => v <= 1 || Number.isInteger(v)),
     maxDailyLossPct: z.number().positive().max(100),
     hardStopPct: z.number().positive().max(50).nullable().default(null),
     maxSlippageBps: z.number().int().min(1).max(500).default(50),
@@ -136,6 +138,8 @@ export async function armSession(strategyId: string, raw: unknown) {
   if (account.network === "mainnet" && input.confirm !== mainnetConfirmation(strategy.instrument)) {
     throw new LiveError(`Mainnet needs confirmation: type "${mainnetConfirmation(strategy.instrument)}".`);
   }
+  if (input.maxLeverage > (accountRulesSchema.parse(strategy.accountRules ?? {}).leverage ?? 1))
+    throw new LiveError("Set the leverage on the strategy before enabling it for live trading.");
   if (input.maxNotionalUsd > input.allocationUsd * input.maxLeverage) {
     throw new LiveError("Max notional cannot exceed allocation × max leverage.");
   }

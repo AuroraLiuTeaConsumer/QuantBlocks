@@ -5,6 +5,7 @@
  * Returns raw actions; use applyActions() to update trading state.
  */
 
+import { liquidationPrice, MAINTENANCE_RATE } from "../margin";
 import {matchesAccount,accountDecision,accountSnapshot,equityStopPrice,type AccountRules} from "../account-rules";
 import type {
   Bar,
@@ -109,12 +110,31 @@ function runBarPhases(
   // deferred fills existed resume with an empty queue.
   const pending = state.pendingActions ?? [];
   const rejectedEntries: string[] = [];
-  if (pending.length > 0) {
+  const balance = () => s.initialEquity + s.realizedPnl - (s.accountCosts ?? 0);
+  const threshold = (settled: number) => s.position && liquidationPrice(settled, s.position.entryPrice,
+    s.position.qty * (s.position.side === "long" ? 1 : -1));
+  const belowMaintenance = (mark: number) => {
+    const p = s.position;
+    if (!p) return false;
+    const signed = p.side === "long" ? p.qty : -p.qty;
+    return balance() + signed * (mark - p.entryPrice) <= p.qty * mark * MAINTENANCE_RATE;
+  };
+  if (s.position && belowMaintenance(bar.open)) {
+    events.push(closePosition(s, applySlippage(bar.open, s.position.side === "long" ? "sell" : "buy", slippageBps), bar.timeSec, "liquidation"));
+    s.accountHalted = true;
+  }
+  if (pending.length > 0 && s.liquidatedAt == null && (!s.accountHalted || !!s.position)) {
     events.push(...fillActions(s, pending, bar, slippageBps, opts, rejectedEntries));
   }
 
   // ── 2. Intrabar risk exit ────────────────────────────────────────────────
-  events.push(...riskFills(s, bar, slippageBps));
+  const feeRate = (opts.feeBps ?? 0) / 10_000;
+  const fillFees = events.reduce((sum, e) => sum + (e.kind === "OPENED" ? e.entryPrice : e.exitPrice) * e.qty * feeRate, 0);
+  events.push(...riskFills(s, bar, slippageBps, threshold(balance() - fillFees) ?? undefined, balance() - fillFees, feeRate));
+  if (events.some(e => e.kind === "CLOSED" && e.reason === "liquidation")) {
+    s.accountHalted = true;
+    s.liquidatedAt = bar.timeSec;
+  }
 
   // ── 3. Decide this bar's orders; they fill at the NEXT bar's open ────────
   const { actions, trace } = decide(s);
@@ -127,8 +147,16 @@ function runBarPhases(
   if(opts.accountRules || opts.feeBps || opts.fundingCost || s.pendingActions.some(a=>a.whenAccount)){
     const fees=events.reduce((sum,e)=>sum+(e.kind==="OPENED"?e.entryPrice:e.exitPrice)*e.qty*(opts.feeBps??0)/10000,0);
     s.accountCosts=(s.accountCosts??0)+fees+(s.position?opts.fundingCost?.(s.position,bar)??0:0);
+    if (s.position && belowMaintenance(bar.close)) {
+      const event = closePosition(s, applySlippage(bar.close, s.position.side === "long" ? "sell" : "buy", slippageBps), bar.timeSec, "liquidation");
+      events.push(event);
+      s.accountCosts += event.exitPrice * event.qty * feeRate;
+      s.accountHalted = true;
+      s.liquidatedAt = bar.timeSec;
+      markToMarket(s, bar.close);
+    }
     const unrealized=s.position?(bar.close-s.position.entryPrice)*s.position.qty*(s.position.side==="long"?1:-1):0;
-    s.account=accountSnapshot(s.initialEquity,s.equity-s.accountCosts,unrealized,(s.position?.qty??0)*bar.close,s.account?.peakEquity);
+    s.account=accountSnapshot(s.initialEquity,s.equity-s.accountCosts,unrealized,(s.position?.qty??0)*bar.close,s.account?.peakEquity,opts.accountRules?.leverage);
     const snapshot=s.account;
     s.pendingActions=s.pendingActions.filter(a=>!a.whenAccount || matchesAccount(a.whenAccount,snapshot));
     const decision=accountDecision(opts.accountRules??{},snapshot);
@@ -475,7 +503,7 @@ function fillActions(
           }
           // Reserve gross exposure at the open plus the cost of executing there.
           // For shorts the sell fill is below the mark, but collateral is still needed at the mark.
-          const capitalPerUnit = bar.open + Math.abs(entryPrice - bar.open) + entryPrice * (opts.feeBps ?? 0) / 10_000;
+          const capitalPerUnit = bar.open / (opts.accountRules?.leverage ?? 1) + Math.abs(entryPrice - bar.open) + entryPrice * (opts.feeBps ?? 0) / 10_000;
           const stopPrice = staged ? staged.stop : s.risk.slPct != null ? computeSlPrice(action.side, entryPrice, s.risk.slPct) : null;
           const riskPct = action.qtyType === "stopRisk" ? action.riskBudgetPct : staged?.riskPct;
           const lossBudget = staged?.riskCash ?? (riskPct == null ? undefined : equity * riskPct / 100);
@@ -539,32 +567,37 @@ function fillActions(
  * range happens at or after entry. When both levels are touched in one bar we
  * cannot know the order from OHLC alone, so the stop wins (worst case).
  */
-function riskFills(s: EngineState, bar: Bar, slippageBps: number): TradeEvent[] {
+function riskFills(s: EngineState, bar: Bar, slippageBps: number, liquidation?: number, settled?: number, feeRate = 0): TradeEvent[] {
   const position = s.position;
   const plan = position?.stagedExit;
   if (!position || !plan) {
-    const event = checkRisk(s, bar, slippageBps);
+    const event = checkRisk(s, bar, slippageBps, 1, liquidation);
     return event ? [event] : [];
   }
   // Resolve opening gaps before the unknown intrabar path. For ambiguous
   // high/low crossings use the existing stop-first convention.
   const atOpen = { ...bar, high: bar.open, low: bar.open };
-  const first = checkRisk(s, atOpen, slippageBps, plan.firstFraction) ?? checkRisk(s, bar, slippageBps, plan.firstFraction);
+  const first = checkRisk(s, atOpen, slippageBps, plan.firstFraction, liquidation) ?? checkRisk(s, bar, slippageBps, plan.firstFraction, liquidation);
   if (!first || first.kind !== "CLOSED" || first.reason !== "takeProfit") return first ? [first] : [];
   const remaining = position.qty - first.qty;
   s.position = { ...position, qty: remaining, stagedExit: undefined,
     slPrice: plan.moveToBreakeven ? position.entryPrice : position.slPrice, tpPrice: plan.final };
   const openedPastFirst = position.side === "long" ? bar.open >= plan.first : bar.open <= plan.first;
-  const second = (openedPastFirst && checkRisk(s, atOpen, slippageBps)) ||
-    checkRisk(s, { ...bar, open: openedPastFirst ? bar.open : plan.first }, slippageBps);
+  const remainingLevel = settled == null ? undefined : liquidationPrice(
+    settled + first.pnl - first.exitPrice * first.qty * feeRate, position.entryPrice,
+    position.side === "long" ? remaining : -remaining);
+  const second = (openedPastFirst && checkRisk(s, atOpen, slippageBps, 1, remainingLevel)) ||
+    checkRisk(s, { ...bar, open: openedPastFirst ? bar.open : plan.first }, slippageBps, 1, remainingLevel);
   return [{ ...first, remainingQty: remaining }, ...(second ? [second] : [])];
 }
 
-function checkRisk(s: EngineState, bar: Bar, slippageBps: number, takeProfitFraction = 1): Extract<TradeEvent, {kind:"CLOSED"}> | null {
+function checkRisk(s: EngineState, bar: Bar, slippageBps: number, takeProfitFraction = 1, liquidation?: number): Extract<TradeEvent, {kind:"CLOSED"}> | null {
   const pos = s.position;
   if (!pos) return null;
 
-  const stop=pos.equityStop==null?pos.slPrice:pos.slPrice==null?pos.equityStop:(pos.side==="long"?Math.max:Math.min)(pos.equityStop,pos.slPrice);
+  const protective=pos.equityStop==null?pos.slPrice:pos.slPrice==null?pos.equityStop:(pos.side==="long"?Math.max:Math.min)(pos.equityStop,pos.slPrice);
+  const liquidates = liquidation != null && (protective == null || (pos.side === "long" ? liquidation >= protective : liquidation <= protective));
+  const stop = liquidates ? liquidation : protective;
   const slHit = stop!=null && (pos.side==="long"?bar.low<=stop:bar.high>=stop);
   const tpHit =
     pos.tpPrice !== null &&
@@ -573,7 +606,7 @@ function checkRisk(s: EngineState, bar: Bar, slippageBps: number, takeProfitFrac
   if (!slHit && !tpHit) return null;
 
   const level = slHit ? stop! : pos.tpPrice!;
-  const reason: "stopLoss" | "takeProfit" = slHit ? "stopLoss" : "takeProfit";
+  const reason = slHit ? (liquidates ? "liquidation" : "stopLoss") : "takeProfit";
   // A stop becomes a market exit: a gap through it fills at the worse
   // opening price, never at a level the market has already skipped.
   const referencePrice = slHit
@@ -607,7 +640,7 @@ function closePosition(
   state: EngineState,
   exitPrice: number,
   timeSec: number,
-  reason: "signal" | "stopLoss" | "takeProfit" | "endOfRun",
+  reason: Extract<TradeEvent, {kind:"CLOSED"}>["reason"],
   sourceNodeId?: string,
 ): Extract<TradeEvent, {kind:"CLOSED"}> {
   const pos = state.position!;

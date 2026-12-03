@@ -184,7 +184,7 @@ function simulate(
     state = {
       ...state,
       position: null,
-      pendingActions: [],account:undefined,accountCosts:0,accountHalted:false,
+      pendingActions: [],account:undefined,accountCosts:0,accountHalted:false,liquidatedAt:undefined,
       realizedPnl: 0,
       equity: config.initialCapital,
     };
@@ -219,10 +219,11 @@ function simulate(
     }
 
     // Apply funding payments when a position is open
-    if (hasFunding && state.position) {
+    if (hasFunding && state.accountCosts != null) cumulativeFundingCost = state.accountCosts - cumulativeFees;
+    else if (hasFunding && state.position) {
       const barOpenMs = new Date(candle.time).getTime();
       const barCloseMs = barOpenMs + (config.timeframeMs ?? 3_600_000);
-      cumulativeFundingCost = state.accountCosts!=null ? state.accountCosts-cumulativeFees : cumulativeFundingCost + barFundingCost(
+      cumulativeFundingCost += barFundingCost(
         config.fundingRates!,
         state.position,
         barOpenMs,
@@ -339,6 +340,7 @@ function candleToBar(candle: Candle): Bar {
 
 function mapCloseReason(evt: Extract<TradeEvent, { kind: "CLOSED" }>): string {
   switch (evt.reason) {
+    case "liquidation": return "Margin liquidation";
     case "stopLoss":
       return evt.sourceNodeId==="entry-equity-stop"?"Entry equity stop":"SL hit";
     case "takeProfit":

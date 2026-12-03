@@ -1,3 +1,4 @@
+import { MAX_LEVERAGE, marginSnapshot } from "./margin";
 import { z } from "zod";
 
 export const accountFields = [
@@ -31,6 +32,7 @@ export function matchesAccount(c: AccountPredicate, s: AccountSnapshot) {
 const percent = z.number().positive().max(100);
 export const accountRulesSchema = z
   .object({
+    leverage: z.number().int().min(1).max(MAX_LEVERAGE).optional(),
     entryRiskPct: percent.optional(),
     maxDrawdownPct: percent.optional(),
     conditions: z
@@ -42,18 +44,20 @@ export const accountRulesSchema = z
   })
   .strict();
 export type AccountRules = z.infer<typeof accountRulesSchema>;
-export type AccountSnapshot = Record<(typeof accountFields)[number], number>;
+export type AccountSnapshot = Record<(typeof accountFields)[number], number> & Partial<ReturnType<typeof marginSnapshot>>;
 export function accountSnapshot(
   initialEquity: number,
   equity: number,
   unrealizedPnl: number,
   grossExposure: number,
   priorPeak?: number,
+  leverage = 1,
 ): AccountSnapshot {
   const balance = equity - unrealizedPnl,
     peakEquity = Math.max(priorPeak ?? initialEquity, equity);
   return {
     equity,
+    ...marginSnapshot(equity, grossExposure, leverage),
     balance,
     initialEquity,
     peakEquity,

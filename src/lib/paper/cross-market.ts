@@ -208,7 +208,7 @@ export async function advanceCrossMarketPaper(sessionId: string, stop = false) {
       },
       data: {
         ...sessionData(updated),
-        ...(stop || result.metrics.totalReturnPct <= -100 ? { status: "stopped" } : {}),
+        ...(stop || (updated.checkpoint.liquidatedAt ? !result.openPositions.length : result.metrics.totalReturnPct <= -100) ? { status: "stopped" } : {}),
       },
     });
     if (saved.count) return prisma.paperSession.findUnique({ where: { id: sessionId } });

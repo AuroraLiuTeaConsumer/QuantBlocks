@@ -90,7 +90,7 @@ export type TradeEvent =
       pnl: number;
       timeSec: number;
       entryTimeSec: number;
-      reason: "signal" | "stopLoss" | "takeProfit" | "endOfRun";
+      reason: "signal" | "stopLoss" | "takeProfit" | "endOfRun" | "liquidation";
       sourceNodeId?: string;
     };
 
@@ -119,6 +119,7 @@ export interface EngineState {
   accountCosts?:number;
   account?:import("../account-rules").AccountSnapshot;
   accountHalted?:boolean;
+  liquidatedAt?:number;
   realizedPnl: number;
   /**
    * Orders decided on the last evaluated bar's close, awaiting a fill at the

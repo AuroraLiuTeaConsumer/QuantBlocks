@@ -1,6 +1,7 @@
 "use client";
 
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { AccountRulesPanel } from "./AccountRulesPanel";
 import { IndicatorLibrary } from "./IndicatorLibrary";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
 import { StrategyReview } from "./StrategyReview";
@@ -287,6 +288,8 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
 
   const banners = (
     <>
+      <AccountRulesPanel key={strategy.id + JSON.stringify(strategy.accountRules)} initial={strategy.accountRules}
+        disabled={paperSessionBusy} save={async accountRules => { await persistStrategy({accountRules}); router.refresh(); }} />
       {confirmDelete && (
         <div role="alertdialog" aria-label={tr("Delete this strategy?")} className="hl-panel flex shrink-0 flex-wrap items-center justify-between gap-4 px-4 py-2.5 text-[12.5px]">
           <div className="min-w-0">

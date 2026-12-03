@@ -28,6 +28,8 @@ export type Position = {
 };
 
 export type SessionSnapshot = {
+  liquidatedAt?: string;
+  account?: import("@/lib/strategy/account-rules").AccountSnapshot;
   id: string;
   strategyId: string;
   status: "idle" | "running" | "stopped" | "error";

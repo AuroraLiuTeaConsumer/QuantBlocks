@@ -99,6 +99,11 @@ def _normalize_signal(raw, index):
         )
 
     out = {"action": action}
+    if "when_account" in raw:
+        # Evaluated by the fill engine with the actual ledger on this bar.
+        out["when_account"] = raw["when_account"]
+        if not isinstance(out["when_account"], dict):
+            raise ValueError("when_account must be an account comparison")
 
     if action in ("long", "short"):
         qty = raw.get("qty")

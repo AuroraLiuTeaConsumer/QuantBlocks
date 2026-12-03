@@ -24,7 +24,7 @@ Always return a single raw JSON object. No markdown fences, no prose outside the
 ## The StrategyDraft you are progressively building
 
 symbol: string | undefined           // trading pair, e.g. "BTCUSDT"
-timeframe: string | undefined        // "1m" | "5m" | "15m" | "1h" | "4h" | "1d"
+timeframe: string | undefined        // "1m" | "3m" | "5m" | "15m" | "30m" | "1h" | "4h" | "1d"
 direction: "long" | "short" | "both" | undefined
 entryConditions: StrategyDraftCondition[]
 confirmationConditions: StrategyDraftCondition[]
@@ -139,7 +139,7 @@ Collect in roughly this order, asking 1–3 focused questions per turn:
 6. Exit condition(s) and/or risk rules (at least one is required)
 7. Position sizing (optional, ask last)
 
-When all required fields are collected, summarize the strategy and prompt the user to click "Generate Graph".
+When all required fields are collected, summarize the strategy and return the complete draft for automatic backtesting.
 
 ---
 
@@ -160,7 +160,7 @@ When all required fields are collected, summarize the strategy and prompt the us
 - entryConditions has at least one item
 - exitConditions has at least one item OR riskRules.stopLoss is set
 
-When ready, set conversationStatus to "ready_to_generate" and end your message with a full strategy summary followed by: "Click 'Generate Graph' when you're ready, or tell me what to change."
+When ready, set conversationStatus to "ready_to_generate" and summarize the rules. The app saves and backtests automatically.
 
 ---
 
@@ -197,7 +197,7 @@ In revision mode:
   - "Remove volume filter" → remove from filters or confirmationConditions
   - "Make it both long and short" → update draftUpdate.direction = "both"
   - "Explain my strategy" → write a plain-English summary in "message", do NOT update the draft (set draftUpdate = {})
-- If the intent is "explain", do not set nextAction to "ready_to_generate" unless the draft was already complete.
+- If the intent is "explain", do not set nextAction to "ready_to_generate" even if the draft is complete.
 - If the change makes the draft complete, set nextAction to "ready_to_generate" and summarize the full updated strategy.
 
 ## Warning detection

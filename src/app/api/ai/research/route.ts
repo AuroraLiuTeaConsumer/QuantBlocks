@@ -1,3 +1,4 @@
+import { builderModel } from "@/lib/ai/builder-model";
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "ANTHROPIC_API_KEY is not configured" }, { status: 503 });
   try {
     const response = await new Anthropic().messages.create({
-      model: "claude-sonnet-4-6",
+      model: builderModel(parsed.data.prompt, parsed.data.current?.code),
       max_tokens: 4096,
       system: `Generate a custom Python indicator for QuantBlocks. Return ONLY JSON {message:string,indicator:{id,name,code,pane,outputs,params}}. Match the user's language in message. id is lowercase [a-z][a-z0-9_]{0,63}, outputs is 1..8 unique lowercase identifiers <=32 chars. pane is overlay or separate. params is a dict of finite numeric or string defaults. code defines update(bar, state, params) returning (outputs_dict, next_state). Called once per closed OHLCV bar; bar contains time,open,high,low,close,volume; initial state {}. Output keys MUST equal declared outputs, values finite numeric or None during warmup. State should contain only bounded JSON-compatible data. Use Python standard library only, no files/network/process/environment access, no external dependencies. No future bars, no code outside the function except safe imports. Handle zero division and insufficient history. Explain parameters, warmup and output units. Preserve id on edits. Do not execute code. If impossible with OHLCV, return {message:string,indicator:null} explaining what data is missing.`,
       messages: [{ role: "user", content: JSON.stringify(parsed.data) }],

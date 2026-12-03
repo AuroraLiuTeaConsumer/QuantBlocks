@@ -4,6 +4,7 @@ import type { CrossMarketStrategyConfig } from "../strategy/cross-market/config"
 export interface CrossMarketPaperState {
   kind: "cross-market-paper-v1";
   initialEquity: number;
+  accountRules?:import("../strategy/account-rules").AccountRules;
   config: CrossMarketStrategyConfig;
   historyFrom: string;
   feeBps: number;

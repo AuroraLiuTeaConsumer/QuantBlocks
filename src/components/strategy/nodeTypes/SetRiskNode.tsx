@@ -28,6 +28,7 @@ export function SetRiskNode(props: NodeProps) {
       outputHandle={false}
     >
       <div className="space-y-1">
+        {data?.accountPolicy===true && <p className="text-xs">{tr("Account risk controls")}</p>}
         <div className="flex items-center gap-1.5">
           <label className="node-label w-7">{tr("SL%")}</label>
           <input

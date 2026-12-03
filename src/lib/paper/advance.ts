@@ -1,3 +1,4 @@
+import {accountRulesSchema} from "../strategy/account-rules";
 import { ruleSignals } from "@/lib/python/rule-signals";
 import { readPythonRules } from "@/lib/python/read-rules";
 import { customIndicatorsSchema, type CustomIndicator } from "@/lib/indicators/custom-schema";
@@ -248,6 +249,7 @@ export async function advanceSession(
       ? (session.engineState as unknown as EngineState)
       : createInitialState(session.equity);
 
+    const accountRules=accountRulesSchema.parse(session.strategy.accountRules??{});
     const tradesToCreate: TradeData[] = [];
     const prevPollCloses: Array<{ exitTime: Date; exitPrice: number; pnl: number }> = [];
     const processedBars: LastBar[] = [];
@@ -268,7 +270,7 @@ export async function advanceSession(
       newBarCursor = rb.openTime;
 
       const previousEquity = engineState.equity;
-      const result = stepSignals(bar,engineState,pySignals[barIdx]);
+      const result = stepSignals(bar,engineState,pySignals[barIdx],{accountRules});
       engineState = result.state;
       if(batch) engineState.nodeValues=batch.rows[barIdx];
       engineState.performance = recordPaperBar(

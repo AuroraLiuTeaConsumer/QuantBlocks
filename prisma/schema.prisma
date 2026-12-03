@@ -26,6 +26,7 @@ model Strategy {
   language    String        @default("graph")
   /// Snapshots of attached custom Python indicators (copied, not linked).
   customIndicators Json @default("[]")
+  accountRules Json @default("{}")
   /// User-authored Python source. Only meaningful when language = "python".
   pythonCode  String?
   /// Registry key of the portfolio strategy, e.g. "betting-against-beta".
@@ -44,6 +45,7 @@ model Strategy {
   /// Its backtest runs and paper sessions are left intact so a restore brings
   /// the whole history back with it.
   deletedAt   DateTime?
+  builderTurns   BuilderTurn[]
   backtests      BacktestRun[]
   paperSessions  PaperSession[]
 
@@ -156,4 +158,20 @@ model CustomIndicator {
   definition Json
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
+}
+
+model BuilderTurn {
+  id String @id @default(uuid())
+  strategyId String
+  strategy Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  requestKey String
+  content String
+  reply String?
+  state Json @default("{}")
+  error String?
+  done Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([strategyId, requestKey])
+  @@index([strategyId, createdAt])
 }

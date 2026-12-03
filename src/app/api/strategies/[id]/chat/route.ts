@@ -1,0 +1,285 @@
+import { savedImplementation } from "@/lib/ai/saved-implementation";
+import { NextRequest, NextResponse } from "next/server";
+import { Prisma, type BuilderTurn } from "@prisma/client";
+import { Pool } from "pg";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { POST as askBuilder } from "@/app/api/ai/builder/message/route";
+import { runSavedBacktest } from "@/lib/backtest/run-saved";
+import { getTimescalePool } from "@/lib/market-data/storage/timescale.client";
+import {
+  builderReply,
+  currentDraft,
+  executablePatch,
+  materiallyChanges,
+  matchesInstrument,
+  resolveSelection,
+  runOptions,
+  savedSelection,
+  updateDraft,
+  type TurnState,
+} from "@/lib/ai/builder-workflow";
+
+type Context = { params: Promise<{ id: string }> };
+const input = z.object({
+  key: z.string().min(1).max(100),
+  text: z.string().trim().min(1).max(10000),
+  lang: z.enum(["en", "zh"]).default("en"),
+  options: runOptions.default({}),
+});
+const json = (v: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(v));
+const stateOf = (turn: BuilderTurn) => turn.state as TurnState;
+const display = (t: BuilderTurn) => ({
+  key: t.requestKey,
+  text: t.content,
+  reply: t.reply,
+  error: t.error,
+  done: t.done,
+  saved: stateOf(t).saved,
+  result: stateOf(t).result,
+  suggestions: stateOf(t).suggestions,
+});
+const failure = (error: string, status: number) => NextResponse.json({ error }, { status });
+const subrequest = (data: unknown) =>
+  new NextRequest("http://localhost/internal-builder", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+const order = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+
+// A session lock survives individual save transactions but releases on process exit.
+// Keep these connections separate from the pools used to save and execute strategies.
+const locks = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 4,
+  idleTimeoutMillis: 10000,
+  connectionTimeoutMillis: 5000,
+});
+async function exclusive(id: string, fn: () => Promise<Response>) {
+  const client = await locks.connect();
+  let broken = false;
+  try {
+    const { rows } = await client.query("SELECT pg_try_advisory_lock(34829,hashtext($1)) AS held", [
+      id,
+    ]);
+    if (!rows[0].held)
+      return failure("This strategy already has a chat operation in progress.", 409);
+    try {
+      return await fn();
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(34829,hashtext($1))", [id]);
+    }
+  } catch (e) {
+    broken = true;
+    throw e;
+  } finally {
+    client.release(broken);
+  }
+}
+
+export async function GET(_req: NextRequest, { params }: Context) {
+  const { id } = await params;
+  const strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
+  if (!strategy) return failure("Strategy not found", 404);
+  const turns = await prisma.builderTurn.findMany({ where: { strategyId: id }, orderBy: order });
+  return NextResponse.json({
+    turns: turns.reverse().map(display),
+    hasImplementation: !!savedImplementation(strategy),
+  });
+}
+export async function DELETE(_req: NextRequest, { params }: Context) {
+  const { id } = await params;
+  return exclusive(id, async () => {
+    await prisma.builderTurn.deleteMany({ where: { strategyId: id } });
+    return NextResponse.json({ turns: [] });
+  });
+}
+export async function POST(req: NextRequest, { params }: Context) {
+  const { id } = await params;
+  const args = input.safeParse(await req.json().catch(() => null));
+  if (!args.success) return failure("Invalid chat request", 400);
+  const { key, text, lang, options } = args.data;
+  return exclusive(id, async () => {
+    let strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
+    if (!strategy) return failure("Strategy not found", 404);
+    let turn = await prisma.builderTurn.findUnique({
+      where: { strategyId_requestKey: { strategyId: id, requestKey: key } },
+    });
+    if (turn && turn.content !== text) return failure("Message ID already in use", 409);
+    if (turn?.done) return NextResponse.json({ turn: display(turn) });
+    const latest = await prisma.builderTurn.findFirst({
+      where: { strategyId: id },
+      orderBy: order,
+    });
+    if (turn && latest?.id !== turn.id)
+      return failure("A newer message has superseded this attempt.", 409);
+    turn ??= await prisma.builderTurn.create({
+      data: { strategyId: id, requestKey: key, content: text },
+    });
+    let state = stateOf(turn);
+    try {
+      if (state.saved && turn.error) {
+        state.options = options;
+        await prisma.builderTurn.update({
+          where: { id: turn.id },
+          data: { error: null, state: json(state) },
+        });
+      }
+      if (!state.saved) {
+        const history = (
+          await prisma.builderTurn.findMany({
+            where: { strategyId: id, id: { not: turn.id } },
+            orderBy: order,
+            take: 20,
+          })
+        ).reverse();
+        const previous = [...history].reverse().find((t) => stateOf(t).revision);
+        const base = currentDraft(strategy, previous && stateOf(previous));
+        const pendingAccountRules=previous && stateOf(previous).revision===strategy.updatedAt.toISOString()?stateOf(previous).accountRules:undefined;
+        const currentAccountRules=pendingAccountRules??strategy.accountRules??{};
+        const cross = strategy.language === "cross_market";
+        const implementation =
+          key === "creation" && cross && strategy.crossMarketKind === "equal-weight"
+            ? null
+            : savedImplementation(strategy);
+        const response = await askBuilder(
+          subrequest({
+            strategyId: id,
+            lang,
+            workflow: "automatic",
+            mode: cross ? "cross_market" : "single",
+            accountRules:currentAccountRules,
+            savedSettings: cross ? base.selection.universe : base.selection,
+            implementation,
+            strategyName: strategy.name,
+            strategyDescription: strategy.description,
+            currentDraft: cross
+              ? {
+                  kind: strategy.crossMarketKind,
+                  params: implementation ? undefined : strategy.params,
+                  universe: base.selection.universe,
+                }
+              : base.draft,
+            messages: [
+              ...history.flatMap((t) => [
+                { role: "user", content: t.content },
+                ...(t.reply ? [{ role: "assistant", content: t.reply }] : []),
+              ]),
+              { role: "user", content: text },
+            ],
+          }),
+        );
+        const raw = await response.json();
+        if (!response.ok) throw Error(raw.error ?? "Builder request failed");
+        const reply = builderReply.parse(raw);
+        const selection =
+          reply.action === "answer"
+            ? base.selection
+            : resolveSelection(base.selection, reply.settingsChange, text);
+        if (
+          reply.action === "build" &&
+          reply.draftUpdate?.timeframe &&
+          reply.draftUpdate.timeframe !== selection.timeframe
+        )
+          throw Error(
+            "The proposed rules and execution timeframe disagree. Please specify the execution timeframe.",
+          );
+        if (
+          selection.universe?.symbols &&
+          (reply.settingsChange?.hasOwnProperty("symbols") ||
+            reply.settingsChange?.hasOwnProperty("exchange"))
+        ) {
+          const found = await getTimescalePool().query(
+            "SELECT DISTINCT symbol FROM candles WHERE exchange=$1 AND symbol=ANY($2::text[])",
+            [selection.universe.exchange, selection.universe.symbols],
+          );
+          if (found.rowCount !== selection.universe.symbols.length)
+            throw Error("Some selected markets have no stored candles on this exchange.");
+        }
+        if (
+          !cross &&
+          reply.action === "build" &&
+          reply.draftUpdate?.symbol &&
+          !matchesInstrument(reply.draftUpdate.symbol, selection.instrument)
+        )
+          throw Error(
+            "The proposed rules and selected execution market disagree. Please specify the market.",
+          );
+        const draft =
+          reply.action === "answer" ? base.draft : updateDraft(base.draft, reply, selection);
+        const accountRules=reply.action==="answer"?pendingAccountRules:reply.accountRules??pendingAccountRules;
+        if(!implementation && !cross && !draft.riskRules?.stopLoss && accountRules && (accountRules.entryRiskPct || accountRules.maxDrawdownPct || accountRules.conditions?.some(c=>c.effect!=="allowEntry")))draft.riskRules={...draft.riskRules,stopLoss:{type:"account_policy"}};
+        state = {
+          accountRules,selection,
+          draft,
+          options,
+          suggestions: reply.action === "clarify" ? reply.quickReplies : undefined,
+          revision: strategy.updatedAt.toISOString(),
+        };
+        turn = await prisma.builderTurn.update({
+          where: { id: turn.id },
+          data: { reply: reply.message, error: null, state: json(state) },
+        });
+        const executable=await executablePatch(strategy, draft, selection, reply, !!implementation);
+        const patch=accountRules && reply.action==="build" && (implementation || executable) ? {...executable,accountRules}:executable;
+        if (!patch || !materiallyChanges(strategy, patch)) {
+          turn = await prisma.builderTurn.update({ where: { id: turn.id }, data: { done: true } });
+          return NextResponse.json({ turn: display(turn) });
+        }
+        const expected = strategy.updatedAt;
+        const turnId = turn.id;
+        strategy = await prisma.$transaction(async (tx) => {
+          const write = await tx.strategy.updateMany({
+            where: {
+              id,
+              updatedAt: expected,
+              deletedAt: null,
+              paperSessions: { none: { status: "running" } },
+            },
+            data: JSON.parse(JSON.stringify(patch)),
+          });
+          if (write.count !== 1)
+            throw Error(
+              "Strategy changed or paper trading is active. Review the current settings before retrying.",
+            );
+          const saved = await tx.strategy.findUniqueOrThrow({ where: { id } });
+          if (reply.sourceEdits) delete state.draft;
+          state.saved = state.revision = saved.updatedAt.toISOString();
+          await tx.builderTurn.update({ where: { id: turnId }, data: { state: json(state) } });
+          return saved;
+        });
+      }
+      let run = await prisma.backtestRun.findUnique({ where: { id: turn.id } });
+      if (run?.status !== "completed") {
+        if (strategy.updatedAt.toISOString() !== state.saved)
+          throw Error("This version has been superseded. Run the current strategy instead.");
+        const response = await runSavedBacktest(subrequest(state.options ?? {}), strategy, turn.id);
+        if (!response.ok) {
+          const data = await response.json();
+          throw Error(data.error ?? "Backtest failed");
+        }
+        run = await prisma.backtestRun.findUniqueOrThrow({ where: { id: turn.id } });
+      }
+      const selected = state.selection ?? savedSelection(strategy);
+      state.result = {
+        id: run.id,
+        market: selected.universe
+          ? [selected.universe.exchange, ...(selected.universe.symbols ?? ["*"])].join(" · ")
+          : selected.instrument,
+        timeframe: selected.timeframe,
+        startTime: run.startTime,
+        endTime: run.endTime,
+      };
+      turn = await prisma.builderTurn.update({
+        where: { id: turn.id },
+        data: { done: true, error: null, state: json(state) },
+      });
+    } catch (e) {
+      turn = await prisma.builderTurn.update({
+        where: { id: turn.id },
+        data: { error: e instanceof Error ? e.message : "Builder failed" },
+      });
+    }
+    return NextResponse.json({ turn: display(turn) });
+  });
+}

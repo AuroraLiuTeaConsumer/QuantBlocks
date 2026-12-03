@@ -27,6 +27,7 @@ import {
 // ─── Request / result ────────────────────────────────────────────────────────
 
 export interface CrossMarketRunRequest {
+  accountRules?:import("../strategy/account-rules").AccountRules;
   exchange: Exchange;
   timeframe: Timeframe;
   startTime: Date;
@@ -177,6 +178,7 @@ export async function runCrossMarket(
   const strategy = await createPortfolioStrategy(resolved.kind, panel, resolved.params);
   const result = runCrossMarketBacktest(strategy, panel, {
     ...DEFAULT_CROSS_MARKET_CONFIG,
+    accountRules:req.accountRules,
     ...(warmed ? {startIndex:lookback, retireMissing:false} : {}),
     initialCapital: req.initialCapital ?? DEFAULT_CROSS_MARKET_CONFIG.initialCapital,
     feeBps: req.feeBps ?? DEFAULT_CROSS_MARKET_CONFIG.feeBps,

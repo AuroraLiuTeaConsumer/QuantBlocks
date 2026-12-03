@@ -1,3 +1,4 @@
+import {accountRulesSchema} from "@/lib/strategy/account-rules";
 import {readPythonRules} from "@/lib/python/read-rules";
 import { graphSource } from "@/lib/strategy/python-source";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
@@ -30,6 +31,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
+  const risk=body.accountRules===undefined?null:accountRulesSchema.safeParse(body.accountRules);
+  if(risk && !risk.success)return NextResponse.json({error:risk.error.message},{status:400});
   const {
     name,
     description,
@@ -70,7 +73,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
 
-  if ((timeframe !== undefined && timeframe !== existing.timeframe) ||
+  if (risk || (timeframe !== undefined && timeframe !== existing.timeframe) ||
       (language !== undefined && language !== existing.language) ||
       nodes !== undefined || edges !== undefined || customIndicators !== undefined || pythonCode !== undefined ||
       universe !== undefined || strategyParams !== undefined || crossMarketKind !== undefined) {
@@ -125,6 +128,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const strategy = await prisma.strategy.update({
     where: { id },
     data: {
+      ...(risk?.success && {accountRules:risk.data}),
       ...(name !== undefined && { name }),
       ...(description !== undefined && { description }),
       ...(timeframe !== undefined && { timeframe }),

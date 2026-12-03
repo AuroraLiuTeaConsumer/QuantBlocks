@@ -446,3 +446,23 @@ it("closes a bankrupt paper book instead of leaving stopped positions open", () 
   expect(result.openPositions).toHaveLength(0);
   expect(result.trades).toHaveLength(2);
 });
+
+describe("account risk controls",()=>{
+ it("stops a position using entry equity and signed quantity",()=>{
+  const panel=makePanel({A:[100,100,90,90,90]});
+  const result=runCrossMarketBacktest(fixedWeights({A:0.5}),panel,{...NO_COST,initialCapital:10000,accountRules:{entryRiskPct:1}});
+  expect(result.trades[0]).toMatchObject({exitPrice:98,pnl:-100,reasonClose:"Entry equity stop (A)"});
+ });
+ it("resumes a drawdown liquidation at the next open without reopening",()=>{
+   const panel=makePanel({A:[100,100,96,97,105]});
+   const strategy:CrossMarketStrategy={name:"always",warmupBars:0,decide:()=>({weights:{A:1}})};
+   const opts={...NO_COST,initialCapital:10000,accountRules:{maxDrawdownPct:3},finalize:false};
+   const first=runCrossMarketBacktest(strategy,panel,{...opts,endIndex:2});
+   expect(first.checkpoint.accountHalted).toBe(true);
+   const resumed=runCrossMarketBacktest(strategy,panel,{...opts,initialState:JSON.parse(JSON.stringify(first.checkpoint))});
+   const full=runCrossMarketBacktest(strategy,panel,opts);
+   expect(resumed.trades).toEqual(full.trades);
+   expect(resumed.openPositions).toEqual([]);
+   expect(full.trades[0].exitPrice).toBe(96);
+ });
+});

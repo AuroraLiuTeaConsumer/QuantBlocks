@@ -2,7 +2,9 @@ import path from "node:path";
 import { execRunner } from "../../python/run-strategy";
 import { graphShape, orderedNodes } from "./graph";
 
-export async function readPortfolioSource(code: string) {
+import type { CustomIndicator } from "../../indicators/custom-schema";
+
+export async function readPortfolioSource(code: string, catalog?:CustomIndicator[]) {
   if (!code.includes("build_portfolio")) return null;
   const result = await execRunner(code, 5000, path.resolve("scripts/read_strategy_rules.py"), [
     "portfolio",
@@ -17,6 +19,10 @@ export async function readPortfolioSource(code: string) {
   }
   for (const [i, edge] of literal.edges.entries()) {
     if (Object.keys(edge).some((key) => !Object.hasOwn(parsed.data.edges[i], key))) return null;
+  }
+  if(catalog)for(const node of parsed.data.nodes){
+    delete node.customDefinition;
+    if(node.indicatorId?.startsWith("custom:"))node.customDefinition=catalog.find(d=>"custom:"+d.id===node.indicatorId);
   }
   orderedNodes(parsed.data);
   return parsed.data;

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { INSTRUMENT_MAP, TIMEFRAMES } from "@/lib/market-data/types";
-import { AI_SEED_KEY } from "./NewStrategyProvider";
+
 
 const ALL_STORED = "__all__";
 const EXAMPLES: Array<{ text: string; markets?: string[]; timeframe?: string }> = [
@@ -123,7 +123,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
       const res = await fetch("/api/strategies", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({...body,...(withAi && {builderPrompt:prompt.trim()})}),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -131,7 +131,6 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
         setSubmitting(false);
         return;
       }
-      if (withAi) sessionStorage.setItem(AI_SEED_KEY(data.id), prompt.trim());
       onClose();
       router.push(`/strategies/${data.id}`);
     } catch (e) {

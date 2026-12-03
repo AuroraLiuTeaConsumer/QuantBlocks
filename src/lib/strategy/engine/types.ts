@@ -54,10 +54,10 @@ export interface CompileError {
 
 // ── Actions ──────────────────────────────────────────────────
 
-export type Action =
+export type Action = {whenAccount?:import("../account-rules").AccountPredicate} & (
   | { type: "SET_RISK"; slPct?: number; tpPct?: number; sourceNodeId: string }
   | { type: "OPEN"; side: "long" | "short"; qty: number; sourceNodeId: string }
-  | { type: "CLOSE"; reason: "signal" | "stopLoss" | "takeProfit"; sourceNodeId?: string; exitPrice: number };
+  | { type: "CLOSE"; reason: "signal" | "stopLoss" | "takeProfit"; sourceNodeId?: string; exitPrice: number });
 
 // ── Trade Events (output of applyActions) ────────────────────
 
@@ -105,6 +105,9 @@ export interface EngineState {
   /** Accounting */
   equity: number;
   initialEquity: number;
+  accountCosts?:number;
+  account?:import("../account-rules").AccountSnapshot;
+  accountHalted?:boolean;
   realizedPnl: number;
   /**
    * Orders decided on the last evaluated bar's close, awaiting a fill at the
@@ -137,6 +140,7 @@ export interface PositionState {
   qty: number;
   entryPrice: number;
   entryTimeSec: number;
+  equityStop?:number;
   slPrice: number | null;
   tpPrice: number | null;
 }

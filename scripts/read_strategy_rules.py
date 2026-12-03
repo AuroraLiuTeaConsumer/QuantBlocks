@@ -57,6 +57,11 @@ def read(source, portfolio=False):
 
 
 try:
-    print(json.dumps(read(sys.stdin.read(), sys.argv[1:] == ["portfolio"]), allow_nan=False))
+    source = sys.stdin.read()
+    if sys.argv[1:2] == ["entrypoint"]:
+        valid = any(isinstance(node, ast.FunctionDef) and node.name == sys.argv[2] for node in ast.parse(source).body)
+        print(json.dumps(valid))
+    else:
+        print(json.dumps(read(source, sys.argv[1:] == ["portfolio"]), allow_nan=False))
 except (ValueError, TypeError, KeyError, SyntaxError, RecursionError):
     print("null")

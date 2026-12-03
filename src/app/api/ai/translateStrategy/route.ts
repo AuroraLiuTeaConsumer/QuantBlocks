@@ -1,10 +1,10 @@
+import { builderModel } from "@/lib/ai/builder-model";
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { validateGraph } from "@/lib/strategy/validator";
 import { SYSTEM_PROMPT } from "@/lib/ai/strategy-prompt";
 import { parseLLMJsonObject } from "@/lib/ai/parse-llm-json";
 
-const MODEL = "claude-sonnet-4-6";
 const MAX_TOKENS = 2048;
 
 /**
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   // First attempt
   let raw: string;
   try {
-    raw = await callClaude(client, userMessage);
+    raw = await callClaude(client, userMessage, builderModel(prompt));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Anthropic API error";
     return NextResponse.json({ error: `AI request failed: ${msg}` }, { status: 500 });
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       `${errorSummary}`;
 
     try {
-      raw = await callClaude(client, retryMessage);
+      raw = await callClaude(client, retryMessage, builderModel(prompt));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Anthropic API error";
       return NextResponse.json({ error: `AI retry request failed: ${msg}` }, { status: 500 });
@@ -104,9 +104,9 @@ export async function POST(req: NextRequest) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function callClaude(client: Anthropic, userContent: string): Promise<string> {
+async function callClaude(client: Anthropic, userContent: string, model: string): Promise<string> {
   const message = await client.messages.create({
-    model: MODEL,
+    model,
     max_tokens: MAX_TOKENS,
     system: [
       {

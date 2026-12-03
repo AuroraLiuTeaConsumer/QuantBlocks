@@ -3,6 +3,7 @@
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { IndicatorLibrary } from "./IndicatorLibrary";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
+import { StrategyReview } from "./StrategyReview";
 import { CrossMarketWorkspace } from "../cross-market/CrossMarketWorkspace";
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
@@ -31,6 +32,7 @@ export type StrategyWorkspaceStrategy = {
   edges: unknown;
   language: string;
   pythonCode: string | null;
+  accountRules?:unknown;
   customIndicators?: unknown;
   crossMarketKind?: string | null;
   params?: unknown;
@@ -51,6 +53,11 @@ function parseStrategyGraph(strategy: StrategyWorkspaceStrategy): StrategyGraph 
 
 export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStrategy }) {
   const tr = useUITranslation();
+  const [reviewRevision,reviewSaved]=useState(0);
+  useEffect(()=>{
+    const key="qb:builderSaved:"+strategy.id;
+    if(sessionStorage.getItem(key)){sessionStorage.removeItem(key);reviewSaved(n=>n+1);}
+  },[strategy.id]);
   const router = useRouter();
   const [pythonRequestKey] = useState(0);
   const [indicatorLibraryOpen, setIndicatorLibraryOpen] = useState(false);
@@ -65,6 +72,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     } catch { /* ignore */ }
   }, [strategy.id]);
   const consumeSeed = () => {
+    setSeedPrompt(null);
     try { sessionStorage.removeItem(AI_SEED_KEY(strategy.id)); } catch { /* ignore */ }
   };
   const [attachedIndicators, setAttachedIndicators] = useState(() => customIndicatorsSchema.parse(strategy.customIndicators ?? []));
@@ -74,11 +82,9 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [draftGraph, setDraftGraph] = useState<StrategyGraph | null>(null);
   const [appliedGraph, setAppliedGraph] = useState<StrategyGraph | null>(null);
   const [saveRequestKey, setSaveRequestKey] = useState<number | undefined>(undefined);
   const [isCanvasSaving, setIsCanvasSaving] = useState(false);
-  const [hasPendingApply, setHasPendingApply] = useState(false);
   const pythonEditedRef = useRef(false);
   const savedPythonRef=useRef(strategy.pythonCode??"");
   const savedGraphRef=useRef<StrategyGraph|null>(null);
@@ -121,19 +127,6 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     if (isCanvasSaving) setSaveStatus("saving");
   }, [isCanvasSaving]);
 
-  const handleApplyDraft = async () => {
-    if(!draftGraph)return;
-    setHasPendingApply(true);
-    try {
-      await persistStrategy({...draftGraph,language:"graph"});
-      setAppliedGraph(draftGraph);setPythonCode(graphToPython(draftGraph));setLanguage("graph");
-      setDraftGraph(null);setSaveError(null);setSaveStatus("saved");
-    }catch(e){setSaveError(e instanceof Error?e.message:String(e));}
-    finally{setHasPendingApply(false);}
-  };
-
-  const handleCancelDraft = () => setDraftGraph(null);
-
   const persistStrategy = async (patch: Record<string, unknown>) => {
     const res = await fetch(`/api/strategies/${strategy.id}`, {
       method: "PUT",
@@ -144,6 +137,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(data.error ?? `Save failed (${res.status})`);
     }
+    if(["pythonCode","nodes","edges","customIndicators"].some(k=>k in patch)) reviewSaved(n=>n+1);
     return await res.json() as StrategyWorkspaceStrategy;
   };
 
@@ -265,17 +259,15 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   };
 
   const onSaveSuccess = () => {
-    if (isCrossMarket) router.refresh();
+    if (isCrossMarket) { reviewSaved(n=>n+1); router.refresh(); }
     setSaveError(null);
 
-    setHasPendingApply(false);
     setSaveStatus("saved");
     setTimeout(() => setSaveStatus("idle"), 2500);
   };
 
   const onSaveError = (msg: string) => {
     setSaveError(msg);
-    setHasPendingApply(false);
     setSaveStatus("error");
   };
 
@@ -319,6 +311,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
 
   const overlays = (
     <>
+      <div hidden><StrategyReview id={strategy.id} revision={reviewRevision} /></div>
       {indicatorLibraryOpen && <IndicatorLibrary strategyId={strategy.id} attached={attachedIndicators} disabled={paperSessionBusy} onClose={() => setIndicatorLibraryOpen(false)} onChange={async defs => { await persistStrategy({customIndicators:defs}); setAttachedIndicators(defs); }} />}
       {graphEditorOpen && (
         <GraphEditorOverlay
@@ -331,7 +324,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           onSaveSuccess={(graph) => {savedGraphRef.current={nodes:graph.nodes,edges:graph.edges};savedPythonRef.current=graphToPython(graph);setPythonCode(savedPythonRef.current);setLanguage("graph");onSaveSuccess();}}
           onSaveError={onSaveError}
           onSavingChange={setIsCanvasSaving}
-          onClose={() => {setGraphEditorOpen(false);if(savedGraphRef.current)setAppliedGraph(savedGraphRef.current);savedGraphRef.current=null;}}
+          onClose={() => {setGraphEditorOpen(false);if(savedGraphRef.current){setAppliedGraph(savedGraphRef.current);reviewSaved(n=>n+1);}savedGraphRef.current=null;}}
         />
       )}
       {pythonEditorOpen && (
@@ -392,7 +385,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         timeframe={currentTimeframe}
         timeframeLocked={paperSessionBusy ? tr("Stop the paper session to change timeframe.") : isTimeframeSaving ? tr("Saving timeframe…") : null}
         onTimeframe={handleTimeframeChange}
-        disableRun={isCanvasSaving || hasPendingApply}
+        disableRun={isCanvasSaving || isTimeframeSaving}
         onPaperBusy={setPaperSessionBusy}
         saveStatus={saveStatus}
         onRename={handleRename}
@@ -407,23 +400,10 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         onCreateIndicator={() => setIndicatorLibraryOpen(true)}
         initialCapital={DEFAULT_CONFIG.initialCapital}
         feeBps={DEFAULT_CONFIG.feeBps}
-        ai={(open) => (
+        ai={(options,busy) => (
           <ErrorBoundary label={tr("AI Builder")}>
-            <AiBuilderPanel
-              strategyId={strategy.id}
-              open={open}
-              onClose={() => {}}
-              onDraft={(g) => setDraftGraph(g)}
-              onPython={(code)=>{pythonEditedRef.current=true;setPythonCode(code);setPythonEditorOpen(true);}}
-              onError={setSaveError}
-              canvasGraph={displayGraph}
-              seedPrompt={seedPrompt}
-              onSeedConsumed={consumeSeed}
-              pendingDraft={draftGraph}
-              applyingDraft={hasPendingApply}
-              onApplyDraft={() => void handleApplyDraft()}
-              onDiscardDraft={handleCancelDraft}
-            />
+            <AiBuilderPanel strategyId={strategy.id} options={options} disabled={busy}
+              seedPrompt={seedPrompt} onSeedConsumed={consumeSeed}/>
           </ErrorBoundary>
         )}
       />

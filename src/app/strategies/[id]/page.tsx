@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { StrategyWorkspace } from "@/components/strategy/StrategyWorkspace";
@@ -14,19 +15,20 @@ export default async function StrategyDetailPage({
   // not editable in place.
   const strategy = await prisma.strategy.findFirst({
     where: { id, deletedAt: null },
-    include: { backtests: { where: { mode: "backtest", status: "completed" }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, startTime: true, endTime: true, metrics: true, log: true } } },
+    include: { builderTurns: {where:{state:{path:["saved"],not:Prisma.AnyNull}},orderBy:{createdAt:"desc"},take:1,select:{id:true,done:true}}, backtests: { where: { mode: "backtest", status: "completed" }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, startTime: true, endTime: true, metrics: true, log: true } } },
   });
 
   if (!strategy) notFound();
 
   return (
-    <StrategyWorkspace
+    <StrategyWorkspace key={[strategy.id,strategy.builderTurns[0]?.id,strategy.builderTurns[0]?.done].join(":")}
       strategy={{
         id: strategy.id,
         name: strategy.name,
         description: strategy.description,
         instrument: strategy.instrument,
         timeframe: strategy.timeframe,
+        accountRules:strategy.accountRules,
         nodes: strategy.nodes,
         edges: strategy.edges,
         language: strategy.language,

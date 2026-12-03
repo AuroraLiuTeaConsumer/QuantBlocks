@@ -287,8 +287,9 @@ export function useBacktestRun({
   const [chartTimeframe, setChartTimeframe] = useState(strategyTimeframe);
   const [error, setError] = useState<string | null>(null);
   const [dataSourceLabel, setDataSourceLabel] = useState<string | null>(null);
-  const [fromDate, setFromDate] = useState(() => daysAgoStr(90));
-  const [toDate, setToDate] = useState(() => todayStr());
+  const previousWindow=latestBacktest?.log as {requestedStartTime?:string;requestedEndTime?:string}|null;
+  const [fromDate, setFromDate] = useState(() => previousWindow?.requestedStartTime?.slice(0,10) ?? daysAgoStr(90));
+  const [toDate, setToDate] = useState(() => previousWindow?.requestedEndTime ? new Date(Date.parse(previousWindow.requestedEndTime)-1).toISOString().slice(0,10) : todayStr());
   // String-backed so the field can be cleared while typing; parsed on submit.
   const [slippageBps, setSlippageBps] = useState(String(DEFAULT_SLIPPAGE_BPS));
   const [runCosts, setRunCosts] = useState<{ feeBps?: number; slippageBps?: number } | null>(
@@ -591,6 +592,12 @@ export function useBacktestRun({
     [stopPolling, pollRun]
   );
 
+  function getRunOptions(){
+    const end = toDate ? new Date(toDate) : null;
+    if(end)end.setDate(end.getDate()+1);
+    return {slippageBps:parseSlippage(slippageBps),trainFraction,
+      ...(fromDate && {startTime:new Date(fromDate).toISOString()}),...(end && {endTime:end.toISOString()})};
+  }
   const handleRunBacktest = async () => {
     if (disableRun) return;
     setRunStartedAt(new Date().toISOString());
@@ -615,19 +622,8 @@ export function useBacktestRun({
     setPythonStdout(null);
 
     try {
-      const body: Record<string, string | number> = {
-        slippageBps: parseSlippage(slippageBps),
-        trainFraction,
-      };
+      const body = getRunOptions();
       saveSlippage(strategyId, String(parseSlippage(slippageBps)));
-      if (fromDate) body.startTime = new Date(fromDate).toISOString();
-      if (toDate) {
-        // include the full end day by moving to end-of-day
-        const end = new Date(toDate);
-        end.setDate(end.getDate() + 1);
-        body.endTime = end.toISOString();
-      }
-
       const res = await fetch(`/api/strategies/${strategyId}/backtests`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -731,7 +727,7 @@ export function useBacktestRun({
     pythonWarnings, pythonStdout, indicators, activeIndicatorIds, toggleIndicator,
     priceOverlays, indicatorPanes, trainFraction, setTrainFraction, runStartedAt,
     latestBar, previousBar,
-    run: handleRunBacktest,
+    run: handleRunBacktest, runOptions:getRunOptions(),
     setChartTimeframe: handleChartTimeframeChange,
     canRun: !disableRun && status !== "running",
   };

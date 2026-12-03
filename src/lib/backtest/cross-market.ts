@@ -1,3 +1,4 @@
+import {accountSnapshot,accountDecision,equityStopPrice,type AccountRules,type AccountSnapshot} from "../strategy/account-rules";
 /**
  * Cross-market (cross-sectional) backtest engine.
  *
@@ -52,6 +53,7 @@ export interface CrossMarketContext {
   positions: Readonly<Record<string, number>>;
   /** Equity marked at this bar's close. */
   equity: number;
+  account?:AccountSnapshot;
   /** Symbols that have a bar at this slot, i.e. what is quoted right now. */
   tradable: string[];
 }
@@ -98,6 +100,7 @@ export interface PortfolioFill {
   fee: number;
 }
 export interface CrossMarketConfig {
+  accountRules?:AccountRules;
   onFill?: (fill: PortfolioFill) => void;
   /** Keep the book open and return a checkpoint for paper replay. */
   finalize?: boolean;
@@ -203,6 +206,8 @@ interface Lot {
   /** Signed quantity held. */
   qty: number;
   /** Volume-weighted entry price of the current episode. */
+  episodeRiskBudget?:number;
+  realizedPricePnl?:number;
   avgEntry: number;
   entryTime: string;
   /** Realised PnL of the current episode so far, net of fees charged to it. */
@@ -216,6 +221,9 @@ interface Lot {
 
 /** JSON-serializable accounting and strategy state, shared by backtest and paper. */
 export interface CrossMarketCheckpoint {
+  account?:AccountSnapshot;
+  accountHalted?:boolean;
+  blockEntry?:boolean;
   nextIndex: number;
   scoreStartIndex: number;
   cash: number;
@@ -285,6 +293,10 @@ export function runCrossMarketBacktest(
   let netSum = prior?.netSum ?? 0;
   let positionCountSum = prior?.positionCountSum ?? 0;
   let stopped = false;
+  let account=prior?.account;
+  let accountHalted=prior?.accountHalted??false;
+  let blockEntry=prior?.blockEntry??false;
+  let entryEquity=config.initialCapital;
 
   for (let i = startIndex; i <= endIndex; i++) {
     const time = panel.timeline[i];
@@ -292,6 +304,7 @@ export function runCrossMarketBacktest(
     // ── 1. Fill the previous bar's decision at this bar's open ─────────────
     if (pendingWeights) {
       const equityAtOpen = markEquity(panel, cash, positions, lastMark, i, "open");
+      entryEquity=equityAtOpen;
       const record = rebalance(
         pendingWeights,
         equityAtOpen,
@@ -302,6 +315,18 @@ export function runCrossMarketBacktest(
       rebalances.push(record);
       pendingWeights = null;
       pendingDiagnostics = undefined;
+    }
+
+    if(config.accountRules?.entryRiskPct){
+      for(const symbol of Object.keys(lots).sort()){
+        const lot=lots[symbol], qty=positions[symbol], bar=panel.series[symbol]?.bars[i];
+        if(!qty || lot.episodeRiskBudget==null || !bar)continue;
+        const stop=equityStopPrice(lot.avgEntry,qty,lot.episodeRiskBudget,lot.realizedPricePnl);
+        if(qty>0?bar.low<=stop:bar.high>=stop){
+          closeOut(symbol,qty>0?Math.min(stop,bar.open):Math.max(stop,bar.open),time);
+          trades[trades.length-1].reasonClose="Entry equity stop ("+symbol+")";
+        }
+      }
     }
 
     // ── 2. Funding on open positions ──────────────────────────────────────
@@ -368,6 +393,15 @@ export function runCrossMarketBacktest(
     }
     positionCountSum += count;
 
+    let flatten=false;
+    if(config.accountRules){
+      const unrealized=Object.entries(lots).reduce((sum,[symbol,lot])=>sum+(positions[symbol]??0)*((lastMark[symbol]??lot.avgEntry)-lot.avgEntry),0);
+      account=accountSnapshot(config.initialCapital,equity,unrealized,gross,account?.peakEquity);
+      const decision=accountDecision(config.accountRules,account);
+      if(decision==="halt" && !accountHalted){accountHalted=true;warnings.push("Account risk halt at "+time);}
+      flatten=decision==="flatten" || accountHalted;
+      blockEntry=decision==="blockEntry";
+    }
     if (equity <= 0) {
       warnings.push(
         `Equity reached ${round(equity)} at ${time}; the run stops there. ` +
@@ -380,12 +414,12 @@ export function runCrossMarketBacktest(
     // ── 5. Decide the next book, to be filled at the next bar's open ──────
     if (i < endIndex || config.finalize === false) {
       const tradable = panel.symbols.filter((s) => panel.series[s].bars[i] != null);
-      const decision = strategy.decide({
+      const decision = flatten ? (count ? {weights:{},diagnostics:{reason:accountHalted?"Account risk halt":"Account risk exit"}} : null) : strategy.decide({
         index: i,
         time,
         panel,
         positions: { ...positions },
-        equity,
+        equity, account,
         tradable,
       });
       if (decision) {
@@ -437,6 +471,7 @@ export function runCrossMarketBacktest(
 
   return {
     checkpoint: {
+      account,accountHalted,blockEntry,
       nextIndex: finalIndex + 1, scoreStartIndex, cash, positions, lots, lastMark,
       trades, equityCurve, rebalances, attribution, pendingWeights, pendingDiagnostics,
       totalFees, totalFunding, grossSum, grossMax, netSum, positionCountSum, warnings,
@@ -534,8 +569,9 @@ export function runCrossMarketBacktest(
       }
 
       const currentQty = positions[symbol] ?? 0;
-      const targetQty =
+      let targetQty =
         equityAtOpen > 0 ? (targetWeight * equityAtOpen) / openPrice : 0;
+      if(blockEntry)targetQty=Math.sign(currentQty)===Math.sign(targetQty)?Math.sign(currentQty)*Math.min(Math.abs(currentQty),Math.abs(targetQty)):0;
       const deltaQty = targetQty - currentQty;
 
       if (Math.abs(deltaQty * openPrice) > 1e-9) {
@@ -620,6 +656,7 @@ export function runCrossMarketBacktest(
     if (current === 0 || !lot) {
       // Opening a new episode.
       lots[symbol] = {
+        ...(config.accountRules?.entryRiskPct && {episodeRiskBudget:entryEquity*config.accountRules.entryRiskPct/100}),
         qty: positions[symbol],
         avgEntry: fillPrice,
         entryTime: time,
@@ -650,6 +687,7 @@ export function runCrossMarketBacktest(
     const direction = current > 0 ? 1 : -1;
     const pnl = direction * closedQty * (fillPrice - lot.avgEntry);
 
+    lot.realizedPricePnl=(lot.realizedPricePnl??0)+pnl;
     lot.realized += pnl - fee;
     lot.exitNotional += fillPrice * closedQty;
     lot.exitQty += closedQty;

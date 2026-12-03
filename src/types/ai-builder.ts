@@ -60,7 +60,7 @@ export type StrategyDraftCondition = {
 };
 
 export type StrategyDraftStopLoss = {
-  type: "pct" | "candle_low" | "atr";
+  type: "account_policy" | "pct" | "candle_low" | "atr";
   value?: number;
 };
 

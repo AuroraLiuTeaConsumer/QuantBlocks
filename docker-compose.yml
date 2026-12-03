@@ -29,6 +29,20 @@ services:
       timeout: 3s
       retries: 5
 
+  python-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    cpus: 1
+    pids_limit: 12
+    tmpfs: ["/tmp:size=134217728,mode=1777", "/run/qb:uid=65534,gid=65534,mode=0700"]
+    restart: unless-stopped
+
   market-data:
     profiles: [live]
     build:

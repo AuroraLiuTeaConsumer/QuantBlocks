@@ -12,6 +12,7 @@ export const PYTHON_TEMPLATE = `# Your strategy decides WHAT to do. The engine d
 #
 # Return one entry per bar — None, a signal dict, or a list of dicts:
 #   {"action": "long",  "qty": 0.01}
+#   {"action":"long","qty":1,"when_account":{"field":"equity","op":">","value":10000}}
 #   {"action": "short", "qty": 0.01}
 #   {"action": "close"}
 #   {"action": "risk", "stop_pct": 3, "target_pct": 6}

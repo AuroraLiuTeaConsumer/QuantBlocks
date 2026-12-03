@@ -1,3 +1,4 @@
+import {accountRulesSchema} from "../strategy/account-rules";
 import { createPortfolioStrategy, resolvePortfolio } from "../strategy/cross-market/create";
 import { portfolioWarmup } from "../strategy/cross-market/warmup";
 import { z } from "zod";
@@ -26,7 +27,7 @@ function stateWithResult(
   const {cash, positions, lots, lastMark, pendingWeights, strategyState, totalFees, totalFunding} = result.checkpoint;
   return {
     ...state,
-    resumeBook: JSON.stringify({cash, positions, lots, lastMark, pendingWeights, strategyState, totalFees, totalFunding}),
+    resumeBook: JSON.stringify({cash, positions, lots, lastMark, pendingWeights, strategyState, totalFees, totalFunding,account:result.checkpoint.account}),
     checkpoint: result.checkpoint,
     metrics: result.metrics,
     openPositions: result.openPositions,
@@ -104,6 +105,7 @@ export async function startCrossMarketPaper(strategyId: string, raw: unknown) {
   config.universe = { ...config.universe, symbols: loaded.panel.symbols };
   const base = {
     kind: "cross-market-paper-v1" as const,
+    accountRules:accountRulesSchema.parse(strategy.accountRules??{}),
     initialEquity: options.initialCapital,
     config,
     historyFrom: historyFrom.toISOString(),
@@ -115,6 +117,7 @@ export async function startCrossMarketPaper(strategyId: string, raw: unknown) {
     await createPortfolioStrategy(config.kind, loaded.panel, config.params),
     loaded.panel,
     {
+      accountRules:base.accountRules,
       initialCapital: options.initialCapital,
       feeBps: options.feeBps,
       slippageBps: options.slippageBps,
@@ -185,6 +188,7 @@ export async function advanceCrossMarketPaper(sessionId: string, stop = false) {
       if (last < next) return row;
     }
     const result = runCrossMarketBacktest((stop ? {name: state.config.kind, warmupBars: 0, decide: () => null} : await createPortfolioStrategy(state.config.kind, panel, state.config.params)), panel, {
+      accountRules:state.accountRules,
       initialCapital: state.initialEquity,
       feeBps: state.feeBps,
       slippageBps: state.slippageBps,

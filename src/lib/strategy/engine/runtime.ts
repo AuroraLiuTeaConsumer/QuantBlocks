@@ -5,6 +5,7 @@
  * Returns raw actions; use applyActions() to update trading state.
  */
 
+import {matchesAccount,accountDecision,accountSnapshot,equityStopPrice,type AccountRules} from "../account-rules";
 import type {
   Bar,
   ExecutableGraph,
@@ -37,6 +38,9 @@ export function createInitialState(initialEquity: number = 10_000): EngineState 
 
 export interface StepOptions {
   trace?: boolean;
+  accountRules?:AccountRules;
+  feeBps?:number;
+  fundingCost?:(position:NonNullable<EngineState["position"]>,bar:Bar)=>number;
   /**
    * One-way slippage in basis points applied to every fill, including
    * stop-loss and take-profit exits. Buys fill above the reference price,
@@ -104,7 +108,7 @@ function runBarPhases(
   // deferred fills existed resume with an empty queue.
   const pending = state.pendingActions ?? [];
   if (pending.length > 0) {
-    events.push(...fillActions(s, pending, bar, slippageBps));
+    events.push(...fillActions(s, pending, bar, slippageBps, opts));
   }
 
   // ── 2. Intrabar risk exit ────────────────────────────────────────────────
@@ -119,6 +123,18 @@ function runBarPhases(
 
   // ── 4. Mark to market at this bar's close ────────────────────────────────
   markToMarket(s, bar.close);
+  if(opts.accountRules || s.pendingActions.some(a=>a.whenAccount)){
+    const fees=events.reduce((sum,e)=>sum+(e.kind==="OPENED"?e.entryPrice:e.exitPrice)*e.qty*(opts.feeBps??0)/10000,0);
+    s.accountCosts=(s.accountCosts??0)+fees+(s.position?opts.fundingCost?.(s.position,bar)??0:0);
+    const unrealized=s.position?(bar.close-s.position.entryPrice)*s.position.qty*(s.position.side==="long"?1:-1):0;
+    s.account=accountSnapshot(s.initialEquity,s.equity-s.accountCosts,unrealized,(s.position?.qty??0)*bar.close,s.account?.peakEquity);
+    const snapshot=s.account;
+    s.pendingActions=s.pendingActions.filter(a=>!a.whenAccount || matchesAccount(a.whenAccount,snapshot));
+    const decision=accountDecision(opts.accountRules??{},snapshot);
+    if(decision==="halt")s.accountHalted=true;
+    if(decision==="blockEntry")s.pendingActions=s.pendingActions.filter(a=>a.type!=="OPEN");
+    if(decision==="flatten" || s.accountHalted)s.pendingActions=s.position?[{type:"CLOSE",reason:"signal",exitPrice:0,sourceNodeId:s.accountHalted?"account-halt":"account-flatten"}]:[];
+  }
 
   return {
     state: s,
@@ -390,6 +406,7 @@ function fillActions(
   actions: Action[],
   bar: Bar,
   slippageBps: number,
+  opts:StepOptions,
 ): TradeEvent[] {
   const events: TradeEvent[] = [];
 
@@ -431,7 +448,10 @@ function fillActions(
             action.side === "long" ? "buy" : "sell",
             slippageBps,
           );
+          const equity=s.initialEquity+s.realizedPnl-(s.accountCosts??0)-events.reduce((sum,e)=>sum+(e.kind==="CLOSED"?e.exitPrice*e.qty*(opts.feeBps??0)/10000:0),0);
+          if(opts.accountRules?.entryRiskPct && equity<=0)break;
           s.position = {
+            ...(opts.accountRules?.entryRiskPct && {equityStop:equityStopPrice(entryPrice,action.side==="long"?action.qty:-action.qty,equity*opts.accountRules.entryRiskPct/100)}),
             side: action.side,
             qty: action.qty,
             entryPrice,
@@ -467,16 +487,15 @@ function checkRisk(s: EngineState, bar: Bar, slippageBps: number): TradeEvent | 
   const pos = s.position;
   if (!pos) return null;
 
-  const slHit =
-    pos.slPrice !== null &&
-    (pos.side === "long" ? bar.low <= pos.slPrice : bar.high >= pos.slPrice);
+  const stop=pos.equityStop==null?pos.slPrice:pos.slPrice==null?pos.equityStop:(pos.side==="long"?Math.max:Math.min)(pos.equityStop,pos.slPrice);
+  const slHit = stop!=null && (pos.side==="long"?bar.low<=stop:bar.high>=stop);
   const tpHit =
     pos.tpPrice !== null &&
     (pos.side === "long" ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice);
 
   if (!slHit && !tpHit) return null;
 
-  const level = slHit ? pos.slPrice! : pos.tpPrice!;
+  const level = slHit ? stop! : pos.tpPrice!;
   const reason: "stopLoss" | "takeProfit" = slHit ? "stopLoss" : "takeProfit";
   // A stop becomes a market exit: a gap through it fills at the worse
   // opening price, never at a level the market has already skipped.
@@ -485,7 +504,7 @@ function checkRisk(s: EngineState, bar: Bar, slippageBps: number): TradeEvent | 
     : level;
   const exitPrice = applySlippage(referencePrice, pos.side === "long" ? "sell" : "buy", slippageBps);
 
-  return closePosition(s, exitPrice, bar.timeSec, reason);
+  return closePosition(s, exitPrice, bar.timeSec, reason, slHit && stop===pos.equityStop?"entry-equity-stop":undefined);
 }
 
 /** Revalue equity at a bar's close (realized PnL + open-position mark). */

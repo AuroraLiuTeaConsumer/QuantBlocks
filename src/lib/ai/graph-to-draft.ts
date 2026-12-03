@@ -69,12 +69,12 @@ export function graphToStrategyDraft(graph: StrategyGraph): StrategyDraft {
     }
 
     if (node.type === "set_risk") {
-      const data = node.data as { slPct?: number; tpPct?: number };
+      const data = node.data as { slPct?: number; tpPct?: number; accountPolicy?:boolean };
       // Merge multiple set_risk nodes — first non-null value for each field wins.
       // Skip empty set_risk nodes (neither field set) to avoid a truthy-but-empty riskRules.
-      if (data.slPct != null || data.tpPct != null) {
+      if (data.accountPolicy || data.slPct != null || data.tpPct != null) {
         riskRules = {
-          stopLoss: riskRules?.stopLoss ?? (data.slPct != null ? { type: "pct", value: data.slPct } : undefined),
+          stopLoss: riskRules?.stopLoss ?? (data.slPct != null ? { type: "pct", value: data.slPct } : data.accountPolicy ? {type:"account_policy"} : undefined),
           takeProfit: riskRules?.takeProfit ?? (data.tpPct != null ? { type: "pct", value: data.tpPct } : undefined),
         };
       }
@@ -83,7 +83,7 @@ export function graphToStrategyDraft(graph: StrategyGraph): StrategyDraft {
 
   if (entryConditions.length === 0 && exitConditions.length === 0 && !riskRules) {
     warnings.push(
-      "Could not extract conditions from the canvas graph. You may need to describe your strategy from scratch."
+      "The draft summary omits some graph rules. Consult the saved implementation for the complete logic."
     );
   }
 

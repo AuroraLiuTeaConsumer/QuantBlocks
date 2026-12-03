@@ -53,6 +53,7 @@ export const OpenPositionNodeData = z.object({
 export const ClosePositionNodeData = z.object({});
 
 export const SetRiskNodeData = z.object({
+  accountPolicy:z.boolean().optional(),
   slPct: z.number().optional(),
   tpPct: z.number().optional(),
 });

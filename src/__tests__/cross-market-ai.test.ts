@@ -51,7 +51,8 @@ describe("cross-market AI endpoint", () => {
     const result = await POST(request({lang: "zh"}));
     expect(result.status).toBe(200);
     expect((await result.json()).portfolioDraft).toEqual(DEFAULT_CUSTOM_PORTFOLIO);
-    expect(create.mock.calls[0][0].tool_choice.name).toBe("return_builder_reply");
+    expect(create.mock.calls[0][0].tool_choice).toEqual({ type: "auto" });
+    expect(create.mock.calls[0][0].tools[0].name).toBe("return_builder_reply");
   });
   it("rejects invalid generated rules instead of applying them", async () => {
     create.mockResolvedValue({

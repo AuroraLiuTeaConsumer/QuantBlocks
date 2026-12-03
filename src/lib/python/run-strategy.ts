@@ -1,3 +1,4 @@
+import {accountPredicate,type AccountPredicate} from "../strategy/account-rules";
 /**
  * Run a user-authored Python strategy and turn its output into engine actions.
  *
@@ -71,10 +72,10 @@ export class PythonStrategyError extends Error {
 // Wire types
 // ---------------------------------------------------------------------------
 
-type PySignal =
+type PySignal = {when_account?:AccountPredicate} & (
   | { action: "long" | "short"; qty: number }
   | { action: "close" }
-  | { action: "risk"; stop_pct?: number; target_pct?: number };
+  | { action: "risk"; stop_pct?: number; target_pct?: number });
 
 type RunnerResponse =
   | { ok: true; signals: PySignal[][]; stdout: string; warnings: string[] }
@@ -95,6 +96,7 @@ export interface PythonRunResult {
 
 /** Python signal → engine Action. Node id is cosmetic; it labels the trade. */
 function toAction(sig: PySignal): Action | null {
+  const guard=sig.when_account?{whenAccount:accountPredicate.parse(sig.when_account)}:{};
   switch (sig.action) {
     case "long":
     case "short":
@@ -102,13 +104,13 @@ function toAction(sig: PySignal): Action | null {
         type: "OPEN",
         side: sig.action === "long" ? "long" : "short",
         qty: sig.qty,
-        sourceNodeId: "python",
+        sourceNodeId: "python", ...guard,
       };
     case "close":
       return {
         type: "CLOSE",
         reason: "signal",
-        sourceNodeId: "python",
+        sourceNodeId: "python", ...guard,
         exitPrice: 0, // set by the engine at fill time
       };
     case "risk":
@@ -116,7 +118,7 @@ function toAction(sig: PySignal): Action | null {
         type: "SET_RISK",
         slPct: sig.stop_pct,
         tpPct: sig.target_pct,
-        sourceNodeId: "python",
+        sourceNodeId: "python", ...guard,
       };
     default:
       return null;

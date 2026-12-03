@@ -27,7 +27,7 @@ const _rlStore = new Map<string, RLEntry>();
 // ── Route policy types ───────────────────────────────────────────────────────
 interface Policy {
   /** Returns true if this policy applies to the given pathname. */
-  test: (pathname: string) => boolean;
+  test: (pathname: string, method: string) => boolean;
   /** Stable bucket label — avoids per-session-ID Map explosion. */
   category: string;
   /** Max requests from one IP within windowMs. */
@@ -60,9 +60,23 @@ const POLICIES: Policy[] = [
     requireApiKey: true,
   },
 
+  {
+    test: (p) => /^\/api\/strategies\/[^/]+\/review$/.test(p),
+    category: "strategy-review",
+    limit: 30,
+    windowMs: 60_000,
+  },
+
+  {
+    test: (p,method) => method !== "POST" && /^\/api\/strategies\/[^/]+\/chat$/.test(p),
+    category: "strategy-chat-history",
+    limit: 120,
+    windowMs: 60_000,
+  },
+
   // ── AI strategy translation — expensive LLM call ────────────────────────
   {
-    test: (p) => p.startsWith("/api/ai/"),
+    test: (p) => p.startsWith("/api/ai/") || /^\/api\/strategies\/[^/]+\/chat$/.test(p),
     category: "ai",
     limit: 10,
     windowMs: 60_000,
@@ -185,7 +199,7 @@ function withinRateLimit(key: string, limit: number, windowMs: number): boolean 
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const policy = POLICIES.find((p) => p.test(pathname));
+  const policy = POLICIES.find((p) => p.test(pathname,req.method));
   if (!policy) return NextResponse.next();
 
   // 1. API key — required for internal / admin / ingest routes

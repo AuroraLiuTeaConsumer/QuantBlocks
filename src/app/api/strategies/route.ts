@@ -1,3 +1,4 @@
+import {accountRulesSchema} from "@/lib/strategy/account-rules";
 import {readPythonRules} from "@/lib/python/read-rules";
 import { graphSource } from "@/lib/strategy/python-source";
 import { NextRequest, NextResponse } from "next/server";
@@ -19,6 +20,8 @@ function isLanguage(v: unknown): v is StrategyLanguage {
 // POST /api/strategies — create a new strategy
 export async function POST(req: NextRequest) {
   const body = await req.json();
+  const risk=body.accountRules===undefined?null:accountRulesSchema.safeParse(body.accountRules);
+  if(risk && !risk.success)return NextResponse.json({error:risk.error.message},{status:400});
   const {
     name,
     description,
@@ -75,6 +78,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if(body.builderPrompt!=null && (typeof body.builderPrompt!=="string" || !body.builderPrompt.trim() || body.builderPrompt.length>10000))return NextResponse.json({error:"Invalid builder prompt"},{status:400});
   let synced;
   if(language!=="cross_market"){
     if(pythonCode!=null && typeof pythonCode!=="string")return NextResponse.json({error:"Invalid Python source"},{status:400});
@@ -83,8 +87,10 @@ export async function POST(req: NextRequest) {
   }
   const strategy = await prisma.strategy.create({
     data: {
+      ...(risk?.success && {accountRules:risk.data}),
       name,
       description: description ?? null,
+      ...(body.builderPrompt && {builderTurns:{create:{requestKey:"creation",content:body.builderPrompt.trim()}}}),
       instrument: instrument ?? "BTC-PERP",
       // A cross-market strategy's bar size lives in its universe spec; the
       // column is kept in step so lists and labels still read correctly.

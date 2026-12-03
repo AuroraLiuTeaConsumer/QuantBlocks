@@ -443,12 +443,13 @@ function buildConditionChain(
 function buildRiskNodeData(
   riskRules: StrategyDraftRiskRule,
   warnings: string[]
-): { slPct?: number; tpPct?: number } | null {
-  const data: { slPct?: number; tpPct?: number } = {};
+): { slPct?: number; tpPct?: number; accountPolicy?:boolean } | null {
+  const data: { slPct?: number; tpPct?: number; accountPolicy?:boolean } = {};
 
   const sl = riskRules.stopLoss;
   if (sl) {
-    if (sl.type === "pct" && sl.value != null) {
+    if(sl.type==="account_policy")data.accountPolicy=true;
+    else if (sl.type === "pct" && sl.value != null) {
       data.slPct = sl.value;
     } else if (sl.type === "candle_low") {
       data.slPct = 2;

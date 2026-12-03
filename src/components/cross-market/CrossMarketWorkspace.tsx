@@ -7,7 +7,7 @@ const MarketGraphEditor = dynamic(() => import("./MarketGraphEditor").then(modul
 import type { MarketGraph } from "@/lib/strategy/cross-market/graph";
 import { ResearchChart } from "../strategy/ResearchChart";
 import { PORTFOLIO_PYTHON_TEMPLATE, type CustomIndicator } from "@/lib/indicators/custom-schema";
-import { CrossMarketAIBuilder } from "./CrossMarketAIBuilder";
+import { AiBuilderPanel } from "../strategy/AiBuilderPanel";
 import { DEFAULT_CUSTOM_PORTFOLIO, type CustomPortfolio } from "@/lib/strategy/cross-market/custom";
 import { useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import type { Stat, Stage } from "@/components/workspace/StatBar";
@@ -779,7 +779,7 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
   );
 
   const [panel, setPanel] = useState<RailPanel>("strategy");
-  const [mode, setMode] = useState<EditorMode>(form.kind === "python-portfolio" ? "python" : form.kind === "graph-portfolio" ? "graph" : "ai");
+  const [mode, setMode] = useState<EditorMode>("ai");
   const [dock, setDock] = useState<"performance" | "positions" | "paper" | "activity">("performance");
   const [records, setRecords] = useState<"backtest" | "paper" | "live">("backtest");
   const [chartTab, setChartTab] = useState<"equity" | "markets">("equity");
@@ -856,20 +856,10 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
     </div>
   );
 
-  const aiPanel = form.kind !== "graph-portfolio" ? (
-    <CrossMarketAIBuilder
-      disabled={running || paperBusy}
-      context={{ kind: form.kind, ...payload }}
-      seedPrompt={seedPrompt}
-      onSeedConsumed={onSeedConsumed}
-      onApply={rules => {
-        setCustomRules(rules);
-        setForm(f => ({ ...f, kind: "custom-portfolio", rebalanceEvery: rules.rebalanceEvery, minUniverseSize: rules.minUniverseSize, maxGrossLeverage: rules.maxGrossLeverage, maxWeightPerAsset: rules.maxWeightPerAsset }));
-      }}
-    />
-  ) : (
-    <div className="text-[12.5px] leading-[1.55] text-ink-2">{tr("This portfolio is defined as a graph. Edit it in the Graph tab; AI drafting works on rule-based portfolios.")}</div>
-  );
+  const aiPanel = <AiBuilderPanel strategyId={strategyId} disabled={running || paperBusy}
+    options={{...(form.from && {startTime:new Date(form.from+"T00:00:00Z").toISOString()}),...(form.to && {endTime:new Date(form.to+"T00:00:00Z").toISOString()}),
+      initialCapital:form.initialCapital,feeBps:form.feeBps,slippageBps:form.slippageBps,includeFunding:form.includeFunding}}
+    seedPrompt={seedPrompt} onSeedConsumed={onSeedConsumed}/>;
 
   return (
     <div className="flex min-h-[760px] flex-1 flex-wrap gap-1 lg:h-[calc(100dvh-90px)] lg:min-h-[640px] lg:flex-none lg:flex-nowrap">

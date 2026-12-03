@@ -36,7 +36,7 @@ export function SingleMarketLayout(props: {
   onCreateIndicator: () => void;
   initialCapital: number;
   feeBps: number;
-  ai: (open: boolean) => ReactNode;
+  ai: (options: ReturnType<typeof useBacktestRun>["runOptions"], busy:boolean) => ReactNode;
 }) {
   const tr = useUITranslation();
   const { strategy } = props;
@@ -128,7 +128,7 @@ export function SingleMarketLayout(props: {
         mode={mode}
         onMode={setMode}
         language={props.language}
-        ai={props.ai(panel === "strategy" && mode === "ai")}
+        ai={props.ai(bt.runOptions, !bt.canRun || paper.isRunning)}
         graph={props.graph}
         pythonCode={props.pythonCode}
         onOpenGraph={props.onOpenGraph}

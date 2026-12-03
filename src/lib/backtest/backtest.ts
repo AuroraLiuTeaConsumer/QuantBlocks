@@ -38,6 +38,7 @@ export interface Candle {
 // ---------------------------------------------------------------------------
 
 export interface BacktestConfig {
+  accountRules?:import("../strategy/account-rules").AccountRules;
   customIndicators?: CustomGraphBatch;
   initialCapital: number;
   feeBps: number;          // taker fee in basis points (e.g. 5 = 0.05%)
@@ -118,7 +119,7 @@ export function runBacktest(
     throw new Error(compiled.errors.map((e) => e.message).join("; "));
   }
   compiled.value.customIndicators = config.customIndicators;
-  const stepOpts = { slippageBps: config.slippageBps };
+  const stepOpts = ledgerOptions(config);
   return simulate(
     (bar, state) => step(compiled.value, bar, state, stepOpts),
     candles,
@@ -150,7 +151,7 @@ export function runSignalBacktest(
       `Signal/candle length mismatch: ${signals.length} signals for ${candles.length} candles.`,
     );
   }
-  const stepOpts = { slippageBps: config.slippageBps };
+  const stepOpts = ledgerOptions(config);
   return simulate(
     (bar, state, i) => stepSignals(bar, state, signals[i] ?? [], stepOpts),
     candles,
@@ -158,6 +159,10 @@ export function runSignalBacktest(
   );
 }
 
+function ledgerOptions(config:BacktestConfig){
+  return {slippageBps:config.slippageBps,accountRules:config.accountRules??{},feeBps:config.feeBps,
+    fundingCost:(p:NonNullable<EngineState["position"]>,b:Bar)=>barFundingCost(config.fundingRates??[],p,b.timeSec*1000,b.timeSec*1000+(config.timeframeMs??3600000),b.close)};
+}
 function simulate(
   advance: BarAdvance,
   candles: Candle[],
@@ -179,7 +184,7 @@ function simulate(
     state = {
       ...state,
       position: null,
-      pendingActions: [],
+      pendingActions: [],account:undefined,accountCosts:0,accountHalted:false,
       realizedPnl: 0,
       equity: config.initialCapital,
     };
@@ -205,6 +210,7 @@ function simulate(
     const candle = scored[i];
     const bar = candleToBar(candle);
     const result = advance(bar, state, warmupBars + i);
+    if(result.state.accountHalted && !state.accountHalted)debugEvents.push("Account risk halt at "+candle.time);
     state = result.state;
 
     for (const evt of result.events) {
@@ -215,7 +221,7 @@ function simulate(
     if (hasFunding && state.position) {
       const barOpenMs = new Date(candle.time).getTime();
       const barCloseMs = barOpenMs + (config.timeframeMs ?? 3_600_000);
-      cumulativeFundingCost += barFundingCost(
+      cumulativeFundingCost = state.accountCosts!=null ? state.accountCosts-cumulativeFees : cumulativeFundingCost + barFundingCost(
         config.fundingRates!,
         state.position,
         barOpenMs,
@@ -330,7 +336,7 @@ function candleToBar(candle: Candle): Bar {
 function mapCloseReason(evt: Extract<TradeEvent, { kind: "CLOSED" }>): string {
   switch (evt.reason) {
     case "stopLoss":
-      return "SL hit";
+      return evt.sourceNodeId==="entry-equity-stop"?"Entry equity stop":"SL hit";
     case "takeProfit":
       return "TP hit";
     case "endOfRun":

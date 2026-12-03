@@ -1,0 +1,1 @@
+ALTER TABLE "Strategy" ADD COLUMN "accountRules" JSONB NOT NULL DEFAULT '{}';

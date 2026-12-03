@@ -172,7 +172,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
                 key={ex.text}
                 type="button"
                 onClick={() => {
-                  setPrompt(ex.text);
+                  setPrompt(tr(ex.text));
                   if (ex.markets) setMarkets(ex.markets);
                   else if (markets.length !== 1 || allStored) setMarkets(["BTC/USDT:USDT"]);
                   if (ex.timeframe) setTimeframe(ex.timeframe);
@@ -190,7 +190,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
               <div className="flex min-h-[36px] flex-wrap gap-1.5 rounded-lg border border-line-strong p-1.5">
                 {markets.map((m) => (
                   <span key={m} className="inline-flex items-center gap-1 rounded-md bg-accent-bg px-2 py-[3px] text-[11.5px] text-[#145f56]">
-                    {base(m)}
+                    {tr(base(m))}
                     <button type="button" aria-label={tr("Remove {market}", { market: base(m) })} onClick={() => setMarkets((xs) => xs.filter((x) => x !== m))} className="text-[#145f56]/70 hover:text-[#145f56]">×</button>
                   </span>
                 ))}
@@ -239,7 +239,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={nameFromPrompt(prompt) || tr("Untitled strategy")} className="hl-input text-[13px]" />
           </label>
 
-          {error && <div role="alert" className="rounded-lg bg-loss-bg px-3 py-2 text-[12px] text-loss-ink">{error}</div>}
+          {error && <div role="alert" className="rounded-lg bg-loss-bg px-3 py-2 text-[12px] text-loss-ink">{tr(error)}</div>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface-alt px-[22px] py-3.5">

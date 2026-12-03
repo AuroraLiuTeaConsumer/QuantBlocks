@@ -97,7 +97,7 @@ export default function Home() {
       if (s.oos?.level === "fail") {
         out.push({ id: s.id, href: `/strategies/${s.id}`, title: tr("{name} fails out-of-sample", { name: s.name }), body: tr("Out-of-sample Sharpe {a} vs {b} in-sample. Re-test before paper trading.", { a: fmtNum(s.oos.oosSharpe), b: fmtNum(s.oos.isSharpe) }), bg: "var(--red-bg)", dot: "var(--red-mark)" });
       } else if (s.oos?.level === "warn") {
-        out.push({ id: s.id, href: `/strategies/${s.id}`, title: tr("{name} may be overfit", { name: s.name }), body: tr("{stat}. Re-test before trusting the results.", { stat: s.oos.stat }), bg: "var(--sage-bg)", dot: "var(--sage-dot)" });
+        out.push({ id: s.id, href: `/strategies/${s.id}`, title: tr("{name} may be overfit", { name: s.name }), body: tr("{stat}. Re-test before trusting the results.", { stat: tr(s.oos.stat) }), bg: "var(--sage-bg)", dot: "var(--sage-dot)" });
       }
       if (s.language === "cross_market" && s.universeLabel?.includes("all stored") && s.status !== "draft") {
         out.push({ id: `${s.id}-u`, href: `/strategies/${s.id}`, title: tr("{name}: survivors-only universe", { name: s.name }), body: tr("Delisted symbols are excluded, which biases results upward."), bg: "var(--sage-bg)", dot: "var(--sage-dot)" });

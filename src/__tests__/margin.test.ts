@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { requestedLeverage } from "../lib/ai/leverage";
+import { requestedLeverage, requestedLeverageMode } from "../lib/ai/leverage";
 import { createInitialState, stepSignals } from "../lib/strategy/engine";
 import { capTarget } from "../lib/live/planner";
 
@@ -47,4 +47,43 @@ it("requires both live and strategy authorization for leverage", () => {
   const target = {qty:300,note:null};
   expect(capTarget(target,100,10000,limits).qty).toBe(100);
   expect(capTarget(target,100,10000,{...limits,strategyLeverage:2}).qty).toBe(200);
+});
+
+it("chooses the lowest affordable multiplier anew at each fill and keeps it while open", () => {
+  const options = {accountRules: {leverageMode: "auto" as const, leverage: 5}};
+  const initial = createInitialState(100);
+  const open = {type: "OPEN", side: "long", qty: 3, sourceNodeId: "entry"} as const;
+  initial.pendingActions = [open];
+  const first = stepSignals(bar, initial, [], options).state;
+  expect(first.position).toMatchObject({qty: 3, autoLeverage: 3});
+  expect(first.account?.initialMargin).toBe(100);
+  const higher = {...bar, open: 120, high: 120, low: 120, close: 120};
+  const marked = stepSignals(higher, JSON.parse(JSON.stringify(first)), [], options).state;
+  expect(marked.account).toMatchObject({leverage: 3, initialMargin: 120});
+  marked.pendingActions = [{type: "CLOSE", reason: "signal", exitPrice: 0}];
+  const closed = stepSignals(higher, marked, [], options).state;
+  closed.pendingActions = [open];
+  const next = stepSignals(bar, closed, [], options).state;
+  expect(next.position).toMatchObject({qty: 3, autoLeverage: 2});
+});
+
+it("reserves execution costs before choosing a multiplier and skips unaffordable fixed orders", () => {
+  const initial = createInitialState(100);
+  initial.pendingActions = [{type: "OPEN", side: "short", qty: 2, sourceNodeId: "entry"}];
+  for (const cap of [undefined, 2, 3]) {
+    const result = stepSignals(bar, initial, [], {feeBps: 1, accountRules: {leverageMode: "auto", leverage: cap}});
+    if (cap === 3) expect(result.state.position).toMatchObject({qty: 2, autoLeverage: 3});
+    else {
+      expect(result.state.position).toBeNull();
+      expect(result.rejectedEntries).toHaveLength(1);
+    }
+  }
+});
+
+it("accepts an explicit per-order cap without inferring permission from an example", () => {
+  const instruction = "启用逐单自动配杠杆，最高杠杆 6 倍，如果超过上限就跳过这单。";
+  expect(requestedLeverageMode(instruction)).toBe("auto");
+  expect(requestedLeverage(instruction)).toBe(6);
+  expect(requestedLeverageMode("例如，启用逐单自动配杠杆")).toBeUndefined();
+  expect(requestedLeverage("例如，最高杠杆 6 倍")).toBeUndefined();
 });

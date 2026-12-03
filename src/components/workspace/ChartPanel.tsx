@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
+import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
 import { MultiPaneChart } from "@/components/strategy/MultiPaneChart";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
@@ -10,6 +11,7 @@ import { fmtPrice, fmtSigned, fmtShortDate } from "./format";
 
 const INTERVALS: Array<{ id: string; label: string }> = [
   { id: "1m", label: "1m" },
+  { id: "3m", label: "3m" },
   { id: "5m", label: "5m" },
   { id: "15m", label: "15m" },
   { id: "30m", label: "30m" },
@@ -162,6 +164,15 @@ export function ChartPanel({
               </div>
             )}
           </div>
+          {!usePaper && bt.chartPage.pages > 1 && (
+            <div className="flex shrink-0 items-center gap-1">
+              <button type="button" aria-label={tr("Earlier candles")} title={tr("Earlier candles")}
+                disabled={bt.chartPage.index + 1 >= bt.chartPage.pages} onClick={() => bt.loadChartPage(bt.chartPage.index + 1)}>‹</button>
+              <span>{bt.chartPage.pages - bt.chartPage.index}/{bt.chartPage.pages}</span>
+              <button type="button" aria-label={tr("Later candles")} title={tr("Later candles")}
+                disabled={bt.chartPage.index === 0} onClick={() => bt.loadChartPage(bt.chartPage.index - 1)}>›</button>
+            </div>
+          )}
           <span className="ml-auto text-[12px] text-ink-3">
             {usePaper ? tr("Paper replay · entries ▲ exits ▼") : bt.metrics ? tr("Last backtest · entries ▲ exits ▼") : tr("Preview · run a backtest to see trades")}
           </span>
@@ -199,6 +210,7 @@ export function ChartPanel({
                   hideEquity
                   mode="backtest"
                   bars={bt.bars}
+                  intervalSeconds={isTimeframe(bt.chartTimeframe) ? TIMEFRAME_MS[bt.chartTimeframe] / 1000 : undefined}
                   equity={btEquity}
                   trades={btTrades}
                   priceOverlays={bt.priceOverlays}

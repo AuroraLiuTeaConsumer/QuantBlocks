@@ -156,7 +156,7 @@ function runBarPhases(
       markToMarket(s, bar.close);
     }
     const unrealized=s.position?(bar.close-s.position.entryPrice)*s.position.qty*(s.position.side==="long"?1:-1):0;
-    s.account=accountSnapshot(s.initialEquity,s.equity-s.accountCosts,unrealized,(s.position?.qty??0)*bar.close,s.account?.peakEquity,opts.accountRules?.leverage);
+    s.account=accountSnapshot(s.initialEquity,s.equity-s.accountCosts,unrealized,(s.position?.qty??0)*bar.close,s.account?.peakEquity,s.position?.autoLeverage ?? (opts.accountRules?.leverageMode === "auto" ? 1 : opts.accountRules?.leverage));
     const snapshot=s.account;
     s.pendingActions=s.pendingActions.filter(a=>!a.whenAccount || matchesAccount(a.whenAccount,snapshot));
     const decision=accountDecision(opts.accountRules??{},snapshot);
@@ -503,7 +503,16 @@ function fillActions(
           }
           // Reserve gross exposure at the open plus the cost of executing there.
           // For shorts the sell fill is below the mark, but collateral is still needed at the mark.
-          const capitalPerUnit = bar.open / (opts.accountRules?.leverage ?? 1) + Math.abs(entryPrice - bar.open) + entryPrice * (opts.feeBps ?? 0) / 10_000;
+          const costPerUnit = Math.abs(entryPrice - bar.open) + entryPrice * (opts.feeBps ?? 0) / 10_000;
+          const cap = opts.accountRules?.leverage ?? 1;
+          const auto = opts.accountRules?.leverageMode === "auto";
+          let leverage = auto ? 1 : cap;
+          const fixedQuantity = action.qtyType == null && staged?.riskPct == null && staged?.riskCash == null;
+          if (auto && fixedQuantity) {
+            // Test the exact admission formula, including costs, at each allowed integer.
+            while (leverage < cap && qty * (bar.open / leverage + costPerUnit) > equity) leverage++;
+          }
+          const capitalPerUnit = bar.open / leverage + costPerUnit;
           const stopPrice = staged ? staged.stop : s.risk.slPct != null ? computeSlPrice(action.side, entryPrice, s.risk.slPct) : null;
           const riskPct = action.qtyType === "stopRisk" ? action.riskBudgetPct : staged?.riskPct;
           const lossBudget = staged?.riskCash ?? (riskPct == null ? undefined : equity * riskPct / 100);
@@ -534,6 +543,7 @@ function fillActions(
             break;
           }
           s.position = {
+            ...(auto && {autoLeverage: leverage}),
             ...(opts.accountRules?.entryRiskPct && {equityStop:equityStopPrice(entryPrice,action.side==="long"?qty:-qty,equity*opts.accountRules.entryRiskPct/100)}),
             side: action.side,
             qty,
@@ -545,6 +555,7 @@ function fillActions(
           };
           events.push({
             kind: "OPENED",
+            ...(auto && {autoLeverage: leverage}),
             side: action.side,
             qty,
             entryPrice,

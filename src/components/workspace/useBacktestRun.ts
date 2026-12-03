@@ -10,6 +10,9 @@ import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import type { BarItem, PaneSeriesConfig, IndicatorPaneConfig } from "@/components/strategy/MultiPaneChart";
 import type { IndicatorsResponse } from "@/app/api/strategies/[id]/indicators/route";
 
+import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
+import { chartWindow, CHART_PAGE_SIZE } from "@/lib/market-data/chart-window";
+
 const POLL_INTERVAL_MS = 1500;
 
 export type EquityPoint = { time: string; equity: number };
@@ -323,6 +326,7 @@ export function useBacktestRun({
   const previousTimeframeRef = useRef(strategyTimeframe);
   const chartTimeframeRef = useRef(strategyTimeframe);
   const barsRequestRef = useRef(0);
+  const [chartPage, setChartPage] = useState({index: 0, pages: 1});
   const completedRangeRef = useRef<{
     strategyId: string;
     startTime: string | null;
@@ -348,6 +352,7 @@ export function useBacktestRun({
     runStrategyTimeframeRef.current = null;
     chartTimeframeRef.current = strategyTimeframe;
     completedRangeRef.current = null;
+    setChartPage({index: 0, pages: 1});
     barsRequestRef.current += 1;
     indicatorsRequestRef.current += 1;
     setChartTimeframe(strategyTimeframe);
@@ -397,11 +402,10 @@ export function useBacktestRun({
   ) => {
     const requestId = ++barsRequestRef.current;
     setBarsLoading(true);
-    const params = new URLSearchParams({ timeframe, limit: "2000" });
+    const params = new URLSearchParams({ timeframe, limit: String(CHART_PAGE_SIZE) });
     if (startTime) params.set("start", startTime);
     if (endTime) {
-      // BacktestRun.endTime is the final candle's open time; the bars endpoint
-      // uses an exclusive end boundary, so advance it by 1 ms to include it.
+      // Convert the inclusive page end to the API's exclusive upper bound.
       params.set("end", new Date(new Date(endTime).getTime() + 1).toISOString());
     }
     let res: Response;
@@ -450,7 +454,7 @@ export function useBacktestRun({
     endTime?: string | null,
   ) => {
     const requestId = ++indicatorsRequestRef.current;
-    const params = new URLSearchParams({ timeframe, limit: "2000" });
+    const params = new URLSearchParams({ timeframe, limit: String(CHART_PAGE_SIZE) });
     if (startTime) params.set("start", startTime);
     if (endTime) {
       params.set("end", new Date(new Date(endTime).getTime() + 1).toISOString());
@@ -485,20 +489,27 @@ export function useBacktestRun({
     void fetchIndicators(strategyId, chartTimeframeRef.current);
   }, [strategyId, strategyTimeframe, fetchBars, fetchIndicators]);
 
+  const loadChartPage = useCallback((page: number, timeframe = chartTimeframeRef.current) => {
+    const range = completedRangeRef.current;
+    const executionTf = runStrategyTimeframeRef.current ?? strategyTimeframeRef.current;
+    const end = range?.endTime && isTimeframe(executionTf)
+      ? new Date(Date.parse(range.endTime) + TIMEFRAME_MS[executionTf] - 1).toISOString()
+      : range?.endTime;
+    const window = range?.startTime && end ? chartWindow(range.startTime, end, timeframe, page) : null;
+    setChartPage(window ? {index: window.index, pages: window.pages} : {index: 0, pages: 1});
+    setBars(undefined);
+    setIndicators(null);
+    const sid = range?.strategyId ?? strategyIdRef.current;
+    void fetchBars(sid, timeframe, window?.start ?? range?.startTime, window?.end ?? range?.endTime);
+    void fetchIndicators(sid, timeframe, window?.start ?? range?.startTime, window?.end ?? range?.endTime);
+  }, [fetchBars, fetchIndicators]);
+
   const handleChartTimeframeChange = useCallback((timeframe: string) => {
     if (timeframe === chartTimeframeRef.current) return;
     chartTimeframeRef.current = timeframe;
     setChartTimeframe(timeframe);
-    const range = completedRangeRef.current;
-    if (range) {
-      void fetchBars(range.strategyId, timeframe, range.startTime, range.endTime);
-      void fetchIndicators(range.strategyId, timeframe, range.startTime, range.endTime);
-    } else {
-      // Idle mode — reload preview at the new display interval.
-      void fetchBars(strategyIdRef.current, timeframe);
-      void fetchIndicators(strategyIdRef.current, timeframe);
-    }
-  }, [fetchBars, fetchIndicators]);
+    loadChartPage(0, timeframe);
+  }, [loadChartPage]);
 
   const handleRunComplete = useCallback(
     (run: BacktestRun, rid: string) => {
@@ -527,8 +538,7 @@ export function useBacktestRun({
         startTime: run.startTime ?? null,
         endTime: run.endTime ?? null,
       };
-      void fetchBars(sid, tf, run.startTime, run.endTime);
-      void fetchIndicators(sid, tf, run.startTime, run.endTime);
+      loadChartPage(0, tf);
 
       const initialCapital = getInitialCapital(run);
       fetchTrades(rid).then(() => {
@@ -543,7 +553,7 @@ export function useBacktestRun({
         }
       });
     },
-    [fetchTrades, fetchBars, fetchIndicators]
+    [fetchTrades, loadChartPage]
   );
 
   const pendingKey = `qb:pendingBacktest:${strategyId}:${strategyTimeframe}`;
@@ -631,6 +641,7 @@ export function useBacktestRun({
     barsRequestRef.current += 1;
     indicatorsRequestRef.current += 1;
     completedRangeRef.current = null;
+    setChartPage({index: 0, pages: 1});
     setDataSourceLabel(null);
     setStatus("running");
     setIndicators(null);
@@ -756,7 +767,7 @@ export function useBacktestRun({
     fromDate, setFromDate, toDate, setToDate, slippageBps, setSlippageBps, runCosts,
     pythonWarnings, pythonStdout, indicators, activeIndicatorIds, toggleIndicator,
     priceOverlays, indicatorPanes, trainFraction, setTrainFraction, runStartedAt,
-    latestBar, previousBar,
+    latestBar, previousBar, chartPage, loadChartPage,
     run: handleRunBacktest, runOptions:getRunOptions(),
     setChartTimeframe: handleChartTimeframeChange,
     canRun: !disableRun && status !== "running",

@@ -29,7 +29,7 @@ export interface ResolveBarsParams {
   timeframe: string;
   /** Already clamped 1..2000 by the caller. */
   limit: number;
-  /** ISO; presence switches to ranged/bucketed mode. */
+  /** ISO inclusive lower bound. */
   start?: string | null;
   /** ISO exclusive anchor. */
   end?: string | null;
@@ -68,42 +68,6 @@ function generateSyntheticBars(barSpacingSec: number, limit: number): BarItem[] 
   }
 
   return bars;
-}
-
-/** Preserve the requested date range while bounding chart payload size. */
-export function aggregateBars(bars: BarItem[], limit: number): BarItem[] {
-  if (bars.length <= limit) return bars;
-
-  const bucketSize = Math.ceil(bars.length / limit);
-  const aggregated: BarItem[] = [];
-
-  for (let start = 0; start < bars.length; start += bucketSize) {
-    const end = Math.min(start + bucketSize, bars.length);
-    const first = bars[start];
-    const last = bars[end - 1];
-    let high = first.high;
-    let low = first.low;
-    let volume = 0;
-
-    for (let i = start; i < end; i++) {
-      high = Math.max(high, bars[i].high);
-      low = Math.min(low, bars[i].low);
-      volume += bars[i].volume ?? 0;
-    }
-
-    aggregated.push({
-      time: first.time,
-      open: first.open,
-      high,
-      low,
-      close: last.close,
-      volume,
-    });
-  }
-
-  // Keep the displayed extent equal to the actual run extent.
-  aggregated[aggregated.length - 1].time = bars[bars.length - 1].time;
-  return aggregated;
 }
 
 /** Build calendar-aligned OHLC bars from a genuinely finer stored series. */
@@ -195,9 +159,10 @@ export async function resolveStrategyBars(
       // paper replay. Restrict the range to the final `limit` candle slots so
       // the seed ends immediately before the replay cursor.
       const lastOpenTimeMs = Math.floor((endTime.getTime() - 1) / timeframeMs) * timeframeMs;
-      const startTime = hasExplicitStart
-        ? startParamDate
-        : new Date(lastOpenTimeMs - (limit - 1) * timeframeMs);
+      const startTime = new Date(Math.max(
+        lastOpenTimeMs - (limit - 1) * timeframeMs,
+        hasExplicitStart ? startParamDate.getTime() : -Infinity,
+      ));
 
       const candles = forceResample
         ? []
@@ -207,18 +172,12 @@ export async function resolveStrategyBars(
             timeframe: tf,
             startTime,
             endTime,
-            // A ranged backtest query must cover the entire run before chart
-            // aggregation. Other callers retain the efficient database limit.
-            ...(hasExplicitStart ? {} : { limit }),
+            limit,
           });
 
       if (candles.length > 0) {
-        const bars = aggregateBars(
-          toBars(candles),
-          limit,
-        );
         return {
-          bars,
+          bars: toBars(candles),
           source: `real:${mapping.exchange}:${mapping.symbol}`,
         };
       }
@@ -229,10 +188,10 @@ export async function resolveStrategyBars(
       // must never be split into invented prices.
       const strategyTf = isTimeframe(strategy.timeframe) ? strategy.timeframe : null;
       const finerTimeframes = TIMEFRAMES
-        .filter((candidate) => TIMEFRAME_MS[candidate] < timeframeMs)
+        .filter((candidate) => TIMEFRAME_MS[candidate] < timeframeMs && timeframeMs % TIMEFRAME_MS[candidate] === 0)
         .sort((a, b) => TIMEFRAME_MS[b] - TIMEFRAME_MS[a]);
       const sourceCandidates = [
-        ...(strategyTf && TIMEFRAME_MS[strategyTf] < timeframeMs ? [strategyTf] : []),
+        ...(strategyTf && finerTimeframes.includes(strategyTf) ? [strategyTf] : []),
         ...finerTimeframes,
       ].filter((candidate, index, all) => all.indexOf(candidate) === index);
 
@@ -250,7 +209,7 @@ export async function resolveStrategyBars(
         if (resampled.length === 0) continue;
 
         return {
-          bars: aggregateBars(resampled, limit),
+          bars: resampled,
           source: `real:${mapping.exchange}:${mapping.symbol}:resampled-${sourceTimeframe}`,
         };
       }

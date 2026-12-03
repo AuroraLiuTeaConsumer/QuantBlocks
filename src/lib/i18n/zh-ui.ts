@@ -276,6 +276,8 @@ export const chineseUI: Record<string, string> = {
   "Live execution is not available yet": "暂未开放实盘交易",
   "Live execution is not available yet. Fills will appear here once a strategy goes live.": "暂未开放实盘交易。策略上线后，成交记录将显示在这里。",
   "Live quotes and the history stored for backtests.": "实时行情和可用于回测的历史数据。",
+  "Earlier candles": "查看更早的 K 线",
+  "Later candles": "查看更晚的 K 线",
   "Loading candles…": "正在加载 K 线…",
   "Loading funding…": "正在加载资金费率…",
   "Loading markets…": "正在加载市场…",

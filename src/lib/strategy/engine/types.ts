@@ -74,6 +74,7 @@ export type Action = {whenAccount?:import("../account-rules").AccountPredicate} 
 export type TradeEvent =
   | {
       kind: "OPENED";
+      autoLeverage?: number;
       side: "long" | "short";
       qty: number;
       entryPrice: number;
@@ -148,6 +149,8 @@ export interface PerformanceAccumulator {
 }
 
 export interface PositionState {
+  /** Multiplier selected at this fill, persisted until the position closes. */
+  autoLeverage?: number;
   side: "long" | "short";
   qty: number;
   entryPrice: number;

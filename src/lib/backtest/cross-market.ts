@@ -291,7 +291,7 @@ export function runCrossMarketBacktest(
   let grossMax = prior?.grossMax ?? 0;
   let netSum = prior?.netSum ?? 0;
   let positionCountSum = prior?.positionCountSum ?? 0;
-  const leverage = config.accountRules?.leverage ?? 1;
+  const leverage = config.accountRules?.leverageMode === "auto" ? 1 : config.accountRules?.leverage ?? 1;
   let liquidatedAt = prior?.liquidatedAt;
   let stopped = false;
   let account=prior?.account;

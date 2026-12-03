@@ -1,4 +1,4 @@
-import { requestedLeverage } from "@/lib/ai/leverage";
+import { requestedLeverage, requestedLeverageMode } from "@/lib/ai/leverage";
 import { accountRulesSchema } from "@/lib/strategy/account-rules";
 import { savedImplementation } from "@/lib/ai/saved-implementation";
 import { NextRequest, NextResponse } from "next/server";
@@ -211,11 +211,20 @@ export async function POST(req: NextRequest, { params }: Context) {
           reply.action === "answer" ? base.draft : updateDraft(base.draft, reply, selection);
         const priorRules = accountRulesSchema.parse(currentAccountRules);
         const explicit = reply.action === "build" ? requestedLeverage(text) : undefined;
-        const proposed = reply.accountRules?.leverage;
-        if (proposed != null && proposed !== (priorRules.leverage ?? 1) && proposed !== explicit)
-          throw Error("请明确指定倍数，例如「将杠杆设为 2 倍」。To change leverage, say “Set leverage to 2x”.");
+        const mode = reply.action === "build" ? requestedLeverageMode(text) : undefined;
+        if (mode === "auto" && cross) throw Error("逐单自动杠杆适用于固定数量订单。跨市场策略按组合权重下单。");
+        const modeChanged = mode != null && mode !== (priorRules.leverageMode ?? "fixed");
+        const leverage = explicit ?? (modeChanged ? 1 : priorRules.leverage);
+        const proposed = reply.accountRules;
+        if (proposed?.leverageMode && proposed.leverageMode !== (mode ?? priorRules.leverageMode ?? "fixed"))
+          throw Error("请明确指定杠杆模式，例如「启用逐单自动配杠杆，最高杠杆 5 倍」。");
+        if (proposed?.leverage != null && proposed.leverage !== (leverage ?? 1))
+          throw Error("请明确指定倍数，例如「最高杠杆 5 倍」。To change leverage, specify the multiplier.");
         const accountRules = reply.action === "answer" ? pendingAccountRules :
-          explicit != null || reply.accountRules ? { ...(explicit != null ? priorRules : {}), ...reply.accountRules, leverage: explicit ?? priorRules.leverage } : pendingAccountRules;
+          explicit != null || mode || proposed ? {
+            ...(explicit != null || mode ? priorRules : {}), ...proposed,
+            leverage, leverageMode: mode ?? priorRules.leverageMode,
+          } : pendingAccountRules;
         if(!implementation && !cross && !draft.riskRules?.stopLoss && accountRules && (accountRules.entryRiskPct || accountRules.maxDrawdownPct || accountRules.conditions?.some(c=>c.effect!=="allowEntry")))draft.riskRules={...draft.riskRules,stopLoss:{type:"account_policy"}};
         state = {
           accountRules,selection,

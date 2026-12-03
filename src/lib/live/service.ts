@@ -138,7 +138,10 @@ export async function armSession(strategyId: string, raw: unknown) {
   if (account.network === "mainnet" && input.confirm !== mainnetConfirmation(strategy.instrument)) {
     throw new LiveError(`Mainnet needs confirmation: type "${mainnetConfirmation(strategy.instrument)}".`);
   }
-  if (input.maxLeverage > (accountRulesSchema.parse(strategy.accountRules ?? {}).leverage ?? 1))
+  const riskRules = accountRulesSchema.parse(strategy.accountRules ?? {});
+  if (riskRules.leverageMode === "auto")
+    throw new LiveError("Per-order leverage is supported in backtests and paper trading only.");
+  if (input.maxLeverage > (riskRules.leverage ?? 1))
     throw new LiveError("Set the leverage on the strategy before enabling it for live trading.");
   if (input.maxNotionalUsd > input.allocationUsd * input.maxLeverage) {
     throw new LiveError("Max notional cannot exceed allocation × max leverage.");

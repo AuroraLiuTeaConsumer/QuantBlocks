@@ -125,7 +125,7 @@ export async function POST(
 
     const engineState = createInitialState(INITIAL_EQUITY);
     const rules = accountRulesSchema.parse(strategy.accountRules ?? {});
-    engineState.account = accountSnapshot(INITIAL_EQUITY, INITIAL_EQUITY, 0, 0, undefined, rules.leverage);
+    engineState.account = accountSnapshot(INITIAL_EQUITY, INITIAL_EQUITY, 0, 0, undefined, rules.leverageMode === "auto" ? 1 : rules.leverage);
 
     // Choose "worker" mode only when the paper-worker process is confirmed alive
     // via its Redis heartbeat key. A live Redis with no running worker would

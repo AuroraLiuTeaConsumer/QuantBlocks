@@ -16,10 +16,12 @@ const labels = {
 export function AccountRulesPanel({
   initial,
   disabled,
+  allowPerOrder,
   save,
 }: {
   initial: unknown;
   disabled: boolean;
+  allowPerOrder: boolean;
   save: (r: AccountRules) => Promise<void>;
 }) {
   const zh = useLang().lang === "zh";
@@ -50,7 +52,14 @@ export function AccountRulesPanel({
         }}
       >
         <fieldset disabled={disabled || busy} className="flex flex-col gap-2">
-          <label>{zh ? "策略杠杆（倍）" : "Strategy leverage (×)"}{" "}
+          {allowPerOrder && <label>
+            <input type="checkbox" checked={rules.leverageMode === "auto"}
+              onChange={e => change({...rules, leverageMode: e.target.checked ? "auto" : "fixed", leverage: 1})} />
+            {zh ? "固定数量订单逐单自动配杠杆" : "Select leverage per fixed-quantity order"}
+          </label>}
+          <label>{rules.leverageMode === "auto"
+            ? (zh ? "最高杠杆（倍）" : "Maximum leverage (×)")
+            : (zh ? "策略杠杆（倍）" : "Strategy leverage (×)")}{" "}
             <input type="number" className="hl-input w-20" min={1} max={20} step={1} value={rules.leverage ?? ""}
               placeholder="1" onChange={e => change({...rules, leverage:e.target.value === "" ? undefined : e.target.valueAsNumber})} />
           </label>

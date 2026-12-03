@@ -266,7 +266,7 @@ function simulate(
       // event price is the real fill price — the one PnL is computed from.
       const entryPrice = evt.entryPrice;
       cumulativeFees += entryPrice * evt.qty * (config.feeBps / 10_000);
-      const reasonOpen = `open_position(${evt.sourceNodeId})`;
+      const reasonOpen = `open_position(${evt.sourceNodeId})` + (evt.autoLeverage == null ? "" : ` · ${evt.autoLeverage}×`);
       lastOpenReason = reasonOpen;
       trades.push({
         side: evt.side,

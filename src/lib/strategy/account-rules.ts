@@ -32,6 +32,7 @@ export function matchesAccount(c: AccountPredicate, s: AccountSnapshot) {
 const percent = z.number().positive().max(100);
 export const accountRulesSchema = z
   .object({
+    leverageMode: z.enum(["fixed", "auto"]).optional(),
     leverage: z.number().int().min(1).max(MAX_LEVERAGE).optional(),
     entryRiskPct: percent.optional(),
     maxDrawdownPct: percent.optional(),

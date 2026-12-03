@@ -95,6 +95,7 @@ type MultiPaneChartProps = {
   heightBottom?: number;
   fitHeight?: boolean;
   bars?: BarItem[];
+  intervalSeconds?: number;
   equity?: EquityPoint[];
   trades?: ChartTrade[];
   mode: "backtest" | "paper";
@@ -143,10 +144,17 @@ function isoToSec(iso: string): number | null {
   return Math.floor(ts / 1000);
 }
 
-function buildMarkers(trades: ChartTrade[], tr: ReturnType<typeof useUITranslation>): SeriesMarker<Time>[] {
+function buildMarkers(trades: ChartTrade[], bars: BarItem[], intervalSeconds?: number): SeriesMarker<Time>[] {
   const markers: SeriesMarker<Time>[] = [];
+  const candleTimes = new Set(bars.map(bar => bar.time));
+  const candleTime = (iso: string) => {
+    const seconds = isoToSec(iso);
+    if (seconds == null || !intervalSeconds) return seconds;
+    const open = Math.floor(seconds / intervalSeconds) * intervalSeconds;
+    return candleTimes.has(open) ? open : null;
+  };
   for (const t of trades) {
-    const entryTs = isoToSec(t.entryTime);
+    const entryTs = candleTime(t.entryTime);
     if (entryTs != null) {
       const isLong = t.side === "long";
       markers.push({
@@ -157,7 +165,7 @@ function buildMarkers(trades: ChartTrade[], tr: ReturnType<typeof useUITranslati
       });
     }
     if (t.exitTime) {
-      const exitTs = isoToSec(t.exitTime);
+      const exitTs = candleTime(t.exitTime);
       if (exitTs != null) {
         markers.push({
           time: exitTs as Time,
@@ -219,6 +227,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     heightBottom = DEFAULT_BOTTOM,
     fitHeight = false,
     bars,
+    intervalSeconds,
     equity,
     trades,
     mode,
@@ -317,7 +326,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       }
 
       if (trades && trades.length > 0) {
-        markersPluginRef.current = createSeriesMarkers(cs, buildMarkers(trades, tr));
+        markersPluginRef.current = createSeriesMarkers(cs, buildMarkers(trades, bars ?? [], intervalSeconds));
       } else {
         markersPluginRef.current = createSeriesMarkers(cs, []);
       }
@@ -543,7 +552,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     // For streaming mode, chart is long-lived (deps=[]).
     // For static mode, re-create when data or pane config changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, streaming ? [] : [lang, tr, bars, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes, hideEquity]);
+  }, streaming ? [] : [lang, tr, bars, intervalSeconds, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes, hideEquity]);
 
   // ── Streaming indicator series management ─────────────────
   //

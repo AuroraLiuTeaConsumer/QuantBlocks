@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
-import { MultiPaneChart } from "@/components/strategy/MultiPaneChart";
+import { HistoryChart, type TradeLocation } from "./HistoryChart";
+import { MultiPaneChart, type BarItem } from "@/components/strategy/MultiPaneChart";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
 import { TabBar, Chevron } from "./ui";
-import { fmtPrice, fmtSigned, fmtShortDate } from "./format";
+import { fmtCompactTime, fmtPrice, fmtSigned, fmtShortDate } from "./format";
 
 const INTERVALS: Array<{ id: string; label: string }> = [
   { id: "1m", label: "1m" },
@@ -20,7 +21,7 @@ const INTERVALS: Array<{ id: string; label: string }> = [
   { id: "1d", label: "D" },
 ];
 
-type Source = "backtest" | "paper";
+type Source = "backtest" | "paper" | "live";
 
 function FundingView({ instrument }: { instrument: string }) {
   const { lang } = useLang();
@@ -74,29 +75,36 @@ export function ChartPanel({
   paper,
   source,
   instrument,
-  exchangeLabel,
+  exchangeLabel, strategyId, location, locationKey, clearLocation,
 }: {
   bt: BacktestController;
   paper: PaperController;
   source: Source;
   instrument: string;
-  exchangeLabel: string;
+  exchangeLabel: string; strategyId: string; location: TradeLocation | null; locationKey: number; clearLocation: () => void;
 }) {
   const tr = useUITranslation();
   const [tab, setTab] = useState<"chart" | "funding">("chart");
   const [indOpen, setIndOpen] = useState(false);
   const usePaper = source === "paper" && paper.showChart;
-  const tf = usePaper ? paper.chartTimeframe : bt.chartTimeframe;
-  const setTf = usePaper ? paper.setChartTimeframe : bt.setChartTimeframe;
+  const [paperAnchor, setPaperAnchor] = useState<TradeLocation | null>(null);
+  const [liveTf, setLiveTf] = useState<string | null>(null);
+  const [hoverBar, setHoverBar] = useState<BarItem>();
+  const [historyLast, setHistoryLast] = useState<BarItem>();
+  useEffect(() => {if (location) {setTab("chart"); setLiveTf(null);}}, [locationKey, location]);
+  const focus = location ?? (usePaper ? paperAnchor : null);
+  const stream = usePaper && !focus;
+  const tf = source === "live" ? liveTf ?? location?.market?.timeframe ?? bt.chartTimeframe : usePaper ? paper.chartTimeframe : bt.chartTimeframe;
+  const setTf = source === "live" ? setLiveTf : usePaper ? paper.setChartTimeframe : bt.setChartTimeframe;
   const indicators = usePaper ? paper.indicators : bt.indicators;
   const active = usePaper ? paper.activeIndicatorIds : bt.activeIndicatorIds;
   const toggle = usePaper ? paper.toggleIndicator : bt.toggleIndicator;
-  const overlays = usePaper ? paper.priceOverlays : bt.priceOverlays;
+  const seed = useMemo(() => bt.bars ? {bars:bt.bars, indicators:bt.indicators} : undefined,[bt.bars,bt.indicators]);
 
-  const latest = usePaper ? paper.latestBar : bt.latestBar;
-  const prevClose = usePaper ? undefined : bt.previousBar?.close;
-  const change = latest && prevClose ? latest.close - prevClose : latest ? latest.close - latest.open : undefined;
-  const changePct = latest && change != null ? (change / (prevClose ?? latest.open)) * 100 : undefined;
+  const hasHistory = !!focus || (source === "backtest" && !!seed);
+  const latest = hoverBar ?? (stream ? paper.latestBar : hasHistory ? historyLast : undefined);
+  const change = latest ? latest.close - latest.open : undefined;
+  const changePct = latest && change != null ? (change / latest.open) * 100 : undefined;
   const up = (change ?? 0) >= 0;
   const color = up ? "var(--green)" : "var(--red)";
   const pair = instrument.replace("-PERP", "") + "USDT";
@@ -105,7 +113,12 @@ export function ChartPanel({
     () => bt.trades.map((t) => ({ ...t, side: (t.side === "short" ? "short" : "long") as "long" | "short" })),
     [bt.trades],
   );
-  const btEquity = useMemo(() => [] as { time: number; value: number }[], []);
+  const paperTrades = useMemo(() => paper.trades.map(t => ({...t, side: t.side === "short" ? "short" as const : "long" as const})), [paper.trades]);
+  const liveTrades = useMemo(() => [], []);
+  const historyKey = [strategyId, source, tf, bt.runId, paper.session?.id, locationKey, focus?.time].join("/");
+  useEffect(() => {setHoverBar(undefined);}, [historyKey]);
+  useEffect(() => {setPaperAnchor(null);}, [paper.session?.id, source]);
+  const interval = isTimeframe(tf) ? TIMEFRAME_MS[tf] : 0;
 
   return (
     <section aria-label={tr("Chart")} className="hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col">
@@ -120,14 +133,14 @@ export function ChartPanel({
       />
       {tab === "chart" && (
         <div className="flex h-[38px] shrink-0 items-center gap-3.5 border-b border-line-hair px-2.5">
-          <div role="group" aria-label={tr("Chart interval")} className="flex gap-0.5">
+          <div role="group" aria-label={tr("Chart interval")} className="flex min-w-0 gap-0.5 overflow-x-auto">
             {INTERVALS.map((i) => (
               <button
                 key={i.id}
                 type="button"
                 aria-pressed={tf === i.id}
                 onClick={() => setTf(i.id)}
-                className="h-[26px] rounded-[5px] px-[7px] text-[13px]"
+                className="h-[26px] shrink-0 rounded-[5px] px-[5px] text-[13px]"
                 style={{ color: tf === i.id ? "var(--accent-line)" : "var(--text-1)" }}
               >
                 {i.label}
@@ -135,7 +148,7 @@ export function ChartPanel({
             ))}
           </div>
           <span className="h-[18px] w-px bg-line" />
-          <div className="relative">
+          <div className="relative" hidden={source === "live"}>
             <button
               type="button"
               onClick={() => setIndOpen((o) => !o)}
@@ -164,18 +177,7 @@ export function ChartPanel({
               </div>
             )}
           </div>
-          {!usePaper && bt.chartPage.pages > 1 && (
-            <div className="flex shrink-0 items-center gap-1">
-              <button type="button" aria-label={tr("Earlier candles")} title={tr("Earlier candles")}
-                disabled={bt.chartPage.index + 1 >= bt.chartPage.pages} onClick={() => bt.loadChartPage(bt.chartPage.index + 1)}>‹</button>
-              <span>{bt.chartPage.pages - bt.chartPage.index}/{bt.chartPage.pages}</span>
-              <button type="button" aria-label={tr("Later candles")} title={tr("Later candles")}
-                disabled={bt.chartPage.index === 0} onClick={() => bt.loadChartPage(bt.chartPage.index - 1)}>›</button>
-            </div>
-          )}
-          <span className="ml-auto text-[12px] text-ink-3">
-            {usePaper ? tr("Paper replay · entries ▲ exits ▼") : bt.metrics ? tr("Last backtest · entries ▲ exits ▼") : tr("Preview · run a backtest to see trades")}
-          </span>
+          {focus && <button type="button" className="ml-auto shrink-0 text-xs text-accent-ink" onClick={() => {clearLocation();setPaperAnchor(null);}}>{tr("Reset view")}</button>}
         </div>
       )}
       <div className="relative min-h-0 flex-1">
@@ -186,8 +188,8 @@ export function ChartPanel({
           <>
             <div className="pointer-events-none absolute left-3 top-2 z-10 flex flex-col gap-1 text-[13px]">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span>{pair} · {tf} · {exchangeLabel}</span>
-                <span className="h-2 w-2 rounded-full" style={{ background: usePaper && paper.isRunning ? "var(--sage-dot)" : "var(--green-mark)" }} />
+                <span>{location?.market?.venueSymbol ?? pair} · {tf} · {location?.market?.account.venue ?? exchangeLabel}{location?.market?.account.network === "testnet" && " · Testnet / "+tr("Mainnet candles")}</span>
+
                 {latest && (
                   <span className="text-ink-2">
                     O<span style={{ color }}>{fmtPrice(latest.open)}</span> H<span style={{ color }}>{fmtPrice(latest.high)}</span> L
@@ -196,35 +198,26 @@ export function ChartPanel({
                   </span>
                 )}
               </div>
-              {overlays.map((o) => (
-                <div key={o.seriesId} className="flex gap-2 text-ink-2">
-                  {o.label}
-                  <span style={{ color: o.color }}>{o.data && o.data.length ? fmtPrice(o.data[o.data.length - 1].value) : ""}</span>
-                </div>
-              ))}
+              {location && <span className="w-fit rounded bg-surface px-1 text-xs text-accent-ink">{tr(location.label)} · {fmtCompactTime(location.time)} · {fmtPrice(location.price)}</span>}
             </div>
-            <div className="absolute inset-0 overflow-hidden" style={{ visibility: usePaper ? "hidden" : "visible" }}>
-              {bt.bars !== undefined ? (
-                <MultiPaneChart
-                  fitHeight
-                  hideEquity
-                  mode="backtest"
-                  bars={bt.bars}
-                  intervalSeconds={isTimeframe(bt.chartTimeframe) ? TIMEFRAME_MS[bt.chartTimeframe] / 1000 : undefined}
-                  equity={btEquity}
-                  trades={btTrades}
-                  priceOverlays={bt.priceOverlays}
-                  indicatorPanes={bt.indicatorPanes}
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center text-[12.5px] text-ink-3">
-                  {bt.barsLoading ? tr("Loading candles…") : tr("No stored candles for {m} at {tf}.", { m: instrument, tf })}
-                </div>
-              )}
+            <div className="absolute inset-0 overflow-hidden" style={{ visibility: stream ? "hidden" : "visible" }}>
+              {!stream && (source !== "live" || location) && (focus || (source === "backtest" && seed)) ? (
+                <HistoryChart key={historyKey} strategyId={strategyId} tf={tf} location={focus}
+                  start={source === "backtest" ? bt.chartRange?.startTime : undefined}
+                  end={source === "backtest" ? bt.chartRange?.endTime : usePaper ? paper.session?.barCursor : undefined}
+                  active={active} seed={source === "backtest" ? seed : undefined} onLastBar={setHistoryLast} onHoverBar={setHoverBar}
+                  trades={source === "live" ? liveTrades : usePaper ? paperTrades : btTrades}/>
+              ) : !stream && <div className="grid h-full place-items-center text-xs text-ink-3">{tr(source === "live" ? "Select a live fill to locate it on the chart" : source === "paper" && !paper.session ? "Paper not started" : bt.barsLoading ? "Loading candles…" : "No stored candle at this time")}</div>}
             </div>
-            <div className="absolute inset-0 overflow-hidden" style={{ visibility: usePaper ? "visible" : "hidden" }}>
+            <div className="absolute inset-0 overflow-hidden" style={{ visibility: stream ? "visible" : "hidden" }}>
               <MultiPaneChart
                 ref={paper.chartRef}
+                onHoverBar={setHoverBar}
+                onViewport={(from,to) => {
+                  const cursor = paper.session?.barCursor;
+                  if (stream && cursor && interval && to*1000 < Date.parse(cursor)-interval*150)
+                    setPaperAnchor({time:new Date((from+to)*500).toISOString(),price:null,label:"",side:""});
+                }}
                 fitHeight
                 hideEquity
                 streaming

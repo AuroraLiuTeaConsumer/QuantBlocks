@@ -8,6 +8,7 @@ import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { useBacktestRun, type LatestBacktest } from "./useBacktestRun";
 import { usePaperSession } from "./usePaperSession";
 import { StatBar, type Stat, type Stage } from "./StatBar";
+import type { TradeLocation } from "./HistoryChart";
 import { ChartPanel } from "./ChartPanel";
 import { RecordsColumn, type RecordsTab } from "./RecordsColumn";
 import { ResultsDock, type DockTab } from "./ResultsDock";
@@ -67,7 +68,13 @@ export function SingleMarketLayout(props: {
 
   // Default the records column to whichever run actually has data.
   const recordsTab: RecordsTab = records ?? (paper.session ? "paper" : "backtest");
-  const chartSource = recordsTab === "paper" ? "paper" : "backtest";
+  const [selection, select] = useState<{source: RecordsTab; trade: TradeLocation; key:number} | null>(null);
+  const locate = (trade: TradeLocation) => {
+    select(previous => ({source: recordsTab, trade, key: (previous?.key ?? 0) + 1}));
+    setMobileTab("chart");
+  };
+  const location = selection?.source === recordsTab ? selection.trade : null;
+  const changeRecords = (tab: RecordsTab) => {select(null); setRecords(tab);};
 
   const split = bt.split as SplitLike | null;
   const verdict = bt.metrics ? verdictFor(split, bt.splitUnavailable) : null;
@@ -129,7 +136,7 @@ export function SingleMarketLayout(props: {
             id: "chart",
             label: "Chart",
             scroll: false,
-            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel bt={bt} paper={paper} source={chartSource} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
+            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
           },
           {
             id: "results",
@@ -137,7 +144,7 @@ export function SingleMarketLayout(props: {
             scroll: false,
             content: <ResultsDock compact bt={bt} paper={paper} tab={dock} onTab={setDock} onEditSplit={() => setMobileSettings("setup")} initialCapital={props.initialCapital} />,
           },
-          { id: "trades", label: "Trades", scroll: false, content: <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={setRecords} className="w-full flex-1 rounded-none pb-14" /> },
+          { id: "trades", label: "Trades", scroll: false, content: <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={changeRecords} locate={locate} strategyId={strategy.id} className="w-full flex-1 rounded-none pb-14" /> },
           {
             id: "rules",
             label: "Rules",
@@ -199,8 +206,8 @@ export function SingleMarketLayout(props: {
         />
         {props.banners}
         <div className="flex min-h-[300px] flex-1 flex-wrap gap-1 md:flex-nowrap">
-          <ChartPanel bt={bt} paper={paper} source={chartSource} instrument={strategy.instrument} exchangeLabel={mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance"} />
-          <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={setRecords} />
+          <ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} instrument={strategy.instrument} exchangeLabel={mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance"} />
+          <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={changeRecords} locate={locate} strategyId={strategy.id} />
         </div>
         <ResultsDock
           bt={bt}

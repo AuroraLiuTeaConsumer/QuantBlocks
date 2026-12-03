@@ -199,7 +199,7 @@ function saveActiveIds(strategyId: string, ids: Set<string>): void {
   } catch { /* ignore */ }
 }
 
-function deriveChartProps(
+export function deriveChartProps(
   indicators: IndicatorsResponse | null,
   activeIds: Set<string>,
 ): { priceOverlays: PaneSeriesConfig[]; indicatorPanes: IndicatorPaneConfig[] } {
@@ -326,7 +326,6 @@ export function useBacktestRun({
   const previousTimeframeRef = useRef(strategyTimeframe);
   const chartTimeframeRef = useRef(strategyTimeframe);
   const barsRequestRef = useRef(0);
-  const [chartPage, setChartPage] = useState({index: 0, pages: 1});
   const completedRangeRef = useRef<{
     strategyId: string;
     startTime: string | null;
@@ -352,7 +351,6 @@ export function useBacktestRun({
     runStrategyTimeframeRef.current = null;
     chartTimeframeRef.current = strategyTimeframe;
     completedRangeRef.current = null;
-    setChartPage({index: 0, pages: 1});
     barsRequestRef.current += 1;
     indicatorsRequestRef.current += 1;
     setChartTimeframe(strategyTimeframe);
@@ -496,7 +494,6 @@ export function useBacktestRun({
       ? new Date(Date.parse(range.endTime) + TIMEFRAME_MS[executionTf] - 1).toISOString()
       : range?.endTime;
     const window = range?.startTime && end ? chartWindow(range.startTime, end, timeframe, page) : null;
-    setChartPage(window ? {index: window.index, pages: window.pages} : {index: 0, pages: 1});
     setBars(undefined);
     setIndicators(null);
     const sid = range?.strategyId ?? strategyIdRef.current;
@@ -641,7 +638,6 @@ export function useBacktestRun({
     barsRequestRef.current += 1;
     indicatorsRequestRef.current += 1;
     completedRangeRef.current = null;
-    setChartPage({index: 0, pages: 1});
     setDataSourceLabel(null);
     setStatus("running");
     setIndicators(null);
@@ -767,7 +763,7 @@ export function useBacktestRun({
     fromDate, setFromDate, toDate, setToDate, slippageBps, setSlippageBps, runCosts,
     pythonWarnings, pythonStdout, indicators, activeIndicatorIds, toggleIndicator,
     priceOverlays, indicatorPanes, trainFraction, setTrainFraction, runStartedAt,
-    latestBar, previousBar, chartPage, loadChartPage,
+    latestBar, previousBar, chartRange: completedRangeRef.current,
     run: handleRunBacktest, runOptions:getRunOptions(),
     setChartTimeframe: handleChartTimeframeChange,
     canRun: !disableRun && status !== "running",

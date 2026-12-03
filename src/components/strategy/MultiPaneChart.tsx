@@ -96,6 +96,10 @@ type MultiPaneChartProps = {
   fitHeight?: boolean;
   bars?: BarItem[];
   intervalSeconds?: number;
+  focusTime?: number;
+  selectedLabel?: string;
+  onHoverBar?: (bar?: BarItem) => void;
+  onViewport?: (from: number, to: number) => void;
   equity?: EquityPoint[];
   trades?: ChartTrade[];
   mode: "backtest" | "paper";
@@ -227,7 +231,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     heightBottom = DEFAULT_BOTTOM,
     fitHeight = false,
     bars,
-    intervalSeconds,
+    intervalSeconds, focusTime, selectedLabel, onViewport, onHoverBar,
     equity,
     trades,
     mode,
@@ -240,6 +244,11 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 ) {
   const { lang } = useLang();
   const tr = useUITranslation();
+  const viewport = useRef<IRange<Time> | null>(null);
+  const hover = useRef(onHoverBar);
+  hover.current = onHoverBar;
+  const reportViewport = useRef(onViewport);
+  reportViewport.current = onViewport;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const topContainerRef = useRef<HTMLDivElement>(null);
   const bottomContainerRef = useRef<HTMLDivElement>(null);
@@ -325,11 +334,12 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         );
       }
 
-      if (trades && trades.length > 0) {
-        markersPluginRef.current = createSeriesMarkers(cs, buildMarkers(trades, bars ?? [], intervalSeconds));
-      } else {
-        markersPluginRef.current = createSeriesMarkers(cs, []);
+      const markers = buildMarkers(trades ?? [], bars ?? [], intervalSeconds);
+      if (selectedLabel && bars?.some(b => b.time === focusTime)) {
+        markers.push({time: focusTime as Time, position: "aboveBar", shape: "circle", color: "#007f75", text: selectedLabel});
+        markers.sort((a,b) => Number(a.time) - Number(b.time));
       }
+      markersPluginRef.current = createSeriesMarkers(cs, markers);
     } else {
       const ls = topChart.addSeries(LineSeries, {
         color: "#199670",
@@ -344,6 +354,8 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     for (const overlay of priceOverlays) {
       const s = topChart.addSeries(LineSeries, {
         color: overlay.color,
+        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
         lineWidth: 1,
         priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
       });
@@ -424,8 +436,28 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
     chartsRef.current = allCharts;
 
-    // Fit all
-    for (const c of allCharts) c.timeScale().fitContent();
+    const count = Math.max(35, Math.min(150, Math.floor(width / 8)));
+    const center = focusTime == null ? -1 : bars?.findIndex(b => b.time >= focusTime) ?? -1;
+    for (const c of allCharts) {
+      if (viewport.current && bars?.length && (c === topChart || c.timeScale().getVisibleRange())) c.timeScale().setVisibleRange(viewport.current);
+      else {
+        const end = center >= 0 ? center + Math.floor(count / 2) : (bars?.length ?? 0) + 4;
+        c.timeScale().setVisibleLogicalRange({from: end - count, to: end});
+      }
+    }
+    let interactingUntil = 0;
+    const noticeGesture = () => { interactingUntil = performance.now() + 350; };
+    const noticeDrag = (event: PointerEvent) => { if (event.buttons) noticeGesture(); };
+    topEl.addEventListener("wheel", noticeGesture, {capture:true, passive:true});
+    topEl.addEventListener("pointermove", noticeDrag, true);
+    topEl.addEventListener("touchmove", noticeGesture, {capture:true, passive:true});
+    const observe = (r: IRange<Time> | null) => {
+      if (r && performance.now() <= interactingUntil) {
+        viewport.current = r;
+        reportViewport.current?.(Number(r.from), Number(r.to));
+      }
+    };
+    topChart.timeScale().subscribeVisibleTimeRangeChange(observe);
 
     // ── TimeScale sync (N charts) ──────────────────────────
     // Each chart's time-range change propagates to every other chart.
@@ -473,6 +505,10 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     for (const srcChart of allCharts) {
       const handler = (param: MouseEventParams<Time>) => {
         if (isSyncingRef.current) return;
+        if (srcChart === topChart && priceTopSeries) {
+          const point = param.seriesData.get(priceTopSeries);
+          hover.current?.(point && "open" in point ? {...point, time:Number(point.time)} : undefined);
+        }
         isSyncingRef.current = true;
         try {
           if (param.time) {
@@ -531,6 +567,10 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
     // ── Cleanup ──────────────────────────────────────────
     return () => {
+      topEl.removeEventListener("wheel", noticeGesture, true);
+      topEl.removeEventListener("pointermove", noticeDrag, true);
+      topEl.removeEventListener("touchmove", noticeGesture, true);
+      topChart.timeScale().unsubscribeVisibleTimeRangeChange(observe);
       ro.disconnect();
       for (const [c, h] of rangeHandlers) {
         try { c.timeScale().unsubscribeVisibleTimeRangeChange(h); } catch { /* ignore */ }
@@ -592,6 +632,8 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     for (const overlay of priceOverlays) {
       const s = topChart.addSeries(LineSeries, {
         color: overlay.color,
+        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
         lineWidth: 1,
         priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
       });
@@ -716,16 +758,12 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       const series = equitySeriesRef.current;
       if (!series) return;
       series.update({ time: point.time as Time, value: point.value });
-      // Scroll the equity (last) chart to real time
-      const charts = chartsRef.current;
-      if (charts.length > 0) charts[charts.length - 1].timeScale().scrollToRealTime();
     },
 
     appendPrice(point: PricePoint) {
       const series = priceLineRef.current;
       if (!series) return;
       series.update({ time: point.time as Time, value: point.value });
-      if (chartsRef.current.length > 0) chartsRef.current[0].timeScale().scrollToRealTime();
     },
 
     appendBar(bar: BarItem) {
@@ -738,7 +776,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         low: bar.low,
         close: bar.close,
       });
-      if (chartsRef.current.length > 0) chartsRef.current[0].timeScale().scrollToRealTime();
+
     },
 
     initBars(bars: BarItem[]) {
@@ -758,7 +796,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         sorted.map((b) => ({ time: b.time as Time })),
       );
       for (const c of chartsRef.current) {
-        try { c.timeScale().fitContent(); } catch { /* ignore */ }
+        try { c.timeScale().setVisibleLogicalRange({from: sorted.length - Math.max(35, Math.floor((wrapperRef.current?.clientWidth ?? 720) / 8)), to: sorted.length + 4}); } catch { /* ignore */ }
       }
     },
 

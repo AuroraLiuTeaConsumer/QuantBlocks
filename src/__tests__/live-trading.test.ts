@@ -303,3 +303,12 @@ describe("secrets and config", () => {
     expect(venueSymbolFor("BTC-PERP", "binance", "hyperliquid").ok).toBe(false);
   });
 });
+
+describe("shadow warm-up", () => {
+  it("starts on a bar boundary so candles line up with the cursor", async () => {
+    const { warmupStart } = await import("../lib/live/shadow");
+    const start = warmupStart("1m", new Date("2026-12-03T03:43:14.063Z"));
+    expect(start.getTime() % 60_000).toBe(0);
+    expect(warmupStart("1h", new Date("2026-12-03T03:43:14.063Z")).getTime() % 3_600_000).toBe(0);
+  });
+});

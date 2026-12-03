@@ -50,7 +50,9 @@ function toReport(o: Order, clientOrderId: string, requestedQty: number): OrderR
   const info = (o.info ?? {}) as Record<string, unknown>;
   const hlFilled = (info.filled ?? null) as Record<string, unknown> | null;
   const filled = num(o.filled) ?? num(hlFilled?.totalSz) ?? 0;
-  const avg = num(o.average) ?? num(hlFilled?.avgPx) ?? (filled > 0 ? num(o.price) : null);
+  // Never fall back to the order's limit price: that is the worst allowed
+  // price, not the fill, and would overstate slippage.
+  const avg = num(o.average) ?? num(hlFilled?.avgPx);
   const amount = num(o.amount) ?? requestedQty;
   const remaining = num(o.remaining) ?? Math.max(0, amount - filled);
   const done = filled >= amount - amount * 1e-9;
@@ -104,7 +106,12 @@ export class CcxtVenue implements ExecutionVenue {
         options: { defaultType: "future", adjustForTimeDifference: true },
       });
     }
-    if (network === "testnet") this.ex.setSandboxMode(true);
+    if (network === "testnet") {
+      // Binance retired its futures testnet into "Demo Trading" (demo-fapi);
+      // ccxt refuses sandbox mode for futures. Keys from either site work there.
+      if (creds.venue === "binance") (this.ex as unknown as { enableDemoTrading(on: boolean): void }).enableDemoTrading(true);
+      else this.ex.setSandboxMode(true);
+    }
   }
 
   private async markets(): Promise<void> {
@@ -215,8 +222,9 @@ export class CcxtVenue implements ExecutionVenue {
       throw classify(err);
     }
     const report = toReport(order, req.clientOrderId, amount);
-    if (order.filled == null && order.status == null) {
-      // Thin create response: ask the exchange for the authoritative state.
+    // Thin create responses (no status, or a fill without an average price,
+    // as Binance returns): ask the exchange for the authoritative state.
+    if ((order.filled == null && order.status == null) || (report.filledQty > 0 && report.avgPrice == null)) {
       const fetched = await this.getOrder(req.symbol, req.clientOrderId).catch(() => null);
       if (fetched) return { ...fetched, avgPrice: fetched.avgPrice ?? report.avgPrice };
     }

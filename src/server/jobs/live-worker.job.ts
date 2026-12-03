@@ -62,6 +62,11 @@ async function tick(): Promise<void> {
     if (stopping) return;
     try {
       const adv = await advanceShadow(s.shadowSessionId);
+      if (adv.kind === "gap" && !["halted", "stopping"].includes(s.status)) {
+        const reason = `Market data gap: ${adv.message}`;
+        await prisma.liveSession.update({ where: { id: s.id }, data: { status: "halted", haltReason: reason } });
+        await store.addEvent(s.id, "error", "halted", reason);
+      }
       if (adv.kind === "skipped" && (adv.reason === "python-error" || adv.reason === "compile-error") && !["halted", "stopping"].includes(s.status)) {
         const message = adv.reason === "python-error" ? adv.message : "The strategy graph no longer compiles.";
         const reason = `Strategy failed to evaluate: ${message}`;

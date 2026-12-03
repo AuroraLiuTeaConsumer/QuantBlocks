@@ -54,7 +54,8 @@ accounts yet (see `middleware.ts`); the operator token is the only guard.
 
 - **Hyperliquid:** the account address that holds funds, plus the private key of an
   *API wallet* approved for it. API wallets can trade but cannot withdraw.
-- **Binance:** a futures-only API key with withdrawals disabled and an IP
+- **Binance:** "testnet" means Binance **Demo Trading** (`demo-fapi.binance.com`), which replaced
+  the futures testnet; keys from either site work. Use a futures-only API key with withdrawals disabled and an IP
   restriction. The account must be in **One-way Mode** (checked before arming).
 - Credentials are AES-256-GCM encrypted in `LiveAccount.credentials` and never
   returned by any API. Changing `LIVE_SECRETS_KEY` makes them unreadable.
@@ -118,7 +119,6 @@ cycled for 30 s.
 - Engine SL/TP are checked against the mark every cycle (~5 s), not tick by tick.
   The exchange stop is the protection when the server is down.
 - Fees and funding are not reconciled into P&L yet; read them from the exchange.
-- Binance "demo trading" (as opposed to the futures testnet) is not wired up.
 - The ccxt adapter has been tested against `SimVenue` and the installed ccxt source,
   not yet against live testnet endpoints. Run a testnet session before mainnet.
 

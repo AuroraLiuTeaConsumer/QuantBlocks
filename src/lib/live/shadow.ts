@@ -21,11 +21,15 @@ const WARMUP_BARS = 500;
 const MIN_WARMUP_MS = 7 * 86_400_000;
 const MAX_WARMUP_MS = 90 * 86_400_000;
 
-/** History replayed before the live edge so indicators are warm. */
+/**
+ * History replayed before the live edge so indicators are warm. Aligned to a
+ * bar open: the cursor means "last processed bar", and the next bar must open
+ * exactly one timeframe later.
+ */
 export function warmupStart(timeframe: string, now: Date): Date {
   const tf = isTimeframe(timeframe) ? TIMEFRAME_MS[timeframe] : 3_600_000;
   const span = Math.min(MAX_WARMUP_MS, Math.max(MIN_WARMUP_MS, tf * WARMUP_BARS));
-  return new Date(now.getTime() - span);
+  return new Date(Math.floor((now.getTime() - span) / tf) * tf);
 }
 
 export function shadowSessionData(
@@ -48,7 +52,9 @@ export function shadowSessionData(
 }
 
 /** Feed closed candles since the cursor into the shadow session. */
-export async function advanceShadow(shadowId: string): Promise<AdvanceResult | { kind: "noop" }> {
+export type ShadowAdvance = AdvanceResult | { kind: "noop" } | { kind: "gap"; message: string };
+
+export async function advanceShadow(shadowId: string): Promise<ShadowAdvance> {
   const session = await prisma.paperSession.findUnique({ where: { id: shadowId } });
   if (!session || session.status !== "running" || session.mode !== SHADOW_MODE) return { kind: "noop" };
   const mapping = resolveInstrument(session.instrument);
@@ -66,6 +72,15 @@ export async function advanceShadow(shadowId: string): Promise<AdvanceResult | {
     session.barCursor,
     TIMEFRAME_MS[session.timeframe],
   );
-  if (bars.length === 0) return { kind: "noop" };
+  if (bars.length === 0) {
+    if (candles.length === 0) return { kind: "noop" };
+    // Newer candles exist but none follows the cursor: a hole in the data
+    // (or a misaligned cursor). Waiting would stall silently forever.
+    const next = new Date((session.barCursor?.getTime() ?? 0) + TIMEFRAME_MS[session.timeframe]);
+    return {
+      kind: "gap",
+      message: `No ${session.timeframe} candle at ${next.toISOString()} for ${session.instrument}; the next stored one is ${candles[0].openTime.toISOString()}. Backfill the gap, then resume.`,
+    };
+  }
   return advanceSession(shadowId, bars);
 }

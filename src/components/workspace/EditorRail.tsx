@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import { validateGraph } from "@/lib/strategy/validator";
 import { graphToStrategyDraft } from "@/lib/ai/graph-to-draft";
@@ -217,13 +217,14 @@ function SetupPanel({
 }
 
 function RunBlock({ bt, paper, onShowPaper, feeBps }: { bt: BacktestController; paper: PaperController; onShowPaper: () => void; feeBps: number }) {
+  const { lang } = useLang();
   const tr = useUITranslation();
   const bars = bt.dataSourceLabel?.match(/(\d[\d,]*)\s+bars/i)?.[1];
   const coverage = bt.dataSourceLabel?.match(/(\d+(?:\.\d+)?)%\s+coverage/i)?.[1];
   const lastRun =
-    bt.status === "running" ? tr("Running…") : bt.status === "error" ? tr("Failed") : bt.metrics ? tr("Completed · {d}", { d: fmtShortDate(bt.runStartedAt ?? new Date().toISOString()) }) : tr("Not run yet");
+    bt.status === "running" ? tr("Running…") : bt.status === "error" ? tr("Failed") : bt.metrics ? tr("Completed · {d}", { d: fmtShortDate(bt.runStartedAt ?? new Date().toISOString(), lang) }) : tr("Not run yet");
   const paperState = paper.isRunning
-    ? tr("Replaying since {d}", { d: fmtShortDate(paper.session?.startedAt) })
+    ? tr("Replaying since {d}", { d: fmtShortDate(paper.session?.startedAt, lang) })
     : paper.status === "stopped"
       ? tr("Stopped")
       : tr("Not started");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { fmtShortDate, fmtUsd } from "./format";
 
 type Pt = { t: number; v: number };
@@ -25,6 +25,7 @@ export function EquitySplitChart({
   height?: number;
   benchLabel: string;
 }) {
+  const { lang } = useLang();
   const tr = useUITranslation();
   const H = height;
   const model = useMemo(() => {
@@ -64,11 +65,11 @@ export function EquitySplitChart({
       bench: benchScaled.length > 1 ? path(benchScaled) : null,
       dd,
       splitX,
-      isRange: `${fmtShortDate(new Date(t0).toISOString())} – ${splitX != null ? fmtShortDate(new Date(split).toISOString()) : fmtShortDate(new Date(t1).toISOString())}`,
-      oosRange: splitX != null ? `${fmtShortDate(new Date(split).toISOString())} – ${fmtShortDate(new Date(t1).toISOString())}` : null,
+      isRange: `${fmtShortDate(new Date(t0).toISOString(), lang)} – ${splitX != null ? fmtShortDate(new Date(split).toISOString(), lang) : fmtShortDate(new Date(t1).toISOString(), lang)}`,
+      oosRange: splitX != null ? `${fmtShortDate(new Date(split).toISOString(), lang)} – ${fmtShortDate(new Date(t1).toISOString(), lang)}` : null,
       last: pts[pts.length - 1].v,
     };
-  }, [equity, benchmark, splitTime, H]);
+  }, [equity, benchmark, splitTime, H, lang]);
 
   if (!model) {
     return <div className="flex items-center justify-center text-[12px] text-ink-3" style={{ height: H }}>{tr("No equity curve for this run.")}</div>;

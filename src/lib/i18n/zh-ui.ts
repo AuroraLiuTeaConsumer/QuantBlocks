@@ -1,5 +1,7 @@
 // English source text doubles as the fallback for untranslated locales.
 export const chineseUI: Record<string, string> = {
+  today: "今天",
+  yesterday: "昨天",
   "RSI mean reversion on BTC": "BTC 的 RSI 均值回归策略",
   "Funding carry on BTC": "BTC 资金费率策略",
   "Every 7 days go long the 3 strongest markets over 30 days": "每 7 天做多近 30 天最强的 3 个市场",

@@ -51,12 +51,12 @@ export function fmtDate(iso: string | null | undefined, withTime = false): strin
 }
 
 /** "Nov 5" style short date (adds the year when it is not the current one). */
-export function fmtShortDate(iso: string | null | undefined): string {
+export function fmtShortDate(iso: string | null | undefined, locale = "en-US"): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear();
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: sameYear ? undefined : "numeric", timeZone: "UTC" });
+  return d.toLocaleDateString(locale, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric", timeZone: "UTC" });
 }
 
 /** "11-29 14:30" — compact trade timestamps for narrow columns. */

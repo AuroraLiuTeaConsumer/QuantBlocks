@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { EnrichedStrategy } from "@/lib/portfolio/types";
 import { fmtPct, fmtUsd, fmtNum, fmtShortDate } from "@/lib/format";
 import { StrategyTable } from "@/components/portfolio/StrategyTable";
@@ -51,6 +51,7 @@ function EquityArea({ data, tab }: { data: number[]; tab: ChartTab }) {
 }
 
 export default function Home() {
+  const { lang } = useLang();
   const tr = useUITranslation();
   const [strategies, setStrategies] = useState<EnrichedStrategy[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -174,8 +175,8 @@ export default function Home() {
             <>
               <EquityArea data={equity!.points} tab={chartTab} />
               <div className="mt-1 flex justify-between text-[12px] text-ink-2">
-                <span>{fmtShortDate(equity!.from)}</span>
-                <span>{fmtShortDate(equity!.asOf)}</span>
+                <span>{fmtShortDate(equity!.from, lang)}</span>
+                <span>{fmtShortDate(equity!.asOf, lang)}</span>
               </div>
             </>
           ) : (

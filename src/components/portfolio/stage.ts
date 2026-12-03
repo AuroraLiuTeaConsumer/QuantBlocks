@@ -26,11 +26,12 @@ export function scopeOf(s: EnrichedStrategy): "Single market" | "Portfolio" {
 }
 
 /** Short label for the markets a strategy trades, e.g. "BTC-PERP · 30m". */
-export function marketsOf(s: EnrichedStrategy): string {
+export function marketsOf(s: EnrichedStrategy, tr: (text: string, values?: Record<string, string | number>) => string): string {
   if (s.language !== "cross_market") return `${s.instrument} · ${s.timeframe}`;
   const label = s.universeLabel ?? "";
   const m = label.match(/(\d+) symbols?/);
-  return `${m ? `${m[1]} markets` : label.includes("all stored") ? "All stored" : "Portfolio"} · ${s.timeframe}`;
+  const markets = m ? tr("{n} markets", { n: m[1] }) : tr(label.includes("all stored") ? "All stored" : "Portfolio");
+  return `${markets} · ${s.timeframe}`;
 }
 
 /** Headline return: live paper ROI when running, otherwise the latest estimate. */

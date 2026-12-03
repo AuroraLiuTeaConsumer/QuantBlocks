@@ -2,18 +2,18 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { EnrichedStrategy } from "@/lib/portfolio/types";
 import { fmtPct, fmtNum, fmtInt } from "@/lib/format";
 import { Sparkline } from "./Sparkline";
 import { stageOf, STAGE_STYLE, scopeOf, marketsOf, returnOf, oosFlagStyle } from "./stage";
 
-function relTime(iso: string) {
+function relTime(iso: string, locale: string) {
   const d = (Date.now() - new Date(iso).getTime()) / 86_400_000;
   if (d < 1) return "today";
   if (d < 2) return "yesterday";
   if (d < 7) return `${Math.floor(d)}d ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(iso).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 export function StagePillFor({ s }: { s: EnrichedStrategy }) {
@@ -42,6 +42,7 @@ export function StrategyTable({
   compact?: boolean;
   action?: (s: EnrichedStrategy) => ReactNode;
 }) {
+  const { lang } = useLang();
   const tr = useUITranslation();
   const head = compact
     ? ["Strategy", "Stage", "Markets · TF", "Return", "Sharpe IS → OOS", "Max DD", "Trades", "Trend"]
@@ -77,7 +78,7 @@ export function StrategyTable({
                 </td>
                 {!compact && <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{tr(scopeOf(s))}</td>}
                 <td className="px-3 py-2.5"><StagePillFor s={s} /></td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{marketsOf(s)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{marketsOf(s, tr)}</td>
                 <td className="px-3 py-2.5 text-right" style={{ color: ret == null ? undefined : ret >= 0 ? "var(--green)" : "var(--red)" }}>{fmtPct(ret)}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right">
                   {sharpe}
@@ -94,7 +95,7 @@ export function StrategyTable({
                 ) : (
                   <>
                     <td className="px-3 py-2.5 text-right">{s.status === "draft" ? "—" : `${s.winRate}%`}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{tr(relTime(s.updatedAt))}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{tr(relTime(s.updatedAt, lang))}</td>
                     <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right">{action?.(s)}</td>
                   </>
                 )}

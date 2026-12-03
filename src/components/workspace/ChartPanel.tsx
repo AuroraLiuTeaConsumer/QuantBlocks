@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { MultiPaneChart } from "@/components/strategy/MultiPaneChart";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
@@ -21,6 +21,7 @@ const INTERVALS: Array<{ id: string; label: string }> = [
 type Source = "backtest" | "paper";
 
 function FundingView({ instrument }: { instrument: string }) {
+  const { lang } = useLang();
   const tr = useUITranslation();
   const [rows, setRows] = useState<Array<{ t: number; r: number }> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,8 +60,8 @@ function FundingView({ instrument }: { instrument: string }) {
         })}
       </svg>
       <div className="flex justify-between text-[12px] text-ink-2">
-        <span>{fmtShortDate(new Date(rows[0].t).toISOString())}</span>
-        <span>{fmtShortDate(new Date(last.t).toISOString())}</span>
+        <span>{fmtShortDate(new Date(rows[0].t).toISOString(), lang)}</span>
+        <span>{fmtShortDate(new Date(last.t).toISOString(), lang)}</span>
       </div>
     </div>
   );

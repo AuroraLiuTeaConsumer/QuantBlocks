@@ -112,6 +112,14 @@ const POLICIES: Policy[] = [
     windowMs: 60_000,
   },
 
+  // ── Live trading: operator token is checked in each route handler ────────
+  {
+    test: (p) => p.startsWith("/api/live/") || /^\/api\/strategies\/[^/]+\/live$/.test(p),
+    category: "live",
+    limit: 120,
+    windowMs: 60_000,
+  },
+
   // ── Market data: candle queries ───────────────────────────────────────────
   {
     test: (p) => p.startsWith("/api/market-data/candles"),

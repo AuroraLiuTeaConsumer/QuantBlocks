@@ -22,7 +22,7 @@ export async function GET(
     // "error" is included so a session that died on a bad Python script is
     // still found on reload: the panel shows why it stopped instead of
     // silently reverting to idle.
-    where: { strategyId: id, status: { in: ["running", "stopped", "error"] } },
+    where: { strategyId: id, status: { in: ["running", "stopped", "error"] }, mode: { not: "live-shadow" } },
     orderBy: { updatedAt: "desc" },
   });
 

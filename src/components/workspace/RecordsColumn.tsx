@@ -88,7 +88,7 @@ export function RecordsColumn({
         : [["Status", tr("Not live")]];
 
   let empty: { title: string; body: string } | null = null;
-  if (tab === "live") empty = { title: "No live trades", body: "Live execution is not available yet. Fills will appear here once a strategy goes live." };
+  if (tab === "live") empty = { title: "No live trades", body: "Live orders and fills are listed in the Live panel on the right." };
   else if (tab === "backtest" && bt.status === "running") empty = { title: "Running backtest…", body: "Trades appear when the run finishes." };
   else if (tab === "backtest" && !bt.metrics) empty = { title: "No backtest yet", body: "Run a backtest to list its trades here." };
   else if (tab === "backtest" && source.length === 0) empty = { title: "No trades in this run", body: "The entry rules never fired in the selected period." };

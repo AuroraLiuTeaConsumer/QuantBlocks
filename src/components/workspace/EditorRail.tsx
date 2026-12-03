@@ -11,16 +11,17 @@ import { TIMEFRAMES } from "@/lib/market-data/types";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
 import { KV } from "./ui";
+import { LivePanel } from "./LivePanel";
 import { fmtShortDate, fmtUsd } from "./format";
 
-export type RailPanel = "strategy" | "indicators" | "setup";
+export type RailPanel = "strategy" | "indicators" | "setup" | "live";
 export type EditorMode = "ai" | "graph" | "python";
 
 export function Segmented({ value, onChange, label }: { value: RailPanel; onChange: (v: RailPanel) => void; label: string }) {
   const tr = useUITranslation();
-  const items: Array<[RailPanel, string]> = [["strategy", "Strategy"], ["indicators", "Indicators"], ["setup", "Setup"]];
+  const items: Array<[RailPanel, string]> = [["strategy", "Strategy"], ["indicators", "Indicators"], ["setup", "Setup"], ["live", "Live"]];
   return (
-    <div role="tablist" aria-label={label} className="grid shrink-0 grid-cols-3 gap-2">
+    <div role="tablist" aria-label={label} className="grid shrink-0 grid-cols-4 gap-2">
       {items.map(([id, l]) => (
         <button
           key={id}
@@ -216,7 +217,7 @@ function SetupPanel({
   );
 }
 
-function RunBlock({ bt, paper, onShowPaper, feeBps }: { bt: BacktestController; paper: PaperController; onShowPaper: () => void; feeBps: number }) {
+function RunBlock({ bt, paper, onShowPaper, onShowLive, feeBps }: { bt: BacktestController; paper: PaperController; onShowPaper: () => void; onShowLive: () => void; feeBps: number }) {
   const { lang } = useLang();
   const tr = useUITranslation();
   const bars = bt.dataSourceLabel?.match(/(\d[\d,]*)\s+bars/i)?.[1];
@@ -244,8 +245,8 @@ function RunBlock({ bt, paper, onShowPaper, feeBps }: { bt: BacktestController; 
             {tr(paper.loading ? "Starting…" : "Start paper")}
           </button>
         )}
-        <button type="button" disabled title={tr("Live execution is not available yet")} className="hl-btn-outline h-9 text-[12.5px]">
-          {tr("Go live · soon")}
+        <button type="button" onClick={onShowLive} title={tr("Trade this strategy on an exchange")} className="hl-btn-outline h-9 text-[12.5px]">
+          {tr("Go live")}
         </button>
       </div>
       {(bt.error || paper.error) && <div className="text-[12px] text-loss">{tr(bt.error ?? paper.error ?? "")}</div>}
@@ -261,6 +262,7 @@ function RunBlock({ bt, paper, onShowPaper, feeBps }: { bt: BacktestController; 
 }
 
 export function EditorRail(props: {
+  strategyId: string;
   panel: RailPanel;
   onPanel: (p: RailPanel) => void;
   mode: EditorMode;
@@ -307,6 +309,7 @@ export function EditorRail(props: {
             {props.mode === "python" && <PythonMode code={props.pythonCode} language={props.language} onOpen={props.onOpenPython} />}
           </>
         )}
+        {props.panel === "live" && <LivePanel strategyId={props.strategyId} instrument={props.instrument} language={props.language} />}
         {props.panel === "indicators" && <IndicatorsPanel bt={props.bt} attached={props.attached} onCreate={props.onCreateIndicator} />}
         {props.panel === "setup" && (
           <SetupPanel
@@ -320,7 +323,7 @@ export function EditorRail(props: {
           />
         )}
       </div>
-      <RunBlock bt={props.bt} paper={props.paper} onShowPaper={props.onShowPaper} feeBps={props.feeBps} />
+      <RunBlock bt={props.bt} paper={props.paper} onShowPaper={props.onShowPaper} onShowLive={() => props.onPanel("live")} feeBps={props.feeBps} />
     </aside>
   );
 }

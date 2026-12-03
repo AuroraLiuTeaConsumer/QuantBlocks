@@ -136,7 +136,8 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: "desc" },
           }),
       prisma.paperSession.findMany({
-        where: { status: { in: ["running", "stopped"] } },
+        // Live-trading shadow sessions are internal; they are not paper results.
+        where: { status: { in: ["running", "stopped"] }, mode: { not: "live-shadow" } },
         orderBy: { updatedAt: "desc" },
       }),
       prisma.backtestRun.findMany({

@@ -30,6 +30,7 @@
 | 17 | OI availability | ✅ `open-interest-service.ts` — `isUnsupportedError()` detects permanent capability gaps; `fetchWithRetry` skips retries for them; `ingest()` returns `{ rowsInserted: 0 }` (completed) instead of throwing (failed) when the exchange lacks `fetchOpenInterestHistory`. |
 | 18 | Coverage dashboard refresh | ✅ `app/market-data/page.tsx` — `force-dynamic` prevents caching; `MarketDataRefresher.tsx` client component calls `router.refresh()` via `useTransition` every 30s + on button click; shows last-updated time and spinner. Resolves #38 too. |
 | 19 | Quality report in BacktestPanel | ✅ `QualityReport` now stored in `BacktestRun.log.dataQuality` (captured during auto-ingest) and in `IngestionJob.meta` from both API route and CLI. `BacktestPanel` renders a compact quality row after metrics grid: bar count + per-issue breakdown (OHLC errors, negative prices, volume errors, price spikes) or "✓ Clean". |
+| 42 | Live trading (Hyperliquid, Binance USDⓈ-M) | ✅ `src/lib/live/` — shadow-session evaluation, target-position executor, risk limits, exchange stop, drift halt, encrypted credentials, live worker, Live panel. See `docs/LIVE_TRADING.md` |
 
 **Phase 5 summary**: extracted `computeMetrics` into `lib/backtest/metrics.ts`; added risk-adjusted ratios (Sharpe, Sortino, Calmar) and benchmark return; added per-bar funding cost via `lib/backtest/funding.ts` with best-effort DB load; added CSV export endpoint; expanded BacktestPanel metrics grid from 6 to 10 cards; no DB/Prisma schema changes required.
 

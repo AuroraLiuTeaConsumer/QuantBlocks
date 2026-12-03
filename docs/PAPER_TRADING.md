@@ -76,6 +76,8 @@ Paper sessions inherit `instrument` and `timeframe` from the strategy at session
 
 ## Concurrency
 
+Live trading creates hidden paper sessions with `mode = "live-shadow"` to evaluate strategies (see `LIVE_TRADING.md`). They are advanced by the live worker, ignored by the paper worker, excluded from paper/portfolio queries, and cannot be stopped or reset through the paper routes.
+
 Concurrent polls (e.g. multiple browser tabs) use an optimistic lock on `PaperSession.updatedAt`:
 - Winner persists engine state, `barCursor`, and trades.
 - Loser re-fetches the session and retries up to **3** times, replaying the next candle batch from the updated cursor.

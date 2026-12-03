@@ -77,14 +77,18 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       (language !== undefined && language !== existing.language) ||
       nodes !== undefined || edges !== undefined || customIndicators !== undefined || pythonCode !== undefined ||
       universe !== undefined || strategyParams !== undefined || crossMarketKind !== undefined) {
+    // Includes live-trading shadow sessions: editing a strategy that is
+    // trading real money would change its behaviour mid-position.
     const runningSession = await prisma.paperSession.findFirst({
       where: { strategyId: id, status: "running" },
-      select: { id: true },
+      select: { id: true, mode: true },
     });
     if (runningSession) {
       return NextResponse.json(
         {
-          error: "Stop the active paper-trading session before changing markets, strategy settings or timeframe.",
+          error: runningSession.mode === "live-shadow"
+            ? "Stop live trading for this strategy before changing markets, strategy settings or timeframe."
+            : "Stop the active paper-trading session before changing markets, strategy settings or timeframe.",
           sessionId: runningSession.id,
         },
         { status: 409 },
@@ -170,6 +174,16 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const existing = await prisma.strategy.findUnique({ where: { id } });
   if (!existing) {
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
+  }
+
+  // Live sessions hold real positions and are the audit trail for real
+  // orders: an active one blocks any delete, and any history blocks purging.
+  const liveActive = await prisma.liveSession.count({ where: { strategyId: id, status: { not: "stopped" } } });
+  if (liveActive > 0) {
+    return NextResponse.json({ error: "Stop live trading for this strategy before deleting it." }, { status: 409 });
+  }
+  if (permanent && (await prisma.liveSession.count({ where: { strategyId: id } })) > 0) {
+    return NextResponse.json({ error: "This strategy has live trading history and cannot be permanently deleted." }, { status: 409 });
   }
 
   if (permanent) {

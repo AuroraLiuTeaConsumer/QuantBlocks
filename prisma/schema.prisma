@@ -48,6 +48,7 @@ model Strategy {
   builderTurns   BuilderTurn[]
   backtests      BacktestRun[]
   paperSessions  PaperSession[]
+  liveSessions   LiveSession[]
 
   @@index([deletedAt])
 }
@@ -174,4 +175,116 @@ model BuilderTurn {
 
   @@unique([strategyId, requestKey])
   @@index([strategyId, createdAt])
+}
+
+// ─── Live Trading ─────────────────────────────────────────────
+// See docs/LIVE_TRADING.md. The exchange is the source of truth for
+// positions; these tables hold intent, an audit trail and cached state.
+
+/// Exchange credentials. `credentials` is an AES-256-GCM envelope
+/// (src/lib/live/secrets.ts) and is never returned by any API.
+model LiveAccount {
+  id          String        @id @default(uuid())
+  label       String
+  venue       String        // "hyperliquid" | "binance"
+  network     String        // "testnet" | "mainnet"
+  /// Non-secret identifier shown in the UI: Hyperliquid account address,
+  /// or the first characters of a Binance API key.
+  publicId    String
+  credentials Json
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  sessions    LiveSession[]
+}
+
+/// One strategy trading one symbol on one account. The strategy is evaluated
+/// by a hidden "shadow" PaperSession (mode = "live-shadow") so live and paper
+/// run the exact same engine; the live worker trades the exchange position
+/// toward the shadow's target.
+model LiveSession {
+  id                 String      @id @default(uuid())
+  strategyId         String
+  strategy           Strategy    @relation(fields: [strategyId], references: [id], onDelete: Restrict)
+  accountId          String
+  account            LiveAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  shadowSessionId    String      @unique
+  instrument         String
+  timeframe          String
+  venueSymbol        String
+  /// "warming" | "running" | "paused" | "halted" | "stopping" | "stopped"
+  status             String      @default("warming")
+  /// Operator request picked up by the live worker: "pause" | "resume" | "stop" | "kill"
+  requestedAction    String?
+  haltReason         String?
+  /// Multiplies the strategy's own order quantity (base-asset units).
+  qtyMultiplier      Float       @default(1)
+  allocationUsd      Float
+  maxNotionalUsd     Float
+  maxLeverage        Float
+  maxDailyLossPct    Float
+  /// Reduce-only stop kept on the exchange, as % from entry. Null = none.
+  hardStopPct        Float?
+  maxSlippageBps     Int         @default(50)
+  maxOrdersPerMinute Int         @default(6)
+  /// Only engine positions opened at or after this bar are followed.
+  armedAt            DateTime
+  /// Signed position QuantBlocks believes the exchange holds.
+  expectedQty        Float       @default(0)
+  lastQty            Float       @default(0)
+  lastEntryPrice     Float?
+  lastMark           Float?
+  lastEquity         Float?
+  dayKey             String?
+  dayStartEquity     Float?
+  lastCycleAt        DateTime?
+  lastError          String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  orders             LiveOrder[]
+  events             LiveEvent[]
+
+  @@index([status])
+  @@index([strategyId])
+}
+
+model LiveOrder {
+  id              String      @id @default(uuid())
+  sessionId       String
+  session         LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  clientOrderId   String      @unique
+  exchangeOrderId String?
+  /// "rebalance" | "close" | "stop"
+  kind            String
+  side            String      // "buy" | "sell"
+  qty             Float
+  reduceOnly      Boolean     @default(false)
+  limitPrice      Float?
+  triggerPrice    Float?
+  /// Mark price when the order was decided; slippage = avgPrice vs refPrice.
+  refPrice        Float?
+  /// "pending" | "unknown" | "open" | "filled" | "partial" | "canceled" | "rejected" | "missing"
+  status          String      @default("pending")
+  filledQty       Float       @default(0)
+  avgPrice        Float?
+  /// Whether filledQty has been added to the session's expectedQty.
+  accounted       Boolean     @default(false)
+  error           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([sessionId, createdAt])
+  @@index([sessionId, status])
+}
+
+model LiveEvent {
+  id        String      @id @default(uuid())
+  sessionId String
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  level     String      // "info" | "warn" | "error"
+  kind      String
+  message   String
+  data      Json?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
 }

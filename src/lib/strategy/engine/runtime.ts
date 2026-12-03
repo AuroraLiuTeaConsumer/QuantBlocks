@@ -14,6 +14,7 @@ import type {
   EngineState,
   Action,
   StepResult,
+  PositionState,
 } from "./types";
 import { createRsiState, stepRsi } from "./indicators/rsi";
 import { indicatorRegistry } from "../../indicators/registry";
@@ -625,6 +626,32 @@ function compareOp(op: string, left: number, right: number): boolean {
     case "==": return left === right;
     default:   return false;
   }
+}
+
+/**
+ * The position the engine will hold once its queued orders fill at `price`,
+ * after its stop-loss / take-profit levels are checked against that price.
+ *
+ * Live trading uses this: the engine decides on a bar's close and paper fills
+ * at the next bar's open, so reading `state.position` alone would act one full
+ * bar late. Uses the same fill and risk code as `step`, on a copy of `state`.
+ */
+export function projectPosition(
+  state: EngineState,
+  price: number,
+  timeSec: number,
+  opts: Pick<StepOptions, "accountRules"> = {},
+): PositionState | null {
+  const s: EngineState = {
+    ...state,
+    position: state.position ? { ...state.position } : null,
+    risk: { ...state.risk },
+    pendingActions: [],
+  };
+  const bar: Bar = { timeSec, open: price, high: price, low: price, close: price, volume: 0 };
+  fillActions(s, sortActions(state.pendingActions ?? []), bar, 0, opts);
+  checkRisk(s, bar, 0);
+  return s.position;
 }
 
 /**

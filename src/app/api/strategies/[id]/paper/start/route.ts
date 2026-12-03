@@ -62,7 +62,7 @@ export async function POST(
     // If there's already a running session, return it — unless the caller
     // wants a different replay date, which requires stopping first.
     const existing = await prisma.paperSession.findFirst({
-      where: { strategyId: id, status: "running" },
+      where: { strategyId: id, status: "running", mode: { not: "live-shadow" } },
       orderBy: { createdAt: "desc" },
     });
 

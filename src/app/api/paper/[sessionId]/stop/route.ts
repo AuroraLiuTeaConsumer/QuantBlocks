@@ -15,6 +15,9 @@ export async function POST(
   const { sessionId } = await params;
 
   const current = await prisma.paperSession.findUnique({ where: { id: sessionId } });
+  if (current?.mode === "live-shadow") {
+    return NextResponse.json({ error: "This session drives live trading. Use the live trading controls instead." }, { status: 409 });
+  }
   if (current?.mode === "cross-market-poll") {
     try {
       const stopped = await advanceCrossMarketPaper(sessionId, true);

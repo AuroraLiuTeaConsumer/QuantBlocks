@@ -123,6 +123,7 @@ export function SingleMarketLayout(props: {
         />
       </div>
       <EditorRail
+        strategyId={strategy.id}
         panel={panel}
         onPanel={setPanel}
         mode={mode}

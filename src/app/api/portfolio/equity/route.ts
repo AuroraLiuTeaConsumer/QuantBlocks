@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
 
   try {
     sessions = await prisma.paperSession.findMany({
-      where: { status: { in: ["running", "stopped"] } },
+      where: { status: { in: ["running", "stopped"] }, mode: { not: "live-shadow" } },
       select: { id: true, equity: true, engineState: true, startedAt: true },
     });
 

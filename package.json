@@ -18,6 +18,7 @@
     "db:compact-funding": "tsx scripts/compact-funding-chunks.ts",
     "ws:ingest": "tsx src/server/jobs/ws-ingest.job.ts",
     "paper:worker": "tsx src/server/jobs/paper-worker.job.ts",
+    "live:worker": "tsx src/server/jobs/live-worker.job.ts",
     "test:paper-db": "node --import tsx scripts/verify-paper-database.ts",
     "test:cross-paper-db": "node --import tsx scripts/verify-cross-market-paper.ts",
     "market:live": "node --import tsx src/server/jobs/market-data.job.ts"

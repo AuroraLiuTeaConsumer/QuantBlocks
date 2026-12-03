@@ -64,6 +64,26 @@ services:
       start_period: 180s
       retries: 3
 
+  # Live trading worker: the only process that sends exchange orders.
+  # Opt in with `docker compose --profile live-trading up -d live-worker`.
+  live-worker:
+    profiles: [live-trading]
+    build:
+      context: .
+      dockerfile: Dockerfile.market-data
+    command: ["npm", "run", "live:worker"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: postgresql://quantblocks:quantblocks@postgres:5432/quantblocks?schema=public
+      REDIS_URL: redis://redis:6379
+      LIVE_TRADING_ENABLED: ${LIVE_TRADING_ENABLED:-false}
+      LIVE_SECRETS_KEY: ${LIVE_SECRETS_KEY:-}
+      LIVE_TRADING_ALLOW_MAINNET: ${LIVE_TRADING_ALLOW_MAINNET:-false}
+    depends_on:
+      - postgres
+
 volumes:
   pgdata:
   redis-data:

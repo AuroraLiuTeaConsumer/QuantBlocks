@@ -176,6 +176,8 @@ Issues are logged as warnings but do **not** block ingestion. Aggregated `Qualit
 
 ## Separation of Concerns
 
+**Live trading** (`src/lib/live/`, `live-worker.job.ts`) reuses the strategy engine through a shadow paper session and talks to exchanges only through the `ExecutionVenue` interface. Only the live worker sends orders. See `LIVE_TRADING.md`.
+
 | Concern | Location |
 |---------|----------|
 | UI | `app/strategies/page.tsx`, `components/strategy/*`, `app/market-data/page.tsx` |

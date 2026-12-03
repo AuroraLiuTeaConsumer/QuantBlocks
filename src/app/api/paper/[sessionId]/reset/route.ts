@@ -24,6 +24,9 @@ export async function POST(
   if (!session) {
     return NextResponse.json({ error: "Session not found" }, { status: 404 });
   }
+  if (session.mode === "live-shadow") {
+    return NextResponse.json({ error: "This session drives live trading. Use the live trading controls instead." }, { status: 409 });
+  }
 
   // Seed lastPrice from the most recent closed candle so a subsequent start
   // begins at a realistic price instead of the hardcoded fallback.

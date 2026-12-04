@@ -352,6 +352,7 @@ export const chineseUI: Record<string, string> = {
   "reconnecting": "正在重连",
   "rows": "行",
   "stored rows": "条已存记录",
+  "counted": "统计于",
   "Could not load chat": "无法加载对话",
   "Chat failed": "对话失败",
   "Builder failed": "策略生成失败",

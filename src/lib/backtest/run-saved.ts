@@ -50,6 +50,10 @@ import {
 } from "@/lib/strategy/cross-market/config";
 
 import type { Strategy } from "@prisma/client";
+import { summarizeBacktestLog } from "@/lib/backtest/summary";
+
+const CROSS_MARKET_SPLIT_UNAVAILABLE =
+  "Out-of-sample split is not implemented for cross-market runs yet.";
 
 // A builder run executes the exact snapshot returned by its save transaction.
 export async function runSavedBacktest(req: NextRequest, strategy: Strategy, runId?: string) {
@@ -309,6 +313,7 @@ export async function runSavedBacktest(req: NextRequest, strategy: Strategy, run
       data: {
         status: "completed",
         metrics: JSON.parse(JSON.stringify(result.metrics)),
+        summary: JSON.parse(JSON.stringify(summarizeBacktestLog({ equityCurve: result.equityCurve, split: splitLog, splitUnavailable }))),
         log: JSON.parse(
           JSON.stringify({
             accountRules:runConfig.accountRules,
@@ -533,6 +538,7 @@ async function runCrossMarketBacktest(req: NextRequest, strategy: StrategyRow, r
         startTime: result.scoredFrom,
         endTime: result.scoredTo,
         metrics: JSON.parse(JSON.stringify(result.metrics)),
+        summary: JSON.parse(JSON.stringify(summarizeBacktestLog({ equityCurve: result.equityCurve, split: null, splitUnavailable: CROSS_MARKET_SPLIT_UNAVAILABLE, crossMarket }))),
         log: JSON.parse(
           JSON.stringify({
             equityCurve: result.equityCurve,
@@ -553,8 +559,7 @@ async function runCrossMarketBacktest(req: NextRequest, strategy: StrategyRow, r
             // single-instrument splitter does not model. Saying so beats
             // leaving the panel's split section silently empty.
             split: null,
-            splitUnavailable:
-              "Out-of-sample split is not implemented for cross-market runs yet.",
+            splitUnavailable: CROSS_MARKET_SPLIT_UNAVAILABLE,
             crossMarket,
           }),
         ),

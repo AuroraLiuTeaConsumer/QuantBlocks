@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP, resolveInstrument } from "@/lib/market-data/types";
 import { assertTradableInstrument, MarketNotTradableError } from "@/lib/market-data/binance-futures";
 import { enrichStrategies } from "@/lib/portfolio/enrich";
+import { readSummary, summarizeBacktestLog } from "@/lib/backtest/summary";
 import {
   parseCrossMarketConfig,
   CrossMarketConfigError,
@@ -147,11 +148,30 @@ export async function GET(req: NextRequest) {
         where: { status: { in: ["running", "stopped"] }, mode: { not: "live-shadow" } },
         orderBy: { updatedAt: "desc" },
       }),
+      // Small columns only: `log` holds full equity curves and debug events
+      // (several MB per run). Lists read the stored `summary` digest instead.
       prisma.backtestRun.findMany({
         where: { status: "completed", mode: "backtest" },
         orderBy: { createdAt: "desc" },
+        select: { id: true, strategyId: true, metrics: true, summary: true, createdAt: true },
       }),
     ]);
+
+    // Only each strategy's latest run is shown. Runs saved before `summary`
+    // existed get it computed from their log once and stored.
+    const latest = new Map<string, (typeof backtests)[number]>();
+    for (const b of backtests) if (!latest.has(b.strategyId)) latest.set(b.strategyId, b);
+    const latestRuns = [...latest.values()];
+    const missing = latestRuns.filter((b) => !readSummary(b.summary)).map((b) => b.id);
+    if (missing.length > 0) {
+      const logs = await prisma.backtestRun.findMany({ where: { id: { in: missing } }, select: { id: true, log: true } });
+      await Promise.all(logs.map(async ({ id, log }) => {
+        const summary = JSON.parse(JSON.stringify(summarizeBacktestLog(log)));
+        const run = latestRuns.find((b) => b.id === id);
+        if (run) run.summary = summary;
+        await prisma.backtestRun.update({ where: { id }, data: { summary } });
+      }));
+    }
 
     const sessionIds = sessions.map((s) => s.id);
     const trades =
@@ -174,7 +194,7 @@ export async function GET(req: NextRequest) {
     const enriched = enrichStrategies({
       strategies,
       sessions,
-      backtests,
+      backtests: latestRuns,
       paperTradesBySession,
     });
     return NextResponse.json(enriched);

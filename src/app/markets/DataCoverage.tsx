@@ -6,15 +6,8 @@
 import { UiText } from "@/lib/i18n/I18nProvider";
 import { CoverageTable } from "./CoverageTable";
 import { MarketDataRefresher } from "./MarketDataRefresher";
-import { getTimescaleRepo } from "@/lib/market-data/storage/timescale.repo";
+import { getCoverageSnapshot } from "@/lib/market-data/coverage-cache";
 import { prisma } from "@/lib/prisma";
-import type {
-  CandleCoverageSeries,
-  FundingRateCoverageSeries,
-  OpenInterestCoverageSeries,
-  LiquidationCoverageSeries,
-  LongShortRatioCoverageSeries,
-} from "@/lib/market-data/storage/timescale.repo";
 
 const DAY_MS = 86_400_000;
 
@@ -37,13 +30,10 @@ function fmtN(n: number) {
 }
 
 export async function DataCoverage() {
-  const repo = getTimescaleRepo();
-  const [candles, funding, oi, liq, ls, jobs] = await Promise.all([
-    repo.getCandleCoverage().catch(() => [] as CandleCoverageSeries[]),
-    repo.getFundingRateCoverage().catch(() => [] as FundingRateCoverageSeries[]),
-    repo.getOpenInterestCoverage().catch(() => [] as OpenInterestCoverageSeries[]),
-    repo.getLiquidationCoverage().catch(() => [] as LiquidationCoverageSeries[]),
-    repo.getLongShortRatioCoverage().catch(() => [] as LongShortRatioCoverageSeries[]),
+  // Counts come from a shared snapshot refreshed in the background, so the
+  // page's 30 s auto-refresh never re-scans millions of rows.
+  const [{ candles, funding, oi, liq, ls, computedAt }, jobs] = await Promise.all([
+    getCoverageSnapshot(),
     prisma.ingestionJob.findMany({ orderBy: { createdAt: "desc" }, take: 20 }).catch(() => []),
   ]);
 
@@ -62,6 +52,9 @@ export async function DataCoverage() {
       <div className="flex items-center justify-between">
         <span className="text-[12.5px] text-ink-2">
           {fmtN(datasets.reduce((s, d) => s + d.rows, 0))} <UiText text="stored rows" />
+          <span className="ml-2 text-ink-3">
+            · <UiText text="counted" /> {computedAt.toISOString().slice(11, 19)} UTC
+          </span>
         </span>
         <MarketDataRefresher />
       </div>

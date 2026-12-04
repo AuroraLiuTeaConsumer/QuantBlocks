@@ -13,7 +13,7 @@
 
 import { toSnapshot } from "@/lib/paper/engine";
 import type { BacktestMetrics } from "@/lib/backtest/metrics";
-import { splitFromEquity, verdictFor, type SplitLike } from "@/lib/backtest/overfit";
+import { downsampleSpark as downsample, readSummary, summarizeBacktestLog, type BacktestSummary } from "@/lib/backtest/summary";
 import type { EnrichedStrategy, MetricSource, StrategyStatus } from "./types";
 
 // ─── Narrow local input types (no Prisma import) ─────────────────────────────
@@ -65,7 +65,10 @@ type PaperSessionRow = {
 type BacktestRunRow = {
   strategyId: string;
   metrics: unknown;
-  log: unknown;
+  /** List digest written at completion (see lib/backtest/summary.ts). */
+  summary?: unknown;
+  /** Full run log. Only needed for runs saved before `summary` existed. */
+  log?: unknown;
   createdAt: Date;
 };
 
@@ -76,16 +79,6 @@ type PaperTradeRow = {
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/**
- * Downsample an array to at most `max` evenly-spaced points.
- * Preserves the first and last element when possible.
- */
-function downsample(arr: number[], max = 24): number[] {
-  if (arr.length <= max) return arr;
-  const step = (arr.length - 1) / (max - 1);
-  return Array.from({ length: max }, (_, i) => arr[Math.round(i * step)]);
-}
 
 /**
  * Build the equity spark series from paper-trade history.
@@ -112,27 +105,10 @@ function buildPaperSpark(
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-/** Overfit summary of a completed backtest run (see lib/backtest/overfit.ts). */
-function oosSummary(run: { log: unknown } | undefined): EnrichedStrategy["oos"] {
+/** Stored digest of a run, or one derived from its log for older runs. */
+export function runSummary(run: BacktestRunRow | undefined): BacktestSummary | null {
   if (!run) return null;
-  const log = (run.log ?? {}) as {
-    split?: SplitLike | null;
-    splitUnavailable?: string | null;
-    equityCurve?: Array<{ time: string; equity: number }>;
-    crossMarket?: { rebalances?: Array<{ time: string }> };
-  };
-  let split: SplitLike | null = log.split ?? null;
-  if (!split && log.crossMarket && Array.isArray(log.equityCurve)) {
-    split = splitFromEquity(log.equityCurve, 0.7, (log.crossMarket.rebalances ?? []).map((r) => r.time));
-  }
-  const v = verdictFor(split, log.splitUnavailable);
-  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
-  return {
-    isSharpe: num(split?.train.metrics?.sharpe),
-    oosSharpe: num(split?.test.metrics?.sharpe),
-    level: v.level,
-    stat: v.stat,
-  };
+  return readSummary(run.summary) ?? summarizeBacktestLog(run.log);
 }
 
 export function enrichStrategies(input: {
@@ -188,6 +164,7 @@ export function enrichStrategies(input: {
 
     const session = bestSession.get(s.id);
     const backtest = bestBacktest.get(s.id);
+    const summary = runSummary(backtest);
 
     // ── LAUNCHED ────────────────────────────────────────────────────────────
     if (session?.status === "running") {
@@ -213,7 +190,7 @@ export function enrichStrategies(input: {
           sharpe: snapshot.metrics.sharpe ?? null,
           trades: snapshot.metrics.numberOfTrades,
           spark,
-          oos: oosSummary(backtest),
+          oos: summary?.oos ?? null,
         };
       } catch {
         // Fall through to draft on unexpected error.
@@ -224,10 +201,7 @@ export function enrichStrategies(input: {
     if (backtest) {
       try {
         const metrics = backtest.metrics as BacktestMetrics;
-        const log = backtest.log as { equityCurve?: Array<{ equity: number }> } | null;
-        const curve = log?.equityCurve ?? [];
-        const values = curve.map((p) => p.equity);
-        const spark = downsample(values);
+        const spark = summary?.spark ?? [];
         return {
           ...base,
           status: "testing" as StrategyStatus,
@@ -243,7 +217,7 @@ export function enrichStrategies(input: {
           sharpe: metrics.sharpe ?? null,
           trades: metrics.numberOfTrades,
           spark,
-          oos: oosSummary(backtest),
+          oos: summary?.oos ?? null,
         };
       } catch {
         // Fall through to stopped-session check on parse error.
@@ -272,7 +246,7 @@ export function enrichStrategies(input: {
           sharpe: snapshot.metrics.sharpe ?? null,
           trades: snapshot.metrics.numberOfTrades,
           spark,
-          oos: oosSummary(backtest),
+          oos: summary?.oos ?? null,
         };
       } catch {
         // Fall through to draft.

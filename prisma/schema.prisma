@@ -67,8 +67,14 @@ model BacktestRun {
   endTime    String?
   metrics    Json?
   log        Json?
+  /// List digest of `log` (sparkline + out-of-sample verdict), written when
+  /// the run completes so lists never read the multi-MB log. See
+  /// src/lib/backtest/summary.ts.
+  summary    Json?
   createdAt  DateTime @default(now())
   trades     Trade[]
+
+  @@index([strategyId, status, createdAt])
 }
 
 model Trade {

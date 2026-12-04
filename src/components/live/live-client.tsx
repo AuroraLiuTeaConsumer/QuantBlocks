@@ -107,7 +107,7 @@ export function AccountForm({ api, mainnetAllowed, onAdded }: { api: ReturnType<
           <p className="text-[11.5px] text-ink-3">{tr("Enable futures trading only. Leave withdrawals off and restrict the key to this server's IP.")}</p>
         </>
       )}
-      {error && <p className="text-[12px] text-[var(--red)]">{error}</p>}
+      {error && <p className="text-[12px] text-[var(--red)]">{tr(error)}</p>}
       <button type="button" className="hl-btn-primary h-8" disabled={busy} onClick={submit}>{busy ? tr("Saving…") : tr("Save account")}</button>
     </div>
   );

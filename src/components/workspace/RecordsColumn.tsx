@@ -49,6 +49,7 @@ function Detail({ label, children, color }: { label: string; children: ReactNode
 
 export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocation) => void }) {
   const tr = useUITranslation();
+  const ruleText = (rule: string) => tr(rule).replace(/\b(?:price[. ](?:open|high|low|close)|Price (?:open|high|low|close)|crosses above|crosses below|bullish crossover|bearish crossover|AND|OR|NOT|Volume|volume|default)\b/g, token => tr(token));
   const d = row.details;
   const long = row.side !== "short";
   const level = (price: number | null | undefined, kind: "stop" | "target") => {
@@ -56,7 +57,7 @@ export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocati
     if (price == null) return <span className="text-ink-3">{tr(kind === "stop" ? "None" : "None")}</span>;
     return <>{fmtPrice(price)} <span className="text-ink-3">({fmtPct(pct, 2)})</span></>;
   };
-  const exitKind = d ? tr(EXIT_KIND_LABEL[d.exit.kind]) : legacyReason(row.reasonClose) ?? "—";
+  const exitKind = d ? tr(EXIT_KIND_LABEL[d.exit.kind]) : tr(legacyReason(row.reasonClose) ?? "—");
   const ret = d?.margin ? (row.pnl / d.margin) * 100 : null;
   const movedStop = d && d.exitSlPrice != null && d.slPrice != null && Math.abs(d.exitSlPrice - d.slPrice) > 1e-9;
   return (
@@ -70,11 +71,11 @@ export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocati
       </div>
       <div className="mb-1 rounded-md border border-line-hair bg-surface px-2 py-1.5">
         <div className="text-[11px] uppercase tracking-[0.04em] text-ink-3">{tr("Entry")} · {fmtCompactTime(row.entryTime)} @ {fmtPrice(row.entryPrice)}</div>
-        <div className="mt-0.5 text-ink-1">{d?.entry.rule ?? legacyReason(row.reasonOpen) ?? tr("Rule not recorded for this run")}</div>
+        <div className="mt-0.5 text-ink-1">{ruleText(d?.entry.rule ?? legacyReason(row.reasonOpen) ?? "Rule not recorded for this run")}</div>
       </div>
       <div className="mb-1 rounded-md border border-line-hair bg-surface px-2 py-1.5">
         <div className="text-[11px] uppercase tracking-[0.04em] text-ink-3">{tr("Exit")} · {fmtCompactTime(row.time)} @ {fmtPrice(row.price)}</div>
-        <div className="mt-0.5 text-ink-1">{exitKind}{d?.exit.rule ? <span className="text-ink-2"> · {d.exit.rule}</span> : null}</div>
+        <div className="mt-0.5 text-ink-1">{exitKind}{d?.exit.rule ? <span className="text-ink-2"> · {ruleText(d.exit.rule)}</span> : null}</div>
       </div>
       <Detail label={tr("Size")}>{fmtNum(row.qty, 4)}{d ? <span className="text-ink-3"> · {fmtUsd(d.notional, 0)}</span> : null}</Detail>
       <Detail label={tr("Leverage")}>
@@ -131,7 +132,7 @@ function TradeRows({ rows, locate, selected }: { rows: Row[]; locate: (l: TradeL
               />
               <div className="relative flex items-center gap-1">
                 <span aria-hidden="true" className="text-ink-3"><Chevron up={expanded} /></span>
-                <span className="text-[10.5px]" style={{ color: r.side === "short" ? "var(--red)" : "var(--green)" }}>{tr(r.side === "short" ? "S" : "L")}</span>
+                <span className="text-[10.5px]" style={{ color: r.side === "short" ? "var(--red)" : "var(--green)" }}>{tr(r.side === "short" ? "Short" : "Long")}</span>
                 <button type="button" title={tr("Locate exit")} onClick={e => {e.stopPropagation(); locate({time:r.time,price:r.price,side:r.side,label:"Exit"});}}>{fmtCompactTime(r.time)}</button>
               </div>
               <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtPrice(r.price)}</span>

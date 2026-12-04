@@ -204,13 +204,13 @@ export function SetupPanel({
         <Field label={tr("Fees (per side)")}>
           <span className="flex items-center gap-1">
             <input inputMode="decimal" value={bt.feeBpsInput} onChange={(e) => bt.setFeeBps(e.target.value)} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" aria-label={tr("Fees in basis points")} />
-            <span className="text-ink-3">bps</span>
+            <span className="text-ink-3">{tr("bps")}</span>
           </span>
         </Field>
         <Field label={tr("Slippage (per side)")}>
           <span className="flex items-center gap-1">
             <input inputMode="decimal" value={bt.slippageBps} onChange={(e) => bt.setSlippageBps(e.target.value)} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" aria-label={tr("Slippage in basis points")} />
-            <span className="text-ink-3">bps</span>
+            <span className="text-ink-3">{tr("bps")}</span>
           </span>
         </Field>
       </>,

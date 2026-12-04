@@ -160,7 +160,7 @@ export function MarketPicker({
       </div>
       <div ref={listRef} className="max-h-[360px] min-h-[120px] overflow-y-auto">
         {error ? (
-          <div className="p-3 text-loss">{error}</div>
+          <div className="p-3 text-loss">{tr(error)}</div>
         ) : !markets ? (
           <div className="p-3 text-ink-3">{tr("Loading Binance futures…")}</div>
         ) : rows.length === 0 ? (
@@ -175,15 +175,15 @@ export function MarketPicker({
                 type="button"
                 data-row={i}
                 disabled={!m.tradable || !!busy}
-                title={!m.tradable ? tr("Not trading on Binance (status {s})", { s: m.status }) : undefined}
+                title={!m.tradable ? tr("Not trading on Binance (status {s})", { s: tr(m.status.toLowerCase().replaceAll("_", " ")) }) : undefined}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(m)}
                 className={`grid w-full grid-cols-[1fr_84px_64px] sm:grid-cols-[1fr_110px_80px_90px] items-center gap-2 px-3 py-[7px] text-left disabled:cursor-not-allowed ${i === active ? "bg-surface-alt" : ""} ${!m.tradable ? "opacity-50" : ""}`}
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="min-w-0 truncate text-ink-1">{m.base}-USDT</span>
-                  {m.tradfi && <span className="shrink-0 rounded bg-[var(--secondary)] px-1 text-[10.5px] text-ink-2">TradFi</span>}
-                  {!m.tradable && <span className="shrink-0 rounded bg-loss-bg px-1 text-[10.5px] text-loss-ink">{m.status.toLowerCase().replace("_", " ")}</span>}
+                  {m.tradfi && <span className="shrink-0 rounded bg-[var(--secondary)] px-1 text-[10.5px] text-ink-2">{tr("TradFi")}</span>}
+                  {!m.tradable && <span className="shrink-0 rounded bg-loss-bg px-1 text-[10.5px] text-loss-ink">{tr(m.status.toLowerCase().replaceAll("_", " "))}</span>}
                   {isCurrent && <span className="shrink-0 text-[11px] text-accent-ink">{tr("current")}</span>}
                 </span>
                 <span className="text-right tabular-nums text-ink-1">{fmtPrice(m.lastPrice)}</span>
@@ -200,7 +200,7 @@ export function MarketPicker({
         {busy ? (
           <span className="flex items-center gap-1.5 text-sage-ink"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--sage-ink)]" />{busy}</span>
         ) : message ? (
-          <span role="alert" className="text-loss">{message}</span>
+          <span role="alert" className="text-loss">{tr(message)}</span>
         ) : sizing ? (
           <span className="text-warn">{sizing}</span>
         ) : (

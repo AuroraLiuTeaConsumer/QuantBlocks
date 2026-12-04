@@ -31,16 +31,16 @@ function fmtParams(p: Record<string, unknown> | undefined) {
 }
 
 /** Short name of the series a node produces, e.g. "RSI(14)", "SMA(200)", "close". */
-function seriesName(n: StrategyNode | undefined): string {
+function seriesName(n: StrategyNode | undefined, tr: ReturnType<typeof useUITranslation>): string {
   if (!n) return "?";
   const d = n.data as Data;
   switch (n.type) {
     case "rsi": return `RSI(${d.period ?? 14})`;
     case "indicator": return `${String(d.indicatorName ?? d.indicatorId)}${fmtParams(d.params as Record<string, unknown>)}`;
-    case "price": return `price ${String(d.field ?? "close")}`;
-    case "volume": return "volume";
+    case "price": return tr(String(d.field ?? "close"));
+    case "volume": return tr("volume");
     case "constant": return String(d.value);
-    default: return n.type;
+    default: return tr(n.type);
   }
 }
 
@@ -85,9 +85,9 @@ export function ParameterWorkshop({
     const n = byId.get(id);
     if (!n) continue;
     const merged = { ...(n.data as Data), ...patch };
-    for (const [k, v] of Object.entries(merged)) if (typeof v === "number" && !Number.isFinite(v)) issues.push(`${seriesName(n)}: ${k} must be a number`);
+    for (const [k, v] of Object.entries(merged)) if (typeof v === "number" && !Number.isFinite(v)) issues.push(tr("{node}: {field} must be a number", {node:seriesName(n, tr),field:tr(k)}));
     const ok = NodeDataSchemas[n.type as NodeType]?.safeParse(merged);
-    if (ok && !ok.success) issues.push(`${seriesName(n)}: ${ok.error.issues.map((i) => i.message).join("; ")}`);
+    if (ok && !ok.success) for (const issue of ok.error.issues) issues.push(tr("{node}: invalid value for {field}", {node:seriesName(n, tr),field:tr(String(issue.path.at(-1) ?? "Parameters"))}));
   }
   const dirty = Object.keys(edits).length > 0;
 
@@ -108,11 +108,11 @@ export function ParameterWorkshop({
       const params = (d.params ?? {}) as Record<string, number | string>;
       const name = String(d.indicatorName ?? d.indicatorId);
       const keys = Object.keys(params);
-      if (keys.length === 0) add("Indicators", <Row key={n.id} label={name}><span className="text-ink-3">{tr("no parameters")}</span></Row>);
+      if (keys.length === 0) add("Indicators", <Row key={n.id} label={tr(name)}><span className="text-ink-3">{tr("no parameters")}</span></Row>);
       for (const k of keys) {
         const isNum = typeof params[k] === "number";
         add("Indicators", (
-          <Row key={`${n.id}:${k}`} label={<>{name} · {k} {dot}</>}>
+          <Row key={`${n.id}:${k}`} label={<>{tr(name)} · {tr(k)} {dot}</>}>
             <input type={isNum ? "number" : "text"} step="any" className={num} value={numVal(params[k])} disabled={disabled}
               onChange={(e) => set(n.id, { params: { ...params, [k]: isNum ? (parseNum(e.target.value) as number) : e.target.value } })} />
           </Row>
@@ -123,19 +123,19 @@ export function ParameterWorkshop({
       const usedBy = graph.edges.filter((e) => e.source === n.id).map((e) => byId.get(e.target)?.type);
       const lead = usedBy.some((t) => t === "close_position") ? tr("Exit when") : tr("Enter when");
       add("Entry & exit conditions", (
-        <Row key={n.id} label={<>{lead} {seriesName(left)} {dot}</>}>
+        <Row key={n.id} label={<>{lead} {seriesName(left, tr)} {dot}</>}>
           <select className={sel} value={String(d.op)} disabled={disabled} onChange={(e) => set(n.id, { op: e.target.value })}>
             {[">", "<", ">=", "<=", "=="].map((o) => <option key={o}>{o}</option>)}
           </select>
           {d.rightType === "series"
-            ? <span className="text-ink-1">{seriesName(right)}</span>
+            ? <span className="text-ink-1">{seriesName(right, tr)}</span>
             : <input type="number" step="any" className={num} value={numVal(d.rightValue)} disabled={disabled} onChange={(e) => set(n.id, { rightValue: parseNum(e.target.value) })} />}
         </Row>
       ));
     } else if (n.type === "cross") {
       const [a, b] = inputs(n.id);
       add("Entry & exit conditions", (
-        <Row key={n.id} label={<>{seriesName(a)} {tr("crosses")} {seriesName(b)} {dot}</>}>
+        <Row key={n.id} label={<>{seriesName(a, tr)} {tr("crosses")} {seriesName(b, tr)} {dot}</>}>
           <select className={sel} value={String(d.direction)} disabled={disabled} onChange={(e) => set(n.id, { direction: e.target.value })}>
             <option value="crossUp">{tr("above")}</option>
             <option value="crossDown">{tr("below")}</option>
@@ -152,7 +152,7 @@ export function ParameterWorkshop({
       add("Entry & exit conditions", (
         <Row key={n.id} label={<>{tr("Price field")} {dot}</>}>
           <select className={sel} value={String(d.field ?? "close")} disabled={disabled} onChange={(e) => set(n.id, { field: e.target.value })}>
-            {["close", "open", "high", "low"].map((f) => <option key={f}>{f}</option>)}
+            {["close", "open", "high", "low"].map((f) => <option key={f} value={f}>{tr(f)}</option>)}
           </select>
         </Row>
       ));
@@ -274,7 +274,7 @@ export function ParameterWorkshop({
           <button type="button" className="hl-btn-outline h-8 px-3 text-[12.5px] disabled:opacity-50" disabled={!dirty || busy} onClick={() => { setEdits({}); setMessage(null); }}>{tr("Reset")}</button>
         </div>
       )}
-      {message && <div role="status" className={`text-[12px] ${message.ok ? "text-sage-ink" : "text-loss"}`}>{message.text}</div>}
+      {message && <div role="status" className={`text-[12px] ${message.ok ? "text-sage-ink" : "text-loss"}`}>{tr(message.text)}</div>}
       {!empty && language === "python" && <div className="text-[12px] leading-[1.5] text-ink-3">{tr("Saving regenerates the Python source from these rules.")}</div>}
       <div className="flex items-center gap-3 border-t border-line-hair pt-2.5 text-[12px] text-ink-3">
         <span>{tr("Advanced")}</span>

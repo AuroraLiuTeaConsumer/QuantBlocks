@@ -96,12 +96,12 @@ export function AccountsMenu() {
             <>
               <p className="text-ink-2">{tr("Enter the operator token to use live trading.")}</p>
               <input className={liveInput} type="password" autoComplete="off" aria-label={tr("Operator token")} value={tokenDraft} onChange={(e) => setTokenDraft(e.target.value)} />
-              {error && <p className="text-[12px] text-[var(--red)]">{error}</p>}
+              {error && <p className="text-[12px] text-[var(--red)]">{tr(error)}</p>}
               <button type="button" className="hl-btn-primary h-8" disabled={tokenDraft.length < 16} onClick={() => { setToken(tokenDraft); setTokenDraft(""); }}>{tr("Unlock")}</button>
             </>
           ) : (
             <>
-              {error && <p className="text-[12px] text-[var(--red)]">{error}</p>}
+              {error && <p className="text-[12px] text-[var(--red)]">{tr(error)}</p>}
               {accounts === null ? (
                 <p className="text-ink-3">{tr("Loading…")}</p>
               ) : accounts.length === 0 ? (
@@ -111,7 +111,7 @@ export function AccountsMenu() {
                   {accounts.map((a) => (
                     <div key={a.id} className="flex flex-col rounded-lg border border-line-hair px-2.5 py-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-ink-1">{a.label} <span className="text-ink-3">· {a.venue} ·</span> <span style={{ color: a.network === "mainnet" ? "var(--red)" : "var(--text-2)" }}>{a.network}</span></span>
+                        <span className="truncate text-ink-1">{a.label} <span className="text-ink-3">· {a.venue} ·</span> <span style={{ color: a.network === "mainnet" ? "var(--red)" : "var(--text-2)" }}>{tr(a.network === "mainnet" ? "Mainnet" : "Testnet")}</span></span>
                         <button type="button" className="shrink-0 text-[12px] text-[var(--accent)]" onClick={() => void check(a.id)}>{tr("Check")}</button>
                       </div>
                       <span className="truncate text-[11px] text-ink-3">{a.publicId}{checks[a.id] ? ` · ${checks[a.id]}` : ""}</span>

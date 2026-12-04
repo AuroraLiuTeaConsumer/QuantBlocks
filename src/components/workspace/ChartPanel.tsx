@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { isTimeframe, TIMEFRAME_MS, TIMEFRAMES } from "@/lib/market-data/types";
+import { IndicatorLegend, indicatorTitle } from "@/components/strategy/IndicatorLegend";
 import { HistoryChart, ALL_HISTORY_START_MS, MAX_RANGE_BARS, RANGE_SPAN_MS, type RangePreset, type RangeRequest, type TradeLocation } from "./HistoryChart";
 import { MultiPaneChart, type BarItem } from "@/components/strategy/MultiPaneChart";
 import type { BacktestController } from "./useBacktestRun";
@@ -183,7 +184,7 @@ export function ChartPanel({
     if (stream || !indicators) return [];
     return indicators.indicators
       .filter((g) => g.pane === "overlay" && active.has(g.nodeId))
-      .flatMap((g) => g.fields.map((f) => ({ seriesId: f.seriesId, color: f.color, label: g.fields.length > 1 ? `${g.name} · ${f.label}` : g.name })));
+      .map(g => ({id:g.nodeId, name:g.name, fields:g.fields.map(f => ({id:f.seriesId, label:f.label, color:f.color}))}));
   }, [stream, indicators, active]);
 
   return (
@@ -235,7 +236,7 @@ export function ChartPanel({
                   indicators.indicators.map((g) => (
                     <label key={g.nodeId} onMouseDown={(e) => e.preventDefault()} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[12.5px] hover:bg-surface-alt">
                       <input type="checkbox" checked={active.has(g.nodeId)} onChange={() => toggle(g.nodeId)} className="h-3 w-3 accent-[#22a293]" />
-                      <span className="truncate">{g.name}</span>
+                      <span className="min-w-0 break-words" title={indicatorTitle(g.name,tr).full}>{indicatorTitle(g.name,tr).full}</span>
                       <span className="ml-auto text-[11px] text-ink-3">{tr(g.pane === "overlay" ? "overlay" : "pane")}</span>
                     </label>
                   ))
@@ -251,7 +252,7 @@ export function ChartPanel({
         )}
         {(
           <>
-            <div className="pointer-events-none absolute left-3 top-2 z-10 flex flex-col gap-1 text-[13px]">
+            <div className="pointer-events-none absolute left-3 right-[76px] top-2 z-10 flex flex-col gap-1 text-[13px]">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span>{location?.market?.venueSymbol ?? pair} · {tf} · {location?.market?.account.venue ?? exchangeLabel}{location?.market?.account.network === "testnet" && " · Testnet / "+tr("Mainnet candles")}</span>
 
@@ -268,15 +269,7 @@ export function ChartPanel({
                   </span>
                 )}
               </div>
-              {overlayLegend.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2">
-                  {overlayLegend.map((o) => (
-                    <span key={o.seriesId} className="flex items-center gap-1 rounded bg-white/80 px-0.5">
-                      <span aria-hidden="true" className="inline-block h-[2px] w-2.5" style={{ background: o.color }} />{tr(o.label)}
-                    </span>
-                  ))}
-                </div>
-              )}
+              <IndicatorLegend groups={overlayLegend} />
               {location && <span className="w-fit rounded bg-surface px-1 text-xs text-accent-ink">{tr(location.label)} · {fmtCompactTime(location.time)} · {fmtPrice(location.price)}</span>}
             </div>
             <div className="absolute inset-0 overflow-hidden" style={{ visibility: stream ? "hidden" : "visible" }}>

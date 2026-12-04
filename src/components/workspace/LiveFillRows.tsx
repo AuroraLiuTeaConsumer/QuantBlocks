@@ -75,7 +75,7 @@ export function LiveFillRows({
             })
           }
         >
-          <span>{fmtCompactTime(f.updatedAt)}</span>
+          <time dateTime={f.updatedAt} className="whitespace-nowrap text-[11.5px] tabular-nums">{fmtCompactTime(f.updatedAt)}</time>
           <span>
             {tr(f.side === "buy" ? "Buy" : "Sell")} {f.filledQty}
           </span>

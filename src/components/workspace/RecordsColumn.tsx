@@ -123,7 +123,7 @@ function TradeRows({ rows, locate, selected }: { rows: Row[]; locate: (l: TradeL
               aria-expanded={expanded}
               onClick={() => { setOpen(expanded ? null : r.key); if (!expanded) locate({ time: r.entryTime, price: r.entryPrice, side: r.side, label: "Entry" }); }}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(expanded ? null : r.key); } }}
-              className={`hl-row relative grid cursor-pointer grid-cols-[1.1fr_1fr_1fr] px-2.5 py-1 text-[12.5px] ${expanded ? "bg-surface-alt" : ""}`}
+              className={`hl-row relative grid cursor-pointer grid-cols-[7.35rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-1.5 px-2.5 py-1 text-[12.5px] ${expanded ? "bg-surface-alt" : ""}`}
             >
               <span
                 aria-hidden="true"
@@ -133,7 +133,7 @@ function TradeRows({ rows, locate, selected }: { rows: Row[]; locate: (l: TradeL
               <div className="relative flex items-center gap-1">
                 <span aria-hidden="true" className="text-ink-3"><Chevron up={expanded} /></span>
                 <span className="text-[10.5px]" style={{ color: r.side === "short" ? "var(--red)" : "var(--green)" }}>{tr(r.side === "short" ? "Short" : "Long")}</span>
-                <button type="button" title={tr("Locate exit")} onClick={e => {e.stopPropagation(); locate({time:r.time,price:r.price,side:r.side,label:"Exit"});}}>{fmtCompactTime(r.time)}</button>
+                <button type="button" className="whitespace-nowrap text-[11.5px] leading-5 tabular-nums" title={tr("Locate exit")} onClick={e => {e.stopPropagation(); locate({time:r.time,price:r.price,side:r.side,label:"Exit"});}}>{fmtCompactTime(r.time)}</button>
               </div>
               <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtPrice(r.price)}</span>
               <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtUsd(r.pnl, 2, true)}</span>
@@ -239,13 +239,13 @@ export function RecordsColumn({
           </div>
         )}
       </div>
-      <div className="grid shrink-0 grid-cols-[1.1fr_1fr_1fr] px-2.5 pb-1 pt-[7px] text-[12px] text-ink-3">
+      <div className="grid shrink-0 grid-cols-[7.35rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-1.5 px-2.5 pb-1 pt-[7px] text-[12px] text-ink-3">
         <span>{tr("Exit time")}</span>
         <span className="text-right">{tr("Exit price")}</span>
         <span className="text-right">{tr("P&L")}</span>
       </div>
       {hasOpen && (
-        <div className="mb-0.5 grid shrink-0 grid-cols-[1.1fr_1fr_1fr] items-center bg-sage-bg px-2.5 py-1.5 text-[12.5px]">
+        <div className="mb-0.5 grid shrink-0 grid-cols-[7.35rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-1.5 items-center bg-sage-bg px-2.5 py-1.5 text-[12.5px]">
           <button type="button" title={tr("Locate entry")} onClick={() => {const t=paper.trades.find(t=>!t.exitTime); if(t) locate({time:t.entryTime, price:t.entryPrice,side:t.side,label:"Entry"});}} className="text-left text-sage-ink">● {tr(pos!.side === "long" ? "Long" : "Short")} {fmtNum(pos!.qty, 4)}</button>
           <span className="text-right">{fmtPrice(pos!.entryPrice)}</span>
           <span className="text-right" style={{ color: isNum(s?.unrealizedPnl) && s!.unrealizedPnl < 0 ? "var(--red)" : "var(--green)" }}>{fmtUsd(s?.unrealizedPnl, 2, true)}</span>

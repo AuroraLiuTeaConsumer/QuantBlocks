@@ -1,5 +1,6 @@
 "use client";
 
+import { IndicatorLegend } from "./IndicatorLegend";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import {
   useCallback,
@@ -969,16 +970,9 @@ function legendValue(cfg: PaneSeriesConfig, values: Record<string, number>) {
 
 /** Name, parameters and series key for one indicator pane. */
 function PaneLegend({ pane, values }: { pane: IndicatorPaneConfig; values: Record<string, number> }) {
-  return (
-    <div className="pointer-events-none absolute left-2 top-1.5 z-10 flex max-w-[85%] flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded bg-white/80 px-1 text-[11.5px] leading-[16px] text-ink-2">
-      {pane.title && <span className="font-medium text-ink-1">{pane.title}</span>}
-      {pane.series.map((cfg) => (
-        <span key={cfg.seriesId} className="flex items-center gap-1">
-          <span aria-hidden="true" className="inline-block h-[2px] w-2.5" style={{ background: cfg.color }} />
-          {pane.series.length > 1 || !pane.title ? <span>{cfg.label}</span> : null}
-          <span style={{ color: cfg.color }}>{legendValue(cfg, values)}</span>
-        </span>
-      ))}
-    </div>
-  );
+  return <div className="pointer-events-none absolute left-2 right-[76px] top-1 z-10">
+    <IndicatorLegend groups={[{id:pane.paneId,name:pane.title ?? "",fields:pane.series.map(cfg => ({
+      id:cfg.seriesId,label:cfg.label,color:cfg.color,value:legendValue(cfg,values),
+    }))}]} />
+  </div>;
 }

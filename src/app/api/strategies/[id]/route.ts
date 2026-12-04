@@ -1,4 +1,6 @@
 import {accountRulesSchema} from "@/lib/strategy/account-rules";
+import { backtestSettingsSchema } from "@/lib/backtest/settings";
+import { assertTradableInstrument, MarketNotTradableError } from "@/lib/market-data/binance-futures";
 import {readPythonRules} from "@/lib/python/read-rules";
 import { graphSource } from "@/lib/strategy/python-source";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
@@ -33,6 +35,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const body = await req.json();
   const risk=body.accountRules===undefined?null:accountRulesSchema.safeParse(body.accountRules);
   if(risk && !risk.success)return NextResponse.json({error:risk.error.message},{status:400});
+  // Backtest setup (capital, costs, period, hold-out) only shapes the next
+  // run, so unlike rule edits it is allowed while a session is running.
+  const setup=body.backtestSettings===undefined?null:backtestSettingsSchema.safeParse(body.backtestSettings);
+  if(setup && !setup.success)return NextResponse.json({error:setup.error.issues.map((i)=>i.message).join("; ")},{status:400});
   const {
     name,
     description,
@@ -47,7 +53,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     // field is read under a distinct name.
     params: strategyParams,
     universe,
+    instrument,
   } = body;
+  if (instrument !== undefined && (typeof instrument !== "string" || instrument.length > 40))
+    return NextResponse.json({ error: "Invalid market" }, { status: 400 });
 
   const parsedIndicators = customIndicators === undefined ? null : customIndicatorsSchema.safeParse(customIndicators);
   if (parsedIndicators && !parsedIndicators.success) return NextResponse.json({error:parsedIndicators.error.message},{status:400});
@@ -73,7 +82,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Strategy not found" }, { status: 404 });
   }
 
-  if (risk || (timeframe !== undefined && timeframe !== existing.timeframe) ||
+  const marketChange = instrument !== undefined && instrument !== existing.instrument;
+  if (marketChange && existing.language === "cross_market")
+    return NextResponse.json({ error: "Cross-market strategies choose their markets in the universe settings." }, { status: 400 });
+  if (risk || marketChange || (timeframe !== undefined && timeframe !== existing.timeframe) ||
       (language !== undefined && language !== existing.language) ||
       nodes !== undefined || edges !== undefined || customIndicators !== undefined || pythonCode !== undefined ||
       universe !== undefined || strategyParams !== undefined || crossMarketKind !== undefined) {
@@ -93,6 +105,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         },
         { status: 409 },
       );
+    }
+  }
+
+  if (marketChange) {
+    try {
+      await assertTradableInstrument(instrument);
+    } catch (e) {
+      if (e instanceof MarketNotTradableError) return NextResponse.json({ error: e.message }, { status: e.status });
+      throw e;
     }
   }
 
@@ -133,7 +154,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     where: { id },
     data: {
       ...(risk?.success && {accountRules:risk.data}),
+      ...(setup?.success && {backtestSettings:setup.data}),
       ...(name !== undefined && { name }),
+      ...(marketChange && { instrument }),
       ...(description !== undefined && { description }),
       ...(timeframe !== undefined && { timeframe }),
       ...(nodes !== undefined && { nodes }),

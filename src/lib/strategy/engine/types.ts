@@ -75,11 +75,18 @@ export type TradeEvent =
   | {
       kind: "OPENED";
       autoLeverage?: number;
+      /** Leverage applied to this fill (the auto-selected one, or the fixed account leverage). */
+      leverage?: number;
       side: "long" | "short";
       qty: number;
       entryPrice: number;
       timeSec: number;
       sourceNodeId: string;
+      /** Protective levels armed at the fill, for trade reporting. */
+      slPrice?: number | null;
+      tpPrice?: number | null;
+      equityStop?: number;
+      stagedExit?: StagedExit;
     }
   | {
       kind: "CLOSED";
@@ -93,6 +100,10 @@ export type TradeEvent =
       entryTimeSec: number;
       reason: "signal" | "stopLoss" | "takeProfit" | "endOfRun" | "liquidation";
       sourceNodeId?: string;
+      /** Protective levels in force when the position closed, for trade reporting. */
+      slPrice?: number | null;
+      tpPrice?: number | null;
+      equityStop?: number;
     };
 
 // ── Engine State (serializable) ──────────────────────────────

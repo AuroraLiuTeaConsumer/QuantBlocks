@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { StatCell, StagePill, Chevron } from "./ui";
+import { MarketPicker, prefetchMarkets } from "./MarketPicker";
 
 export type Stat = { label: string; value: string; tip?: string; color?: string };
 export type Stage = "Draft" | "Backtested" | "Paper" | "Live";
@@ -20,6 +22,7 @@ export function StatBar({
   saveStatus,
   onRename,
   onDelete,
+  market,
 }: {
   strategyId: string;
   name: string;
@@ -29,10 +32,43 @@ export function StatBar({
   saveStatus: "idle" | "saving" | "saved" | "error";
   onRename: (name: string) => Promise<void>;
   onDelete: () => void;
+  /** Single-market strategies: current instrument and how to switch it. */
+  market?: { current: string; onChange: (instrument: string, progress: (text: string) => void) => Promise<void>; fixedQty?: number[] };
 }) {
   const tr = useUITranslation();
   const router = useRouter();
   const [menu, setMenu] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const changeMarket = async (instrument: string) => {
+    if (!market) return;
+    setSwitchError(null);
+    setSwitching(tr("Switching to {m}…", { m: instrument }));
+    try {
+      await market.onChange(instrument, setSwitching);
+      setPicker(false);
+    } catch (e) {
+      setSwitchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSwitching(null);
+    }
+  };
+  // The header scrolls horizontally, which clips anything positioned inside it,
+  // so the menu is portalled to <body> and placed under the name button.
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
+  useEffect(() => {
+    if (!menu && !picker) return;
+    const place = () => {
+      const r = menuButtonRef.current?.getBoundingClientRect();
+      if (r) setMenuAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 308)), top: r.bottom + 6 });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [menu, picker]);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(name);
   const [others, setOthers] = useState<Array<{ id: string; name: string; instrument: string }> | null>(null);
@@ -69,8 +105,9 @@ export function StatBar({
         ) : (
           <div className="relative">
             <button
+              ref={menuButtonRef}
               type="button"
-              onClick={() => setMenu((m) => !m)}
+              onClick={() => { setMenu((m) => !m); if (market) void prefetchMarkets().catch(() => undefined); }}
               onBlur={() => setTimeout(() => setMenu(false), 150)}
               aria-expanded={menu}
               className="flex max-w-[340px] items-center gap-1.5 text-[20px] tracking-[-0.01em] text-ink-1"
@@ -78,8 +115,14 @@ export function StatBar({
               <span className="truncate">{name}</span>
               <Chevron size={14} up={menu} />
             </button>
-            {menu && (
-              <div className="absolute left-0 top-9 z-40 w-[300px] rounded-lg border border-line bg-surface py-1 text-[12.5px] shadow-[0_8px_24px_rgba(4,6,12,0.12)]" onMouseDown={(e) => e.preventDefault()}>
+            {menu && menuAt && createPortal(
+              <div style={{ position: "fixed", left: menuAt.left, top: menuAt.top }} className="z-[70] w-[300px] rounded-lg border border-line bg-surface py-1 text-[12.5px] shadow-[0_8px_24px_rgba(4,6,12,0.12)]" onMouseDown={(e) => e.preventDefault()}>
+                {market && (
+                  <button type="button" onClick={() => { setMenu(false); setSwitchError(null); setPicker(true); }} className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-surface-alt">
+                    <span>{tr("Change market…")}</span>
+                    <span className="text-ink-3">{market.current}</span>
+                  </button>
+                )}
                 <button type="button" onClick={() => { setMenu(false); setRenaming(true); }} className="block w-full px-3 py-2 text-left hover:bg-surface-alt">{tr("Rename…")}</button>
                 <button type="button" onClick={() => { setMenu(false); onDelete(); }} className="block w-full px-3 py-2 text-left text-loss hover:bg-surface-alt">{tr("Delete strategy")}</button>
                 <div className="my-1 border-t border-line-hair" />
@@ -93,7 +136,16 @@ export function StatBar({
                   ))}
                   {others === null && <div className="px-3 py-1.5 text-ink-3">{tr("Loading…")}</div>}
                 </div>
-              </div>
+              </div>,
+              document.body,
+            )}
+            {picker && market && menuAt && createPortal(
+              <div className="fixed inset-0 z-[70]" onMouseDown={(e) => { if (e.target === e.currentTarget && !switching) setPicker(false); }}>
+                <div style={{ position: "fixed", left: Math.max(8, Math.min(menuAt.left, window.innerWidth - 568)), top: menuAt.top }}>
+                  <MarketPicker current={market.current} onPick={(i) => void changeMarket(i)} onClose={() => { if (!switching) setPicker(false); }} busy={switching} message={switchError} fixedQty={market.fixedQty} />
+                </div>
+              </div>,
+              document.body,
             )}
           </div>
         )}

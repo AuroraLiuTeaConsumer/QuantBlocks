@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { Lang } from "@/lib/i18n/dictionaries";
 import { useNewStrategy } from "@/components/new-strategy/NewStrategyProvider";
+import { AccountsMenu } from "./AccountsMenu";
 
 const DESTINATIONS = [
   { href: "/", label: "Portfolio" },
@@ -215,6 +216,7 @@ export function GlobalNav() {
         <button type="button" onClick={() => openNewStrategy()} className="hl-btn-primary h-[34px] px-4">
           {tr("New strategy")}
         </button>
+        <AccountsMenu />
         <LanguageMenu />
       </div>
     </header>

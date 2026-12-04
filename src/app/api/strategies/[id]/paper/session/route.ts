@@ -18,11 +18,17 @@ export async function GET(
 ) {
   const { id } = await params;
 
+  // Sessions on a market the strategy has since switched away from are not
+  // restored (their trades and cursor belong to the old market). A running
+  // session blocks the switch, so only stopped ones are affected.
+  const strategy = await prisma.strategy.findFirst({ where: { id }, select: { instrument: true, crossMarketKind: true } });
+  if (!strategy) return NextResponse.json(null, { status: 404 });
   const session = await prisma.paperSession.findFirst({
     // "error" is included so a session that died on a bad Python script is
     // still found on reload: the panel shows why it stopped instead of
     // silently reverting to idle.
-    where: { strategyId: id, status: { in: ["running", "stopped", "error"] }, mode: { not: "live-shadow" } },
+    where: { strategyId: id, status: { in: ["running", "stopped", "error"] }, mode: { not: "live-shadow" },
+      ...(strategy.crossMarketKind ? {} : { OR: [{ status: "running" }, { instrument: strategy.instrument }] }) },
     orderBy: { updatedAt: "desc" },
   });
 

@@ -1,5 +1,7 @@
 import { requestedLeverage, requestedLeverageMode } from "@/lib/ai/leverage";
 import { accountRulesSchema } from "@/lib/strategy/account-rules";
+import { assertTradableInstrument } from "@/lib/market-data/binance-futures";
+import { backtestSettingsSchema, readBacktestSettings, runOptionsToSettings, settingsToRunOptions, describeBacktestSettings } from "@/lib/backtest/settings";
 import { savedImplementation } from "@/lib/ai/saved-implementation";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma, type BuilderTurn } from "@prisma/client";
@@ -100,7 +102,8 @@ export async function POST(req: NextRequest, { params }: Context) {
   const { id } = await params;
   const args = input.safeParse(await req.json().catch(() => null));
   if (!args.success) return failure("Invalid chat request", 400);
-  const { key, text, lang, options } = args.data;
+  const { key, text, lang } = args.data;
+  let { options } = args.data;
   return exclusive(id, async () => {
     let strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
     if (!strategy) return failure("Strategy not found", 404);
@@ -139,6 +142,9 @@ export async function POST(req: NextRequest, { params }: Context) {
         const base = currentDraft(strategy, previous && stateOf(previous));
         const pendingAccountRules=previous && stateOf(previous).revision===strategy.updatedAt.toISOString()?stateOf(previous).accountRules:undefined;
         const currentAccountRules=pendingAccountRules??strategy.accountRules??{};
+        // What the workspace shows (and sends) wins over the stored copy.
+        const currentSettings = backtestSettingsSchema.safeParse({ ...readBacktestSettings(strategy.backtestSettings), ...runOptionsToSettings(options) });
+        const setupNow = currentSettings.success ? currentSettings.data : readBacktestSettings(strategy.backtestSettings);
         const cross = strategy.language === "cross_market";
         const implementation =
           key === "creation" && cross && strategy.crossMarketKind === "equal-weight"
@@ -151,6 +157,7 @@ export async function POST(req: NextRequest, { params }: Context) {
             workflow: "automatic",
             mode: cross ? "cross_market" : "single",
             accountRules:currentAccountRules,
+            backtestSettings: setupNow,
             savedSettings: cross ? base.selection.universe : base.selection,
             implementation,
             strategyName: strategy.name,
@@ -207,6 +214,9 @@ export async function POST(req: NextRequest, { params }: Context) {
           throw Error(
             "The proposed rules and selected execution market disagree. Please specify the market.",
           );
+        // A market switch must name a listed, trading market (checked live).
+        if (!cross && reply.action === "build" && selection.instrument && selection.instrument !== strategy.instrument)
+          await assertTradableInstrument(selection.instrument);
         const draft =
           reply.action === "answer" ? base.draft : updateDraft(base.draft, reply, selection);
         const priorRules = accountRulesSchema.parse(currentAccountRules);
@@ -226,6 +236,16 @@ export async function POST(req: NextRequest, { params }: Context) {
             leverage, leverageMode: mode ?? priorRules.leverageMode,
           } : pendingAccountRules;
         if(!implementation && !cross && !draft.riskRules?.stopLoss && accountRules && (accountRules.entryRiskPct || accountRules.maxDrawdownPct || accountRules.conditions?.some(c=>c.effect!=="allowEntry")))draft.riskRules={...draft.riskRules,stopLoss:{type:"account_policy"}};
+        // Setup patch from the builder: merged, validated (an invalid value fails
+        // the turn with the reason rather than being dropped) and saved.
+        let nextSetup: typeof setupNow | undefined;
+        if (reply.action === "build" && reply.backtestSettings && Object.keys(reply.backtestSettings).length) {
+          const merged = backtestSettingsSchema.safeParse({ ...setupNow, ...reply.backtestSettings });
+          if (!merged.success) throw Error("The proposed backtest setup is invalid: " + merged.error.issues.map((i) => i.message).join("; "));
+          nextSetup = merged.data;
+          options = { ...options, ...settingsToRunOptions(nextSetup) };
+          if (!describeBacktestSettings(nextSetup)) nextSetup = undefined;
+        }
         state = {
           accountRules,selection,
           draft,
@@ -238,7 +258,8 @@ export async function POST(req: NextRequest, { params }: Context) {
           data: { reply: reply.message, error: null, state: json(state) },
         });
         const executable=await executablePatch(strategy, draft, selection, reply, !!implementation);
-        const patch=accountRules && reply.action==="build" && (implementation || executable) ? {...executable,accountRules}:executable;
+        const rulesPatch=accountRules && reply.action==="build" && (implementation || executable) ? {...executable,accountRules}:executable;
+        const patch=nextSetup ? {...(rulesPatch ?? {}), backtestSettings: nextSetup} : rulesPatch;
         if (!patch || !materiallyChanges(strategy, patch)) {
           turn = await prisma.builderTurn.update({ where: { id: turn.id }, data: { done: true } });
           return NextResponse.json({ turn: display(turn) });

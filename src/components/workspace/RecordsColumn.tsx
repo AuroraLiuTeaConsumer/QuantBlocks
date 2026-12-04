@@ -1,41 +1,143 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
 import type { TradeLocation } from "./HistoryChart";
 import { LiveFillRows } from "./LiveFillRows";
 import { TabBar, EmptyState, Chevron } from "./ui";
-import { fmtCompactTime, fmtPrice, fmtUsd, fmtInt, fmtNum, isNum } from "./format";
+import { fmtCompactTime, fmtPrice, fmtUsd, fmtInt, fmtNum, fmtPct, isNum } from "./format";
+import { EXIT_KIND_LABEL, isTradeDetails, type TradeDetails } from "@/lib/backtest/trade-details";
 
 export type RecordsTab = "backtest" | "paper" | "live";
 
-type Row = { key: string; side: string; entryTime: string; entryPrice: number; time: string; price: number | null; pnl: number };
+/** Stable key for a backtest trade, shared with the equity chart's trade picker. */
+export function tradeKey(t: { id?: string; exitTime: string | null }, index: number) {
+  return t.id ?? `${t.exitTime}-${index}`;
+}
+
+type Row = {
+  key: string; side: string; entryTime: string; entryPrice: number; time: string; price: number | null; pnl: number; qty: number;
+  reasonOpen?: unknown; reasonClose?: unknown; details?: TradeDetails;
+};
 type Filter = "all" | "wins" | "losses";
 
 const FILTER_LABEL: Record<Filter, string> = { all: "All trades", wins: "Winners", losses: "Losers" };
 
-function TradeRows({ rows, locate }: { rows: Row[]; locate: (l: TradeLocation) => void }) {
-  const tr = useUITranslation();
-  const max = Math.max(1e-9, ...rows.map((r) => Math.abs(r.pnl)));
+/** Legacy reason strings look like "open_position(n6) · 2×" or "close_position(n10)". */
+function legacyReason(reason: unknown): string | null {
+  if (typeof reason !== "string" || !reason || reason === "N/A") return null;
+  if (reason === "end_of_backtest") return "End of backtest";
+  if (reason === "signal") return "Exit rule";
+  return reason.replace(/^open_position\((.*?)\)/, "Entry node $1").replace(/^close_position\((.*?)\)/, "Exit node $1");
+}
+
+function pctFrom(entry: number, level: number | null | undefined, side: string) {
+  if (level == null || !Number.isFinite(level) || !entry) return null;
+  return ((level - entry) / entry) * 100 * (side === "short" ? -1 : 1);
+}
+
+function Detail({ label, children, color }: { label: string; children: ReactNode; color?: string }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="grid grid-cols-[92px_1fr] gap-2 py-[3px]">
+      <span className="text-ink-3">{label}</span>
+      <span className="min-w-0 break-words text-right" style={{ color }}>{children}</span>
+    </div>
+  );
+}
+
+export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocation) => void }) {
+  const tr = useUITranslation();
+  const d = row.details;
+  const long = row.side !== "short";
+  const level = (price: number | null | undefined, kind: "stop" | "target") => {
+    const pct = pctFrom(row.entryPrice, price, row.side);
+    if (price == null) return <span className="text-ink-3">{tr(kind === "stop" ? "None" : "None")}</span>;
+    return <>{fmtPrice(price)} <span className="text-ink-3">({fmtPct(pct, 2)})</span></>;
+  };
+  const exitKind = d ? tr(EXIT_KIND_LABEL[d.exit.kind]) : legacyReason(row.reasonClose) ?? "—";
+  const ret = d?.margin ? (row.pnl / d.margin) * 100 : null;
+  const movedStop = d && d.exitSlPrice != null && d.slPrice != null && Math.abs(d.exitSlPrice - d.slPrice) > 1e-9;
+  return (
+    <div className="relative flex flex-col border-b border-line-hair bg-surface-alt px-2.5 pb-2 pt-1.5 text-[12px]" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between pb-1">
+        <span className="font-medium" style={{ color: long ? "var(--green)" : "var(--red)" }}>{tr(long ? "Long" : "Short")} {fmtNum(row.qty, 4)}</span>
+        <span className="flex gap-2 text-accent-ink">
+          <button type="button" onClick={() => locate({ time: row.entryTime, price: row.entryPrice, side: row.side, label: "Entry" })}>{tr("Show entry")}</button>
+          <button type="button" onClick={() => locate({ time: row.time, price: row.price, side: row.side, label: "Exit" })}>{tr("Show exit")}</button>
+        </span>
+      </div>
+      <div className="mb-1 rounded-md border border-line-hair bg-surface px-2 py-1.5">
+        <div className="text-[11px] uppercase tracking-[0.04em] text-ink-3">{tr("Entry")} · {fmtCompactTime(row.entryTime)} @ {fmtPrice(row.entryPrice)}</div>
+        <div className="mt-0.5 text-ink-1">{d?.entry.rule ?? legacyReason(row.reasonOpen) ?? tr("Rule not recorded for this run")}</div>
+      </div>
+      <div className="mb-1 rounded-md border border-line-hair bg-surface px-2 py-1.5">
+        <div className="text-[11px] uppercase tracking-[0.04em] text-ink-3">{tr("Exit")} · {fmtCompactTime(row.time)} @ {fmtPrice(row.price)}</div>
+        <div className="mt-0.5 text-ink-1">{exitKind}{d?.exit.rule ? <span className="text-ink-2"> · {d.exit.rule}</span> : null}</div>
+      </div>
+      <Detail label={tr("Size")}>{fmtNum(row.qty, 4)}{d ? <span className="text-ink-3"> · {fmtUsd(d.notional, 0)}</span> : null}</Detail>
+      <Detail label={tr("Leverage")}>
+        {d?.leverage != null ? <>{d.leverage}×{d.autoLeverage ? <span className="text-ink-3"> {tr("auto")}</span> : null}{d.margin != null ? <span className="text-ink-3"> · {tr("margin")} {fmtUsd(d.margin, 0)}</span> : null}</> : <span className="text-ink-3">—</span>}
+      </Detail>
+      <Detail label={tr("Stop loss")} color="var(--red)">{d ? level(d.staged?.stop ?? d.slPrice, "stop") : <span className="text-ink-3">—</span>}</Detail>
+      {movedStop && <Detail label={tr("Stop at exit")} color="var(--red)">{level(d!.exitSlPrice, "stop")}</Detail>}
+      {d?.equityStop != null && <Detail label={tr("Loss budget stop")} color="var(--red)">{level(d.equityStop, "stop")}</Detail>}
+      <Detail label={tr("Take profit")} color="var(--green)">
+        {d?.staged ? <>{fmtPrice(d.staged.first)} <span className="text-ink-3">({Math.round(d.staged.firstFraction * 100)}%)</span> → {fmtPrice(d.staged.final)}</> : d ? level(d.tpPrice, "target") : <span className="text-ink-3">—</span>}
+      </Detail>
+      <Detail label={tr("Net P&L")} color={row.pnl >= 0 ? "var(--green)" : "var(--red)"}>
+        {fmtUsd(row.pnl, 2, true)}{ret != null && <span className="text-ink-3"> · {fmtPct(ret, 2)} {tr("on margin")}</span>}
+      </Detail>
+      {d && <Detail label={tr("Gross / fees")}>{fmtUsd(d.grossPnl, 2, true)} <span className="text-ink-3">/ −{fmtUsd(d.fees, 2)}</span></Detail>}
+      {d?.partial && <div className="pt-1 text-[11.5px] text-ink-3">{tr("Part of a staged exit: the position closed in more than one fill.")}</div>}
+      {!d && <div className="pt-1 text-[11.5px] text-ink-3">{tr("Run the backtest again to record rules, leverage and stop levels for each trade.")}</div>}
+    </div>
+  );
+}
+
+type Picked = { key: string; n: number } | null;
+
+function TradeRows({ rows, locate, selected }: { rows: Row[]; locate: (l: TradeLocation) => void; selected?: Picked }) {
+  const tr = useUITranslation();
+  const [open, setOpen] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const max = Math.max(1e-9, ...rows.map((r) => Math.abs(r.pnl)));
+  // A trade picked elsewhere (equity chart) opens here and scrolls into view.
+  useEffect(() => {
+    if (!selected) return;
+    setOpen(selected.key);
+    requestAnimationFrame(() => listRef.current?.querySelector(`[data-trade="${CSS.escape(selected.key)}"]`)?.scrollIntoView({ block: "nearest" }));
+  }, [selected]);
+  return (
+    <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
       {rows.map((r) => {
         const win = r.pnl >= 0;
+        const expanded = open === r.key;
         return (
-          <div key={r.key} onClick={() => locate({time:r.time,price:r.price,side:r.side,label:"Exit"})} className="hl-row relative grid cursor-pointer grid-cols-[1.1fr_1fr_1fr] px-2.5 py-1 text-[12.5px]">
-            <span
-              aria-hidden="true"
-              className="absolute bottom-px right-0 top-px"
-              style={{ width: `${Math.round((Math.abs(r.pnl) / max) * 100)}%`, background: win ? "var(--green-bg)" : "var(--red-bg)" }}
-            />
-            <div className="relative flex gap-1">
-              <button type="button" title={tr("Locate entry")} aria-label={tr("Locate entry")} onClick={e => {e.stopPropagation(); locate({time:r.entryTime,price:r.entryPrice,side:r.side,label:"Entry"});}}>↗</button>
-              <button type="button" title={tr("Locate exit")} onClick={e => {e.stopPropagation(); locate({time:r.time,price:r.price,side:r.side,label:"Exit"});}}>{fmtCompactTime(r.time)}</button>
+          <div key={r.key} data-trade={r.key}>
+            <div
+              role="button"
+              tabIndex={0}
+              aria-expanded={expanded}
+              onClick={() => { setOpen(expanded ? null : r.key); if (!expanded) locate({ time: r.entryTime, price: r.entryPrice, side: r.side, label: "Entry" }); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(expanded ? null : r.key); } }}
+              className={`hl-row relative grid cursor-pointer grid-cols-[1.1fr_1fr_1fr] px-2.5 py-1 text-[12.5px] ${expanded ? "bg-surface-alt" : ""}`}
+            >
+              <span
+                aria-hidden="true"
+                className="absolute bottom-px right-0 top-px"
+                style={{ width: `${Math.round((Math.abs(r.pnl) / max) * 100)}%`, background: win ? "var(--green-bg)" : "var(--red-bg)" }}
+              />
+              <div className="relative flex items-center gap-1">
+                <span aria-hidden="true" className="text-ink-3"><Chevron up={expanded} /></span>
+                <span className="text-[10.5px]" style={{ color: r.side === "short" ? "var(--red)" : "var(--green)" }}>{tr(r.side === "short" ? "S" : "L")}</span>
+                <button type="button" title={tr("Locate exit")} onClick={e => {e.stopPropagation(); locate({time:r.time,price:r.price,side:r.side,label:"Exit"});}}>{fmtCompactTime(r.time)}</button>
+              </div>
+              <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtPrice(r.price)}</span>
+              <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtUsd(r.pnl, 2, true)}</span>
             </div>
-            <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtPrice(r.price)}</span>
-            <span className="relative text-right" style={{ color: win ? "var(--green)" : "var(--red)" }}>{fmtUsd(r.pnl, 2, true)}</span>
+            {expanded && <TradeDetail row={r} locate={locate} />}
           </div>
         );
       })}
@@ -47,12 +149,14 @@ export function RecordsColumn({
   bt,
   paper,
   tab,
-  onTab, strategyId, locate,
-  className = "w-full max-w-[300px] shrink-0 xl:w-[290px]",
+  onTab, strategyId, locate, selectedKey,
+  className = "w-full max-w-[320px] shrink-0 xl:w-[310px]",
 }: {
   bt: BacktestController;
   paper: PaperController;
   tab: RecordsTab; strategyId: string; locate: (l: TradeLocation) => void;
+  /** A trade picked elsewhere (e.g. on the equity chart) to open and reveal. */
+  selectedKey?: Picked;
   onTab: (t: RecordsTab) => void;
   /** Width classes; the phone layout passes a full-width override. */
   className?: string;
@@ -66,7 +170,8 @@ export function RecordsColumn({
       bt.trades
         .filter((t) => t.exitTime)
         .sort((a, b) => new Date(b.exitTime!).getTime() - new Date(a.exitTime!).getTime())
-        .map((t, i) => ({ key: t.id ?? `${t.exitTime}-${i}`, side:t.side, entryTime:t.entryTime,entryPrice:t.entryPrice,time:t.exitTime!, price: t.exitPrice, pnl: t.pnl })),
+        .map((t, i) => ({ key: tradeKey(t, i), side:t.side, entryTime:t.entryTime,entryPrice:t.entryPrice,time:t.exitTime!, price: t.exitPrice, pnl: t.pnl, qty: t.qty,
+          reasonOpen: t.reasonOpen, reasonClose: t.reasonClose, details: isTradeDetails(t.details) ? t.details : undefined })),
     [bt.trades],
   );
   const paperRows = useMemo<Row[]>(
@@ -74,7 +179,7 @@ export function RecordsColumn({
       paper.closedTrades
         .slice()
         .sort((a, b) => new Date(b.exitTime!).getTime() - new Date(a.exitTime!).getTime())
-        .map((t) => ({ key: t.id, side:t.side, entryTime:t.entryTime,entryPrice:t.entryPrice,time:t.exitTime!, price: t.exitPrice, pnl: t.pnl })),
+        .map((t) => ({ key: t.id, side:t.side, entryTime:t.entryTime,entryPrice:t.entryPrice,time:t.exitTime!, price: t.exitPrice, pnl: t.pnl, qty: t.qty })),
     [paper.closedTrades],
   );
 
@@ -145,7 +250,7 @@ export function RecordsColumn({
           <span className="text-right" style={{ color: isNum(s?.unrealizedPnl) && s!.unrealizedPnl < 0 ? "var(--red)" : "var(--green)" }}>{fmtUsd(s?.unrealizedPnl, 2, true)}</span>
         </div>
       )}
-      {empty ? <EmptyState title={tr(empty.title)} body={tr(empty.body)} /> : <TradeRows rows={rows} locate={locate} />}
+      {empty ? <EmptyState title={tr(empty.title)} body={tr(empty.body)} /> : <TradeRows rows={rows} locate={locate} selected={tab === "backtest" ? selectedKey : null} />}
       <div className="flex shrink-0 justify-between bg-surface-alt px-2.5 py-[7px] text-[12.5px]">
         {summary.map(([k, v, c]) => (
           <span key={k}>

@@ -3,7 +3,8 @@ import {readPythonRules} from "@/lib/python/read-rules";
 import { graphSource } from "@/lib/strategy/python-source";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP } from "@/lib/market-data/types";
+import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP, resolveInstrument } from "@/lib/market-data/types";
+import { assertTradableInstrument, MarketNotTradableError } from "@/lib/market-data/binance-futures";
 import { enrichStrategies } from "@/lib/portfolio/enrich";
 import {
   parseCrossMarketConfig,
@@ -49,13 +50,19 @@ export async function POST(req: NextRequest) {
 
   // A cross-market strategy trades a universe, not an instrument, so the
   // instrument field is not meaningful for it and is left at its default.
-  if (language !== "cross_market" && instrument != null && !(instrument in INSTRUMENT_MAP)) {
-    return NextResponse.json(
-      {
-        error: "Invalid instrument. Must be one of: " + Object.keys(INSTRUMENT_MAP).join(", "),
-      },
-      { status: 400 },
-    );
+  if (language !== "cross_market" && instrument != null) {
+    if (typeof instrument !== "string" || !resolveInstrument(instrument))
+      return NextResponse.json({ error: "Invalid market. Use a Binance futures market such as BTC-PERP." }, { status: 400 });
+    // Only fixed-map markets skip the exchange check; any other Binance
+    // perpetual must be listed and trading.
+    if (!(instrument in INSTRUMENT_MAP)) {
+      try {
+        await assertTradableInstrument(instrument);
+      } catch (e) {
+        if (e instanceof MarketNotTradableError) return NextResponse.json({ error: e.message }, { status: e.status });
+        throw e;
+      }
+    }
   }
 
   if (language != null && !isLanguage(language)) {

@@ -32,7 +32,7 @@ export default function MorePage() {
   const [live, setLive] = useState<{ enabled: boolean; mainnetAllowed: boolean } | null>(null);
 
   useEffect(() => {
-    fetch("/api/market-data/live", { cache: "no-store" })
+    fetch("/api/market-data/live?only=feeds", { cache: "no-store" })
       .then(async (r) => {
         setOnline(r.ok);
         const b = await r.json().catch(() => ({}));

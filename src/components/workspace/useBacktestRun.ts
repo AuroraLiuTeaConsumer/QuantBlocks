@@ -12,6 +12,8 @@ import type { IndicatorsResponse } from "@/app/api/strategies/[id]/indicators/ro
 
 import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
 import { chartWindow, CHART_PAGE_SIZE } from "@/lib/market-data/chart-window";
+import { DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import { backtestSettingsSchema, type BacktestSettings } from "@/lib/backtest/settings";
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -74,6 +76,9 @@ export type Trade = {
   exitPrice: number | null;
   qty: number;
   pnl: number;
+  reasonOpen?: unknown;
+  reasonClose?: unknown;
+  details?: unknown;
 };
 
 export function buildEquityCurveFromTrades(
@@ -218,7 +223,7 @@ export function deriveChartProps(
       for (const field of group.fields) {
         priceOverlays.push({
           seriesId: field.seriesId,
-          label: field.label,
+          label: group.fields.length > 1 ? `${group.name} · ${field.label}` : group.name,
           type: field.seriesType,
           color: field.color,
           data: times
@@ -238,6 +243,7 @@ export function deriveChartProps(
       }));
       indicatorPanes.push({
         paneId: group.nodeId,
+        title: group.name,
         series: paneFields,
       });
     }
@@ -271,11 +277,14 @@ export function useBacktestRun({
   strategyTimeframe = "1h",
   disableRun = false,
   latestBacktest = null,
+  savedSettings = {},
 }: {
   strategyId: string;
   strategyTimeframe?: string;
   disableRun?: boolean;
   latestBacktest?: LatestBacktest;
+  /** workspace: backtest setup saved on the strategy (Strategy.backtestSettings). */
+  savedSettings?: BacktestSettings;
 }) {
   const [status, setStatus] = useState<RunStatus>("idle");
   const [runId, setRunId] = useState<string | null>(null);
@@ -291,10 +300,22 @@ export function useBacktestRun({
   const [error, setError] = useState<string | null>(null);
   const [dataSourceLabel, setDataSourceLabel] = useState<string | null>(null);
   const previousWindow=latestBacktest?.log as {requestedStartTime?:string;requestedEndTime?:string}|null;
-  const [fromDate, setFromDate] = useState(() => previousWindow?.requestedStartTime?.slice(0,10) ?? daysAgoStr(90));
-  const [toDate, setToDate] = useState(() => previousWindow?.requestedEndTime ? new Date(Date.parse(previousWindow.requestedEndTime)-1).toISOString().slice(0,10) : todayStr());
+  const [fromDate, setFromDateState] = useState(() => savedSettings.fromDate ?? previousWindow?.requestedStartTime?.slice(0,10) ?? daysAgoStr(90));
+  const [toDate, setToDateState] = useState(() => savedSettings.toDate ?? (previousWindow?.requestedEndTime ? new Date(Date.parse(previousWindow.requestedEndTime)-1).toISOString().slice(0,10) : todayStr()));
   // String-backed so the field can be cleared while typing; parsed on submit.
-  const [slippageBps, setSlippageBps] = useState(String(DEFAULT_SLIPPAGE_BPS));
+  const [slippageBps, setSlippageBpsState] = useState(String(savedSettings.slippageBps ?? DEFAULT_SLIPPAGE_BPS));
+  // workspace: starting capital and fees are editable and saved with the strategy.
+  const [initialCapitalInput, setInitialCapitalState] = useState(String(savedSettings.initialCapital ?? DEFAULT_CONFIG.initialCapital));
+  const [feeBpsInput, setFeeBpsState] = useState(String(savedSettings.feeBps ?? DEFAULT_CONFIG.feeBps));
+  const [settingsStatus, setSettingsStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const settingsDirtyRef = useRef(false);
+  const settingsTouched = useCallback(() => { settingsDirtyRef.current = true; }, []);
+  const setFromDate = useCallback((v: string) => { settingsTouched(); setFromDateState(v); }, [settingsTouched]);
+  const setToDate = useCallback((v: string) => { settingsTouched(); setToDateState(v); }, [settingsTouched]);
+  const setSlippageBps = useCallback((v: string) => { settingsTouched(); setSlippageBpsState(v); }, [settingsTouched]);
+  const setInitialCapital = useCallback((v: string) => { settingsTouched(); setInitialCapitalState(v); }, [settingsTouched]);
+  const setFeeBps = useCallback((v: string) => { settingsTouched(); setFeeBpsState(v); }, [settingsTouched]);
   const [runCosts, setRunCosts] = useState<{ feeBps?: number; slippageBps?: number } | null>(
     null,
   );
@@ -305,11 +326,13 @@ export function useBacktestRun({
   const [indicators, setIndicators] = useState<IndicatorsResponse | null>(null);
   const [activeIndicatorIds, setActiveIndicatorIds] = useState<Set<string>>(new Set());
   // workspace: configurable in-sample / out-of-sample split
-  const [trainFraction, setTrainFractionState] = useState(0.7);
+  const [trainFraction, setTrainFractionState] = useState(savedSettings.trainFraction ?? 0.7);
   useEffect(() => {
-    setTrainFractionState(loadTrainFraction(strategyId));
+    if (savedSettings.trainFraction == null) setTrainFractionState(loadTrainFraction(strategyId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strategyId]);
   const setTrainFraction = useCallback((v: number) => {
+    settingsDirtyRef.current = true;
     setTrainFractionState(v);
     try { localStorage.setItem(TRAIN_FRACTION_KEY(strategyId), String(v)); } catch { /* ignore */ }
   }, [strategyId]);
@@ -373,9 +396,61 @@ export function useBacktestRun({
   }, [strategyTimeframe, stopPolling]);
 
   // Slippage is a per-strategy preference, read on the client only.
+  // A value saved on the strategy wins over the older browser-local preference.
   useEffect(() => {
-    setSlippageBps(loadSlippage(strategyId));
+    if (savedSettings.slippageBps == null) setSlippageBpsState(loadSlippage(strategyId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strategyId]);
+
+  // workspace: the setup the next run will use, validated. Invalid input is
+  // reported instead of silently replaced with a default.
+  const parsedCapital = Number(initialCapitalInput);
+  const parsedFee = Number(feeBpsInput);
+  const settingsCheck = backtestSettingsSchema.safeParse({
+    initialCapital: initialCapitalInput.trim() === "" ? undefined : parsedCapital,
+    feeBps: feeBpsInput.trim() === "" ? undefined : parsedFee,
+    slippageBps: parseSlippage(slippageBps),
+    ...(fromDate && { fromDate }),
+    ...(toDate && { toDate }),
+    trainFraction,
+  });
+  const settingsInvalid = settingsCheck.success ? null : settingsCheck.error.issues.map((i) => `${i.path.join(".") || "setup"}: ${i.message}`).join("; ");
+  const currentSettings: BacktestSettings = settingsCheck.success ? settingsCheck.data : {};
+  const settingsKey = settingsCheck.success ? JSON.stringify(settingsCheck.data) : null;
+
+  // Save setup changes to the strategy (debounced) so they survive reloads and
+  // the AI builder sees what the user sees.
+  useEffect(() => {
+    if (!settingsDirtyRef.current || !settingsKey) return;
+    const timer = setTimeout(async () => {
+      setSettingsStatus("saving");
+      try {
+        const res = await fetch(`/api/strategies/${strategyId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: settingsKey === null ? "{}" : JSON.stringify({ backtestSettings: JSON.parse(settingsKey) }),
+        });
+        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
+        setSettingsError(null);
+        setSettingsStatus("saved");
+      } catch (e) {
+        setSettingsError(e instanceof Error ? e.message : String(e));
+        setSettingsStatus("error");
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [settingsKey, strategyId]);
+
+  /** Apply a setup patch (e.g. from the AI builder) to the form; it is then saved. */
+  const applySettings = useCallback((patch: BacktestSettings) => {
+    settingsDirtyRef.current = true;
+    if (patch.initialCapital != null) setInitialCapitalState(String(patch.initialCapital));
+    if (patch.feeBps != null) setFeeBpsState(String(patch.feeBps));
+    if (patch.slippageBps != null) setSlippageBpsState(String(patch.slippageBps));
+    if (patch.fromDate) setFromDateState(patch.fromDate);
+    if (patch.toDate) setToDateState(patch.toDate);
+    if (patch.trainFraction != null) setTrainFractionState(patch.trainFraction);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -481,7 +556,11 @@ export function useBacktestRun({
 
   // Load preview bars + indicators immediately on mount and whenever the strategy
   // or its execution timeframe changes.
+  // A saved run restored on mount loads its own bars, so the first preview
+  // fetch would be thrown away: skip it.
+  const restoreOnMountRef = useRef(!!latestBacktest?.id);
   useEffect(() => {
+    if (restoreOnMountRef.current) { restoreOnMountRef.current = false; return; }
     if (runStrategyIdRef.current !== null) return; // backtest in progress — don't clobber
     void fetchBars(strategyId, chartTimeframeRef.current);
     void fetchIndicators(strategyId, chartTimeframeRef.current);
@@ -556,7 +635,7 @@ export function useBacktestRun({
   const pendingKey = `qb:pendingBacktest:${strategyId}:${strategyTimeframe}`;
   const pollRun = useCallback(
     async (rid: string) => {
-      const res = await fetch(`/api/backtests/${rid}`).catch(() => null);
+      const res = await fetch(`/api/backtests/${rid}?display=1`).catch(() => null);
       if (!res || !mountedRef.current || polledIdRef.current !== rid) return;
       if (res.status === 404) {
         stopPolling();
@@ -622,10 +701,13 @@ export function useBacktestRun({
     const end = toDate ? new Date(toDate) : null;
     if(end)end.setUTCDate(end.getUTCDate()+1);
     return {slippageBps:parseSlippage(slippageBps),trainFraction,
+      ...(currentSettings.initialCapital != null && {initialCapital:currentSettings.initialCapital}),
+      ...(currentSettings.feeBps != null && {feeBps:currentSettings.feeBps}),
       ...(fromDate && {startTime:new Date(fromDate).toISOString()}),...(end && {endTime:end.toISOString()})};
   }
   const handleRunBacktest = async () => {
     if (disableRun) return;
+    if (settingsInvalid) { setError(`Fix the backtest setup first — ${settingsInvalid}`); setStatus("error"); return; }
     setRunStartedAt(new Date().toISOString());
     setError(null);
     setRunId(null);
@@ -761,9 +843,14 @@ export function useBacktestRun({
     status, runId, metrics, split, splitUnavailable, equityCurve, trades,
     bars, barsUnavailable, barsLoading, chartTimeframe, error, dataSourceLabel,
     fromDate, setFromDate, toDate, setToDate, slippageBps, setSlippageBps, runCosts,
+    initialCapitalInput, setInitialCapital, feeBpsInput, setFeeBps,
+    initialCapital: currentSettings.initialCapital ?? DEFAULT_CONFIG.initialCapital,
+    feeBps: currentSettings.feeBps ?? DEFAULT_CONFIG.feeBps,
+    settings: currentSettings, settingsInvalid, settingsStatus, settingsError, applySettings,
     pythonWarnings, pythonStdout, indicators, activeIndicatorIds, toggleIndicator,
     priceOverlays, indicatorPanes, trainFraction, setTrainFraction, runStartedAt,
     latestBar, previousBar, chartRange: completedRangeRef.current,
+    runWindow: runWindowOf(completedRangeRef.current, runStrategyTimeframeRef.current ?? strategyTimeframe),
     run: handleRunBacktest, runOptions:getRunOptions(),
     setChartTimeframe: handleChartTimeframeChange,
     canRun: !disableRun && status !== "running",
@@ -771,3 +858,10 @@ export function useBacktestRun({
 }
 
 export type BacktestController = ReturnType<typeof useBacktestRun>;
+
+/** The scored backtest window: first candle open to last candle close (ISO). */
+function runWindowOf(range: { startTime: string | null; endTime: string | null } | null, timeframe: string) {
+  if (!range?.startTime || !range.endTime) return null;
+  const close = Date.parse(range.endTime) + (isTimeframe(timeframe) ? TIMEFRAME_MS[timeframe] : 0) - 1;
+  return { start: range.startTime, end: new Date(close).toISOString() };
+}

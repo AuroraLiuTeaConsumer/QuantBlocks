@@ -1,27 +1,31 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import { validateGraph } from "@/lib/strategy/validator";
 import { graphToStrategyDraft } from "@/lib/ai/graph-to-draft";
-import { GraphPreview } from "@/components/strategy/StrategyLogicPanel";
 import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { TIMEFRAMES } from "@/lib/market-data/types";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
 import { KV } from "./ui";
-import { LivePanel } from "./LivePanel";
-import { fmtShortDate, fmtUsd } from "./format";
+import { ParameterWorkshop } from "./ParameterWorkshop";
+import dynamic from "next/dynamic";
+// Loaded on demand: only needed once the user presses "Go live".
+// The graph preview pulls in the flow-canvas library; load it with the Graph tab.
+const GraphPreview = dynamic(() => import("@/components/strategy/StrategyLogicPanel").then((m) => m.GraphPreview), { ssr: false });
+const LivePanel = dynamic(() => import("./LivePanel").then((m) => m.LivePanel), { ssr: false });
+import { fmtShortDate } from "./format";
 
-export type RailPanel = "strategy" | "indicators" | "setup" | "live";
-export type EditorMode = "ai" | "graph" | "python";
+export type RailPanel = "strategy" | "indicators" | "setup";
+export type EditorMode = "ai" | "params" | "graph";
 
 export function Segmented({ value, onChange, label }: { value: RailPanel; onChange: (v: RailPanel) => void; label: string }) {
   const tr = useUITranslation();
-  const items: Array<[RailPanel, string]> = [["strategy", "Strategy"], ["indicators", "Indicators"], ["setup", "Setup"], ["live", "Live"]];
+  const items: Array<[RailPanel, string]> = [["strategy", "Strategy"], ["indicators", "Indicators"], ["setup", "Setup"]];
   return (
-    <div role="tablist" aria-label={label} className="grid shrink-0 grid-cols-4 gap-2">
+    <div role="tablist" aria-label={label} className="grid shrink-0 grid-cols-3 gap-2">
       {items.map(([id, l]) => (
         <button
           key={id}
@@ -147,16 +151,15 @@ export function SetupPanel({
   timeframe,
   timeframeLocked,
   onTimeframe,
-  initialCapital,
-  feeBps,
+  accountRules,
 }: {
   bt: BacktestController;
   instrument: string;
   timeframe: string;
   timeframeLocked: string | null;
   onTimeframe: (tf: string) => void;
-  initialCapital: number;
-  feeBps: number;
+  /** Account risk controls (leverage, loss budget, drawdown halt, account conditions). */
+  accountRules?: ReactNode;
 }) {
   const tr = useUITranslation();
   const groups: Array<[string, ReactNode]> = [
@@ -192,8 +195,18 @@ export function SetupPanel({
     [
       "Capital & costs",
       <>
-        <Field label={tr("Starting capital")}><span className="text-ink-1">{fmtUsd(initialCapital, 0)}</span></Field>
-        <Field label={tr("Fees (per side)")}><span className="text-ink-1">{feeBps} bps</span></Field>
+        <Field label={tr("Starting capital")}>
+          <span className="flex items-center gap-1">
+            <span className="text-ink-3">$</span>
+            <input inputMode="decimal" value={bt.initialCapitalInput} onChange={(e) => bt.setInitialCapital(e.target.value)} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" aria-label={tr("Starting capital in USD")} />
+          </span>
+        </Field>
+        <Field label={tr("Fees (per side)")}>
+          <span className="flex items-center gap-1">
+            <input inputMode="decimal" value={bt.feeBpsInput} onChange={(e) => bt.setFeeBps(e.target.value)} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" aria-label={tr("Fees in basis points")} />
+            <span className="text-ink-3">bps</span>
+          </span>
+        </Field>
         <Field label={tr("Slippage (per side)")}>
           <span className="flex items-center gap-1">
             <input inputMode="decimal" value={bt.slippageBps} onChange={(e) => bt.setSlippageBps(e.target.value)} className="w-[110px] bg-transparent text-right text-ink-1 outline-none" aria-label={tr("Slippage in basis points")} />
@@ -203,6 +216,7 @@ export function SetupPanel({
       </>,
     ],
   ];
+  if (accountRules) groups.push(["Account risk", accountRules]);
   return (
     <div className="flex flex-col gap-3.5">
       {groups.map(([title, body]) => (
@@ -212,7 +226,13 @@ export function SetupPanel({
         </fieldset>
       ))}
       {timeframeLocked && <div className="text-[12px] text-ink-3">{timeframeLocked}</div>}
-      <div className="text-[12px] leading-[1.5] text-ink-3">{tr("Changes apply to the next backtest run.")}</div>
+      {bt.settingsInvalid && <div role="alert" className="text-[12px] text-loss">{bt.settingsInvalid}</div>}
+      <div className="flex justify-between text-[12px] leading-[1.5] text-ink-3">
+        <span>{tr("Changes apply to the next backtest run.")}</span>
+        <span className={bt.settingsStatus === "error" ? "text-loss" : undefined} title={bt.settingsError ?? undefined}>
+          {bt.settingsStatus === "saving" ? tr("Saving…") : bt.settingsStatus === "saved" ? tr("Saved") : bt.settingsStatus === "error" ? tr("Not saved") : ""}
+        </span>
+      </div>
     </div>
   );
 }
@@ -273,6 +293,8 @@ export function EditorRail(props: {
   pythonCode: string;
   onOpenGraph: () => void;
   onOpenPython: () => void;
+  onSaveGraph: (graph: StrategyGraph) => Promise<void>;
+  paramsLocked: string | null;
   bt: BacktestController;
   paper: PaperController;
   attached: CustomIndicator[];
@@ -281,12 +303,12 @@ export function EditorRail(props: {
   timeframe: string;
   timeframeLocked: string | null;
   onTimeframe: (tf: string) => void;
-  initialCapital: number;
-  feeBps: number;
+  accountRules?: ReactNode;
   onShowPaper: () => void;
 }) {
   const tr = useUITranslation();
-  const modes: Array<[EditorMode, string]> = [["ai", "AI"], ["graph", "Graph"], ["python", "Python"]];
+  const modes: Array<[EditorMode, string]> = [["ai", "AI"], ["params", "Parameters"], ["graph", "Graph"]];
+  const [liveOpen, setLiveOpen] = useState(false);
   return (
     <aside aria-label={tr("Strategy editor")} className="hl-panel flex min-h-0 w-full flex-col gap-3 p-3 lg:w-[360px] lg:shrink-0 xl:w-[380px]">
       <Segmented value={props.panel} onChange={props.onPanel} label={tr("Panel")} />
@@ -306,10 +328,12 @@ export function EditorRail(props: {
             </div>
             <div className={props.mode === "ai" ? "flex min-h-[320px] flex-1 flex-col" : "hidden"}>{props.ai}</div>
             {props.mode === "graph" && <GraphMode graph={props.graph} language={props.language} onOpen={props.onOpenGraph} />}
-            {props.mode === "python" && <PythonMode code={props.pythonCode} language={props.language} onOpen={props.onOpenPython} />}
+            {props.mode === "params" && (
+              <ParameterWorkshop graph={props.graph} language={props.language} disabled={!!props.paramsLocked} disabledReason={props.paramsLocked}
+                onSave={props.onSaveGraph} onOpenCode={props.onOpenPython} onOpenGraph={props.onOpenGraph} />
+            )}
           </>
         )}
-        {props.panel === "live" && <LivePanel strategyId={props.strategyId} instrument={props.instrument} language={props.language} />}
         {props.panel === "indicators" && <IndicatorsPanel bt={props.bt} attached={props.attached} onCreate={props.onCreateIndicator} />}
         {props.panel === "setup" && (
           <SetupPanel
@@ -318,12 +342,32 @@ export function EditorRail(props: {
             timeframe={props.timeframe}
             timeframeLocked={props.timeframeLocked}
             onTimeframe={props.onTimeframe}
-            initialCapital={props.initialCapital}
-            feeBps={props.feeBps}
+            accountRules={props.accountRules}
           />
         )}
       </div>
-      <RunBlock bt={props.bt} paper={props.paper} onShowPaper={props.onShowPaper} onShowLive={() => props.onPanel("live")} feeBps={props.feeBps} />
+      <RunBlock bt={props.bt} paper={props.paper} onShowPaper={props.onShowPaper} onShowLive={() => setLiveOpen(true)} feeBps={props.bt.feeBps} />
+      {liveOpen && (
+        <LiveDrawer title={tr("Go live · {m}", { m: props.instrument })} onClose={() => setLiveOpen(false)}>
+          <LivePanel strategyId={props.strategyId} instrument={props.instrument} language={props.language} />
+        </LiveDrawer>
+      )}
     </aside>
+  );
+}
+
+/** Right-hand drawer for the live-trading flow, opened by "Go live". */
+export function LiveDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const tr = useUITranslation();
+  return (
+    <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(4,6,12,0.28)]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="flex h-full w-full max-w-[420px] flex-col bg-surface shadow-[-8px_0_24px_rgba(4,6,12,0.12)]">
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line-hair px-4">
+          <span className="text-[14px] text-ink-1">{title}</span>
+          <button type="button" autoFocus onClick={onClose} aria-label={tr("Close")} className="h-8 w-8 rounded-lg text-[18px] text-ink-3 hover:bg-surface-alt">×</button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+      </div>
+    </div>
   );
 }

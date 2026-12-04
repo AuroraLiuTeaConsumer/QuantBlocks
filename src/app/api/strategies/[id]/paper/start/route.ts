@@ -7,6 +7,7 @@ import { accountRulesSchema, accountSnapshot } from "@/lib/strategy/account-rule
 import { createInitialState } from "@/lib/strategy/engine";
 import type { Prisma } from "@prisma/client";
 import { resolveInstrument, isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
+import { assertTradableInstrument, MarketNotTradableError } from "@/lib/market-data/binance-futures";
 import { getBacktestDataLoader, InsufficientDataError } from "@/lib/backtest/data-loader";
 import { HistoricalDataIngestionService } from "@/lib/market-data/ingestion/historical-service";
 import { isWorkerAlive } from "@/lib/redis/client";
@@ -86,6 +87,14 @@ export async function POST(
         { error: `Cannot resolve instrument "${strategy.instrument}" or timeframe "${strategy.timeframe}". Update the strategy settings.` },
         { status: 422 },
       );
+    }
+
+    // Paper trading follows the live market: it must be listed and trading.
+    try {
+      await assertTradableInstrument(strategy.instrument);
+    } catch (e) {
+      if (e instanceof MarketNotTradableError) return NextResponse.json({ error: e.message }, { status: e.status });
+      throw e;
     }
 
     // ── Ensure data exists for the replay window — auto-ingest if needed ────

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { Prisma, type LiveAccount } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { resolveInstrument, isTimeframe, type Timeframe } from "@/lib/market-data/types";
+import { assertTradableInstrument } from "@/lib/market-data/binance-futures";
 import { getBacktestDataLoader, InsufficientDataError } from "@/lib/backtest/data-loader";
 import { HistoricalDataIngestionService } from "@/lib/market-data/ingestion/historical-service";
 import { assertNetworkAllowed } from "./config";
@@ -151,6 +152,11 @@ export async function armSession(strategyId: string, raw: unknown) {
   const vs = venueSymbolFor(strategy.instrument, mapping?.exchange, account.venue as "hyperliquid" | "binance");
   if (!vs.ok) throw new LiveError(vs.error);
   if (!mapping) throw new LiveError(`Unknown instrument ${strategy.instrument}.`);
+  try {
+    await assertTradableInstrument(strategy.instrument);
+  } catch (e) {
+    throw new LiveError(e instanceof Error ? e.message : String(e), 422);
+  }
 
   const now = new Date();
   try {

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
-import { INSTRUMENT_MAP, TIMEFRAMES } from "@/lib/market-data/types";
+import { INSTRUMENT_MAP, TIMEFRAMES, instrumentForSymbol } from "@/lib/market-data/types";
 
 
 const ALL_STORED = "__all__";
@@ -22,10 +22,9 @@ function base(symbol: string) {
   return symbol === ALL_STORED ? "All stored" : symbol.split("/")[0];
 }
 
-/** Binance INSTRUMENT_MAP key for a ccxt symbol, if single-market trading supports it. */
+/** Instrument ID for a Binance ccxt symbol ("PEPE/USDT:USDT" → "PEPE-PERP"); the server checks the listing. */
 function instrumentFor(symbol: string): string | null {
-  const hit = Object.entries(INSTRUMENT_MAP).find(([, m]) => m.exchange === "binance" && m.symbol === symbol);
-  return hit ? hit[0] : null;
+  return instrumentForSymbol("binance", symbol);
 }
 
 function toSymbol(market: string | undefined): string {
@@ -65,10 +64,15 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
   useEffect(() => {
     if (!picking || available) return;
     const qs = new URLSearchParams({ exchange: "binance", timeframe, minBars: "120" });
-    fetch(`/api/cross-market/universe?${qs}`)
-      .then((r) => (r.ok ? r.json() : { series: [] }))
-      .then((d: { series?: Array<{ symbol: string }> }) => setAvailable((d.series ?? []).map((s) => s.symbol)))
-      .catch(() => setAvailable([]));
+    // Stored markets (needed for portfolios) plus every listed Binance perpetual.
+    Promise.all([
+      fetch(`/api/cross-market/universe?${qs}`).then((r) => (r.ok ? r.json() : { series: [] })).catch(() => ({ series: [] })),
+      fetch("/api/markets/binance-futures").then((r) => (r.ok ? r.json() : { markets: [] })).catch(() => ({ markets: [] })),
+    ]).then(([u, f]: [{ series?: Array<{ symbol: string }> }, { markets?: Array<{ symbol: string; tradable: boolean }> }]) =>
+      setAvailable([...new Set([
+        ...(f.markets ?? []).filter((m) => m.tradable).map((m) => m.symbol),
+        ...(u.series ?? []).map((s) => s.symbol),
+      ])]));
   }, [picking, available, timeframe]);
 
   const allStored = markets.includes(ALL_STORED);
@@ -81,9 +85,7 @@ export function NewStrategyDialog({ initialMarket, onClose }: { initialMarket?: 
     : isPortfolio
       ? tr("{count} markets → portfolio: ranked, weighted and rebalanced together.", { count: markets.length })
       : singleUnsupported
-        ? tr("Single-market strategies support {list}. Add another market to make a portfolio.", {
-            list: Object.keys(INSTRUMENT_MAP).filter((k) => INSTRUMENT_MAP[k].exchange === "binance").map((k) => k.replace("-PERP", "")).join(", "),
-          })
+        ? tr("Single-market strategies trade Binance USD-M perpetuals. Pick one, or add another market to make a portfolio.")
         : tr("One market. Add more to make it a portfolio.");
 
   const suggestions = useMemo(() => {

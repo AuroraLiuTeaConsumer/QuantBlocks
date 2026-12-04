@@ -2,8 +2,10 @@
 
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import {
+  useCallback,
   useEffect,
   useRef,
+  useState,
   useImperativeHandle,
   forwardRef,
   type Ref,
@@ -70,6 +72,8 @@ export type PaneSeriesConfig = {
 /** Config for a complete indicator sub-pane (separate from price). */
 export type IndicatorPaneConfig = {
   paneId: string;
+  /** Pane heading, e.g. "RSI (period 14)". */
+  title?: string;
   /** Height relative to the price pane; default 0.6. */
   heightRatio?: number;
   series: PaneSeriesConfig[];
@@ -108,7 +112,17 @@ type MultiPaneChartProps = {
   indicatorPanes?: IndicatorPaneConfig[];
   /** Hide the equity sub-pane (the workspace shows equity in its Performance tab). */
   hideEquity?: boolean;
+  /**
+   * Bars inside this window (UTC seconds, inclusive) draw normally; bars
+   * outside it are greyed out — used to set the backtest window apart from
+   * the surrounding market history.
+   */
+  activeRange?: { from: number; to: number } | null;
+  /** Request a visible time window (UTC seconds). A new key re-applies it. */
+  visibleRange?: { from: number; to: number; key: number } | null;
 };
+
+const INACTIVE_BAR = "rgba(140,150,150,0.5)";
 
 // ── Shared chart options ─────────────────────────────────────
 
@@ -148,14 +162,23 @@ function isoToSec(iso: string): number | null {
   return Math.floor(ts / 1000);
 }
 
-function buildMarkers(trades: ChartTrade[], bars: BarItem[], intervalSeconds?: number): SeriesMarker<Time>[] {
+export function buildMarkers(trades: ChartTrade[], bars: BarItem[], intervalSeconds?: number): SeriesMarker<Time>[] {
   const markers: SeriesMarker<Time>[] = [];
-  const candleTimes = new Set(bars.map(bar => bar.time));
+  const times = bars.map(bar => bar.time).sort((a, b) => a - b);
+  // A fill belongs to the candle whose interval contains it. Searching the
+  // loaded candles (rather than requiring an exact open-time match) keeps
+  // markers on every interval, including resampled series with gaps and
+  // candles whose open is not a multiple of the interval (e.g. weekly).
   const candleTime = (iso: string) => {
     const seconds = isoToSec(iso);
-    if (seconds == null || !intervalSeconds) return seconds;
-    const open = Math.floor(seconds / intervalSeconds) * intervalSeconds;
-    return candleTimes.has(open) ? open : null;
+    if (seconds == null) return null;
+    if (!intervalSeconds) return seconds;
+    let lo = 0, hi = times.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] <= seconds) { found = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return found >= 0 && seconds < times[found] + intervalSeconds ? times[found] : null;
   };
   for (const t of trades) {
     const entryTs = candleTime(t.entryTime);
@@ -174,7 +197,7 @@ function buildMarkers(trades: ChartTrade[], bars: BarItem[], intervalSeconds?: n
         markers.push({
           time: exitTs as Time,
           position: "aboveBar" as const,
-          color: "#697270",
+          color: t.pnl == null ? "#697270" : t.pnl >= 0 ? "#199670" : "#d75c75",
           shape: "arrowDown" as const,
         });
       }
@@ -239,6 +262,8 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     priceOverlays = [],
     indicatorPanes = [],
     hideEquity = false,
+    activeRange,
+    visibleRange,
   }: MultiPaneChartProps,
   ref: Ref<MultiPaneChartHandle>,
 ) {
@@ -257,6 +282,25 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
   // Chart instances: [price, ...indicators, equity]
   const chartsRef = useRef<IChartApi[]>([]);
+  // Stacked panes are separate charts; give every right price scale the widest
+  // one's width so the plots, bars and time axes line up vertically.
+  const alignFrameRef = useRef(0);
+  const alignPriceScales = useCallback(() => {
+    cancelAnimationFrame(alignFrameRef.current);
+    alignFrameRef.current = requestAnimationFrame(() => {
+      const charts = chartsRef.current;
+      let widest = 0;
+      for (const c of charts) {
+        try { widest = Math.max(widest, c.priceScale("right").width()); } catch { /* disposed */ }
+      }
+      if (!widest) return;
+      for (const c of charts) {
+        try {
+          if (c.priceScale("right").width() !== widest) c.applyOptions({ rightPriceScale: { minimumWidth: widest } });
+        } catch { /* disposed */ }
+      }
+    });
+  }, []);
 
   // Named series refs for the primary price/equity series
   const candlestickRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -269,6 +313,9 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
   // Sync guard to prevent infinite loop
   const isSyncingRef = useRef(false);
+  // Hovered value per indicator series, shown in each pane's legend.
+  const [hoverValues, setHoverValues] = useState<Record<string, number>>({});
+  const appliedRangeKey = useRef<number | null>(null);
 
   // ── Create charts ────────────────────────────────────────
   useEffect(() => {
@@ -303,6 +350,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         borderColor: theme.border,
         timeVisible: true,
         secondsVisible: mode === "paper",
+          minBarSpacing: 0.05,
       },
       width,
       height: initialHeights.top,
@@ -324,13 +372,17 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       if (bars && bars.length > 0) {
         const sorted = [...bars].sort((a, b) => a.time - b.time);
         cs.setData(
-          sorted.map((b) => ({
-            time: b.time as Time,
-            open: b.open,
-            high: b.high,
-            low: b.low,
-            close: b.close,
-          })),
+          sorted.map((b) => {
+            const outside = activeRange && (b.time < activeRange.from || b.time > activeRange.to);
+            return {
+              time: b.time as Time,
+              open: b.open,
+              high: b.high,
+              low: b.low,
+              close: b.close,
+              ...(outside && { color: INACTIVE_BAR, wickColor: INACTIVE_BAR, borderColor: INACTIVE_BAR }),
+            };
+          }),
         );
       }
 
@@ -382,6 +434,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
           borderColor: theme.border,
           timeVisible: true,
           secondsVisible: mode === "paper",
+          minBarSpacing: 0.05,
         },
         width,
         height: initialHeights.indicators[pi] ?? INDICATOR_PANE_FIXED_HEIGHT,
@@ -416,6 +469,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         borderColor: theme.border,
         timeVisible: true,
         secondsVisible: mode === "paper",
+          minBarSpacing: 0.05,
       },
       width,
       height: Math.max(1, initialHeights.bottom),
@@ -438,6 +492,11 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
     const count = Math.max(35, Math.min(150, Math.floor(width / 8)));
     const center = focusTime == null ? -1 : bars?.findIndex(b => b.time >= focusTime) ?? -1;
+    if (visibleRange && appliedRangeKey.current !== visibleRange.key && bars?.length) {
+      // An explicit range request (range preset) wins over the remembered viewport.
+      appliedRangeKey.current = visibleRange.key;
+      viewport.current = { from: visibleRange.from as Time, to: visibleRange.to as Time };
+    }
     for (const c of allCharts) {
       if (viewport.current && bars?.length && (c === topChart || c.timeScale().getVisibleRange())) c.timeScale().setVisibleRange(viewport.current);
       else {
@@ -458,6 +517,9 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       }
     };
     topChart.timeScale().subscribeVisibleTimeRangeChange(observe);
+    // Price labels change width as the visible range moves.
+    topChart.timeScale().subscribeVisibleTimeRangeChange(alignPriceScales);
+    alignPriceScales();
 
     // ── TimeScale sync (N charts) ──────────────────────────
     // Each chart's time-range change propagates to every other chart.
@@ -508,6 +570,16 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
         if (srcChart === topChart && priceTopSeries) {
           const point = param.seriesData.get(priceTopSeries);
           hover.current?.(point && "open" in point ? {...point, time:Number(point.time)} : undefined);
+        }
+        if (indicatorPanes.length) {
+          const values: Record<string, number> = {};
+          if (param.time != null) {
+            for (const pane of indicatorPanes) for (const cfg of pane.series) {
+              const value = cfg.data?.find((p) => p.time === Number(param.time))?.value;
+              if (value != null) values[cfg.seriesId] = value;
+            }
+          }
+          setHoverValues(values);
         }
         isSyncingRef.current = true;
         try {
@@ -571,6 +643,8 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
       topEl.removeEventListener("pointermove", noticeDrag, true);
       topEl.removeEventListener("touchmove", noticeGesture, true);
       topChart.timeScale().unsubscribeVisibleTimeRangeChange(observe);
+      topChart.timeScale().unsubscribeVisibleTimeRangeChange(alignPriceScales);
+      cancelAnimationFrame(alignFrameRef.current);
       ro.disconnect();
       for (const [c, h] of rangeHandlers) {
         try { c.timeScale().unsubscribeVisibleTimeRangeChange(h); } catch { /* ignore */ }
@@ -592,7 +666,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     // For streaming mode, chart is long-lived (deps=[]).
     // For static mode, re-create when data or pane config changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, streaming ? [] : [lang, tr, bars, intervalSeconds, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes, hideEquity]);
+  }, streaming ? [] : [lang, tr, bars, intervalSeconds, equity, trades, mode, heightTop, heightBottom, fitHeight, priceOverlays, indicatorPanes, hideEquity, activeRange?.from, activeRange?.to, visibleRange?.key]);
 
   // ── Streaming indicator series management ─────────────────
   //
@@ -662,6 +736,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
           borderColor: theme.border,
           timeVisible: true,
           secondsVisible: mode === "paper",
+          minBarSpacing: 0.05,
         },
         width: el.clientWidth || 800,
         height: INDICATOR_PANE_FIXED_HEIGHT,
@@ -690,6 +765,7 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
 
     // Update chartsRef to reflect the new layout.
     chartsRef.current = [topChart, ...newIndicatorCharts, equityChart];
+    alignPriceScales();
 
     // Add timescale sync between new indicator charts and existing charts.
     const allUpdated = chartsRef.current;
@@ -869,12 +945,13 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     <div ref={wrapperRef} className={`w-full ${fitHeight ? "h-full" : ""}`}>
       <div ref={topContainerRef} style={fitHeight ? undefined : { height: heightTop }} />
       {indicatorPanes.map((pane, i) => (
-        <div key={pane.paneId}>
+        <div key={pane.paneId} className="relative">
           <div className="h-px" style={{ background: separatorColor }} />
           <div
             ref={(el) => { indicatorContainerRefs.current[i] = el; }}
             style={fitHeight ? undefined : { height: INDICATOR_PANE_FIXED_HEIGHT }}
           />
+          <PaneLegend pane={pane} values={hoverValues} />
         </div>
       ))}
       <div className="h-px" style={{ background: separatorColor, display: hideEquity ? "none" : undefined }} />
@@ -882,3 +959,26 @@ export const MultiPaneChart = forwardRef(function MultiPaneChart(
     </div>
   );
 });
+
+function legendValue(cfg: PaneSeriesConfig, values: Record<string, number>) {
+  const value = values[cfg.seriesId] ?? cfg.data?.[cfg.data.length - 1]?.value;
+  if (value == null || !Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  return value.toLocaleString("en-US", { maximumFractionDigits: abs >= 1000 ? 1 : abs >= 1 ? 2 : 4 });
+}
+
+/** Name, parameters and series key for one indicator pane. */
+function PaneLegend({ pane, values }: { pane: IndicatorPaneConfig; values: Record<string, number> }) {
+  return (
+    <div className="pointer-events-none absolute left-2 top-1.5 z-10 flex max-w-[85%] flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded bg-white/80 px-1 text-[11.5px] leading-[16px] text-ink-2">
+      {pane.title && <span className="font-medium text-ink-1">{pane.title}</span>}
+      {pane.series.map((cfg) => (
+        <span key={cfg.seriesId} className="flex items-center gap-1">
+          <span aria-hidden="true" className="inline-block h-[2px] w-2.5" style={{ background: cfg.color }} />
+          {pane.series.length > 1 || !pane.title ? <span>{cfg.label}</span> : null}
+          <span style={{ color: cfg.color }}>{legendValue(cfg, values)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}

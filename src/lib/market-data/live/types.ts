@@ -1,4 +1,4 @@
-import { INSTRUMENT_MAP, TIMEFRAMES, type Timeframe } from "../types";
+import { INSTRUMENT_MAP, TIMEFRAMES, instrumentForSymbol, type Timeframe } from "../types";
 export type LiveExchange = "binance" | "hyperliquid";
 export interface LiveMarket {
   exchange: LiveExchange;
@@ -68,10 +68,7 @@ export function configuredMarkets(
       if (!/^[A-Z0-9]+$/.test(coin)) throw new Error(`Invalid ${exchange} coin: ${coin}`);
       // Keep the existing internal HL symbol convention; quotes are USD/USDC on the UI.
       const symbol = `${coin}/USDT:USDT`;
-      const instrument =
-        Object.entries(INSTRUMENT_MAP).find(
-          ([, m]) => m.exchange === exchange && m.symbol === symbol,
-        )?.[0] ?? null;
+      const instrument = instrumentForSymbol(exchange, symbol);
       result.push({ exchange, symbol, coin, instrument });
     }
   }

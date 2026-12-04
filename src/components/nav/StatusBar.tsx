@@ -18,7 +18,7 @@ export function StatusBar({ note }: { note?: string }) {
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       try {
-        const res = await fetch("/api/market-data/live", { cache: "no-store" });
+        const res = await fetch("/api/market-data/live?only=feeds", { cache: "no-store" });
         const body = await res.json().catch(() => ({}));
         if (stopped) return;
         setOnline(res.ok);

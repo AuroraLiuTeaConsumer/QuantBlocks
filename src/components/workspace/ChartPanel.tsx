@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
-import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
-import { HistoryChart, type TradeLocation } from "./HistoryChart";
+import { isTimeframe, TIMEFRAME_MS, TIMEFRAMES } from "@/lib/market-data/types";
+import { HistoryChart, ALL_HISTORY_START_MS, MAX_RANGE_BARS, RANGE_SPAN_MS, type RangePreset, type RangeRequest, type TradeLocation } from "./HistoryChart";
 import { MultiPaneChart, type BarItem } from "@/components/strategy/MultiPaneChart";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
@@ -22,6 +22,44 @@ const INTERVALS: Array<{ id: string; label: string }> = [
 ];
 
 type Source = "backtest" | "paper" | "live";
+
+const RANGES: Array<{ id: RangePreset; label: string; tip: string }> = [
+  { id: "1D", label: "1D", tip: "Last day" },
+  { id: "1W", label: "1W", tip: "Last week" },
+  { id: "1M", label: "1M", tip: "Last month" },
+  { id: "3M", label: "3M", tip: "Last 3 months" },
+  { id: "6M", label: "6M", tip: "Last 6 months" },
+  { id: "1Y", label: "1Y", tip: "Last year" },
+  { id: "ALL", label: "All", tip: "All stored history" },
+];
+
+/** Interval each preset opens on, as in common charting tools. */
+const PRESET_INTERVAL: Record<Exclude<RangePreset, "RUN">, string> = {
+  "1D": "5m", "1W": "30m", "1M": "1h", "3M": "4h", "6M": "4h", "1Y": "1d", ALL: "1d",
+};
+
+/**
+ * Interval for a display span: the preset's natural interval, or for the
+ * backtest window the current one unless it would need more than
+ * MAX_RANGE_BARS candles (then the finest interval that fits).
+ */
+export function intervalForSpan(preset: RangePreset, spanMs: number, current: string): string {
+  if (preset !== "RUN") return PRESET_INTERVAL[preset];
+  const fit = TIMEFRAMES.find((t) => spanMs / TIMEFRAME_MS[t] <= MAX_RANGE_BARS) ?? "1d";
+  return isTimeframe(current) && TIMEFRAME_MS[current] >= TIMEFRAME_MS[fit] ? current : fit;
+}
+
+/** Current UTC time, as the chart's time axis is in UTC. */
+function UtcClock() {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  if (now == null) return null;
+  return <span className="tabular-nums">{new Date(now).toISOString().slice(11, 19)} UTC</span>;
+}
 
 function FundingView({ instrument }: { instrument: string }) {
   const { lang } = useLang();
@@ -91,16 +129,38 @@ export function ChartPanel({
   const [liveTf, setLiveTf] = useState<string | null>(null);
   const [hoverBar, setHoverBar] = useState<BarItem>();
   const [historyLast, setHistoryLast] = useState<BarItem>();
-  useEffect(() => {if (location) {setTab("chart"); setLiveTf(null);}}, [locationKey, location]);
+  const [rangeRequest, setRangeRequest] = useState<RangeRequest | null>(null);
+  // The preset shown as selected; cleared when the user pans or zooms away.
+  const [rangeShown, setRangeShown] = useState<RangePreset | null>(null);
+  const rangeKey = useRef(0);
+  const [rangeBusy, setRangeBusy] = useState(false);
+  const clearRange = () => { setRangeRequest(null); setRangeShown(null); };
+  useEffect(() => {if (location) {setTab("chart"); setLiveTf(null); clearRange();}}, [locationKey, location]);
   const focus = location ?? (usePaper ? paperAnchor : null);
   const stream = usePaper && !focus;
   const tf = source === "live" ? liveTf ?? location?.market?.timeframe ?? bt.chartTimeframe : usePaper ? paper.chartTimeframe : bt.chartTimeframe;
-  const setTf = source === "live" ? setLiveTf : usePaper ? paper.setChartTimeframe : bt.setChartTimeframe;
+  const applyInterval = source === "live" ? setLiveTf : usePaper ? paper.setChartTimeframe : bt.setChartTimeframe;
+  const setTf = (next: string) => { clearRange(); applyInterval(next); };
+  const pickRange = (preset: RangePreset) => {
+    // The live paper stream only holds recent bars: frame the range on the
+    // session's stored history instead ("Reset view" returns to the stream).
+    if (stream) setPaperAnchor({ time: paper.session?.barCursor ?? new Date().toISOString(), price: null, label: "", side: "" });
+    const span = preset === "ALL" ? Date.now() - ALL_HISTORY_START_MS
+      : preset === "RUN" ? (bt.runWindow ? Date.parse(bt.runWindow.end) - Date.parse(bt.runWindow.start) : 0)
+      : RANGE_SPAN_MS[preset];
+    const next = intervalForSpan(preset, span, tf);
+    if (next !== tf) applyInterval(next);
+    rangeKey.current += 1;
+    setRangeRequest({ preset, key: rangeKey.current });
+    setRangeShown(preset);
+  };
   const indicators = usePaper ? paper.indicators : bt.indicators;
   const active = usePaper ? paper.activeIndicatorIds : bt.activeIndicatorIds;
   const toggle = usePaper ? paper.toggleIndicator : bt.toggleIndicator;
   const seed = useMemo(() => bt.bars ? {bars:bt.bars, indicators:bt.indicators} : undefined,[bt.bars,bt.indicators]);
 
+  const historyShown = !stream && (source !== "live" || !!location) && !!(focus || (source === "backtest" && seed));
+  const canRange = historyShown || (stream && !!paper.session);
   const hasHistory = !!focus || (source === "backtest" && !!seed);
   const latest = hoverBar ?? (stream ? paper.latestBar : hasHistory ? historyLast : undefined);
   const change = latest ? latest.close - latest.open : undefined;
@@ -119,6 +179,12 @@ export function ChartPanel({
   useEffect(() => {setHoverBar(undefined);}, [historyKey]);
   useEffect(() => {setPaperAnchor(null);}, [paper.session?.id, source]);
   const interval = isTimeframe(tf) ? TIMEFRAME_MS[tf] : 0;
+  const overlayLegend = useMemo(() => {
+    if (stream || !indicators) return [];
+    return indicators.indicators
+      .filter((g) => g.pane === "overlay" && active.has(g.nodeId))
+      .flatMap((g) => g.fields.map((f) => ({ seriesId: f.seriesId, color: f.color, label: g.fields.length > 1 ? `${g.name} · ${f.label}` : g.name })));
+  }, [stream, indicators, active]);
 
   return (
     <section aria-label={tr("Chart")} className="hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col">
@@ -133,7 +199,7 @@ export function ChartPanel({
       />
       {tab === "chart" && (
         <div className="flex h-[38px] shrink-0 items-center gap-3.5 border-b border-line-hair px-2.5">
-          <div role="group" aria-label={tr("Chart interval")} className="flex min-w-0 gap-0.5 overflow-x-auto">
+          <div role="group" aria-label={tr("Chart interval")} style={{ scrollbarWidth: "none" }} className="flex min-w-0 gap-0.5 overflow-x-auto">
             {INTERVALS.map((i) => (
               <button
                 key={i.id}
@@ -147,8 +213,8 @@ export function ChartPanel({
               </button>
             ))}
           </div>
-          <span className="h-[18px] w-px bg-line" />
-          <div className="relative" hidden={source === "live"}>
+          <span className="flex-1" aria-hidden="true" />
+          <div className="relative shrink-0" hidden={source === "live"}>
             <button
               type="button"
               onClick={() => setIndOpen((o) => !o)}
@@ -162,7 +228,7 @@ export function ChartPanel({
               <Chevron up={indOpen} />
             </button>
             {indOpen && (
-              <div className="absolute left-0 top-8 z-30 w-[220px] rounded-lg border border-line bg-surface py-1 shadow-[0_8px_24px_rgba(4,6,12,0.12)]">
+              <div className="absolute right-0 top-8 z-30 w-[220px] rounded-lg border border-line bg-surface py-1 shadow-[0_8px_24px_rgba(4,6,12,0.12)]">
                 {!indicators || indicators.indicators.length === 0 ? (
                   <div className="px-3 py-2 text-[12px] text-ink-3">{tr("This strategy uses no chartable indicators.")}</div>
                 ) : (
@@ -177,7 +243,6 @@ export function ChartPanel({
               </div>
             )}
           </div>
-          {focus && <button type="button" className="ml-auto shrink-0 text-xs text-accent-ink" onClick={() => {clearLocation();setPaperAnchor(null);}}>{tr("Reset view")}</button>}
         </div>
       )}
       <div className="relative min-h-0 flex-1">
@@ -190,6 +255,11 @@ export function ChartPanel({
               <div className="flex flex-wrap items-center gap-2.5">
                 <span>{location?.market?.venueSymbol ?? pair} · {tf} · {location?.market?.account.venue ?? exchangeLabel}{location?.market?.account.network === "testnet" && " · Testnet / "+tr("Mainnet candles")}</span>
 
+                {source === "backtest" && bt.runWindow && (
+                  <span className="flex items-center gap-1 text-[11.5px] text-ink-3" title={tr("Candles outside the backtest window are greyed out")}>
+                    <span aria-hidden="true" className="inline-block h-2 w-2 rounded-[2px] bg-[rgba(150,160,160,0.45)]" />{tr("Outside backtest")}
+                  </span>
+                )}
                 {latest && (
                   <span className="text-ink-2">
                     O<span style={{ color }}>{fmtPrice(latest.open)}</span> H<span style={{ color }}>{fmtPrice(latest.high)}</span> L
@@ -198,13 +268,24 @@ export function ChartPanel({
                   </span>
                 )}
               </div>
+              {overlayLegend.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2">
+                  {overlayLegend.map((o) => (
+                    <span key={o.seriesId} className="flex items-center gap-1 rounded bg-white/80 px-0.5">
+                      <span aria-hidden="true" className="inline-block h-[2px] w-2.5" style={{ background: o.color }} />{o.label}
+                    </span>
+                  ))}
+                </div>
+              )}
               {location && <span className="w-fit rounded bg-surface px-1 text-xs text-accent-ink">{tr(location.label)} · {fmtCompactTime(location.time)} · {fmtPrice(location.price)}</span>}
             </div>
             <div className="absolute inset-0 overflow-hidden" style={{ visibility: stream ? "hidden" : "visible" }}>
               {!stream && (source !== "live" || location) && (focus || (source === "backtest" && seed)) ? (
                 <HistoryChart key={historyKey} strategyId={strategyId} tf={tf} location={focus}
-                  start={source === "backtest" ? bt.chartRange?.startTime : undefined}
-                  end={source === "backtest" ? bt.chartRange?.endTime : usePaper ? paper.session?.barCursor : undefined}
+                  end={usePaper ? paper.session?.barCursor : undefined}
+                  runStart={source === "backtest" ? bt.runWindow?.start : undefined}
+                  runEnd={source === "backtest" ? bt.runWindow?.end : undefined}
+                  rangeRequest={rangeRequest} onLoadingChange={setRangeBusy} onUserViewport={() => setRangeShown(null)}
                   active={active} seed={source === "backtest" ? seed : undefined} onLastBar={setHistoryLast} onHoverBar={setHoverBar}
                   trades={source === "live" ? liveTrades : usePaper ? paperTrades : btTrades}/>
               ) : !stream && <div className="grid h-full place-items-center text-xs text-ink-3">{tr(source === "live" ? "Select a live fill to locate it on the chart" : source === "paper" && !paper.session ? "Paper not started" : bt.barsLoading ? "Loading candles…" : "No stored candle at this time")}</div>}
@@ -229,6 +310,35 @@ export function ChartPanel({
           </>
         )}
       </div>
+      {tab === "chart" && canRange && (
+        <div className="flex h-[32px] shrink-0 items-center gap-3 border-t border-line-hair px-2.5 text-[12.5px]">
+          <div role="group" aria-label={tr("Display range")} style={{ scrollbarWidth: "none" }} className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto">
+            {RANGES.map((r) => (
+              <button key={r.id} type="button" title={tr(r.tip)} aria-pressed={rangeShown === r.id}
+                onClick={() => pickRange(r.id)}
+                className={`relative h-[26px] shrink-0 rounded-[5px] px-[6px] ${rangeShown === r.id ? "text-accent-line" : "text-ink-2 hover:text-ink-1"}`}>
+                {r.label}
+                {rangeShown === r.id && <span aria-hidden="true" className="absolute inset-x-[6px] -bottom-[3px] h-[2px] rounded bg-[var(--accent-line)]" />}
+              </button>
+            ))}
+          </div>
+          {source === "backtest" && bt.runWindow && (
+            <>
+              <span className="h-[16px] w-px shrink-0 bg-line" aria-hidden="true" />
+              <button type="button" title={tr("Frame the backtest window")} aria-pressed={rangeShown === "RUN"}
+                onClick={() => pickRange("RUN")}
+                className={`flex h-[26px] shrink-0 items-center gap-1.5 rounded-[5px] px-[6px] ${rangeShown === "RUN" ? "text-accent-line" : "text-ink-2 hover:text-ink-1"}`}>
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M1.5 4.5v-3h3M11.5 1.5h3v3M14.5 11.5v3h-3M4.5 14.5h-3v-3" /><path d="M4.5 10.5l2.5-3 2 2 2.5-3.5" /></svg>
+                {tr("Backtest")}
+              </button>
+            </>
+          )}
+          {rangeBusy && <span className="shrink-0 text-[11.5px] text-ink-3">{tr("Loading…")}</span>}
+          <span className="flex-1" aria-hidden="true" />
+          {focus && <button type="button" className="shrink-0 text-[12px] text-accent-ink" onClick={() => {clearLocation(); setPaperAnchor(null); clearRange();}}>{tr(usePaper && !location ? "Back to live" : "Reset view")}</button>}
+          <span className="hidden shrink-0 text-[12px] text-ink-3 sm:inline"><UtcClock /></span>
+        </div>
+      )}
     </section>
   );
 }

@@ -4,20 +4,22 @@ import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { AccountRulesPanel } from "./AccountRulesPanel";
 import { IndicatorLibrary } from "./IndicatorLibrary";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
-import { StrategyReview } from "./StrategyReview";
-import { CrossMarketWorkspace } from "../cross-market/CrossMarketWorkspace";
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AiBuilderPanel } from "./AiBuilderPanel";
 import dynamic from "next/dynamic";
+// Cross-market strategies are the minority: keep their workspace out of the
+// single-market bundle.
+const CrossMarketWorkspace = dynamic(() => import("../cross-market/CrossMarketWorkspace").then((m) => m.CrossMarketWorkspace));
 const GraphEditorOverlay=dynamic(()=>import("./GraphEditorOverlay").then(m=>m.GraphEditorOverlay),{ssr:false});
 import { graphToPython, pythonToGraph } from "@/lib/strategy/python-source";
-import { PythonEditorOverlay } from "./PythonEditorOverlay";
+const PythonEditorOverlay = dynamic(() => import("./PythonEditorOverlay").then((m) => m.PythonEditorOverlay), { ssr: false });
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { StrategyGraphSchema } from "@/lib/strategy/graphTypes";
 import type { StrategyGraph, StrategyNode, StrategyEdge } from "@/lib/strategy/graphTypes";
 import { DEFAULT_CONFIG } from "@/lib/backtest/backtest";
+import type { BacktestSettings } from "@/lib/backtest/settings";
 import { SingleMarketLayout } from "@/components/workspace/SingleMarketLayout";
 import { StatBar } from "@/components/workspace/StatBar";
 import { AI_SEED_KEY } from "@/components/new-strategy/NewStrategyProvider";
@@ -34,6 +36,7 @@ export type StrategyWorkspaceStrategy = {
   language: string;
   pythonCode: string | null;
   accountRules?:unknown;
+  backtestSettings?: BacktestSettings;
   customIndicators?: unknown;
   crossMarketKind?: string | null;
   params?: unknown;
@@ -140,6 +143,21 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     }
     if(["pythonCode","nodes","edges","customIndicators"].some(k=>k in patch)) reviewSaved(n=>n+1);
     return await res.json() as StrategyWorkspaceStrategy;
+  };
+
+  // Parameter workshop: save edited node parameters on the current graph.
+  const saveGraphParams = async (graph: StrategyGraph) => {
+    setSaveStatus("saving");
+    try {
+      const saved = await persistStrategy({ nodes: graph.nodes, edges: graph.edges });
+      setAppliedGraph(graph);
+      savedPythonRef.current = saved.pythonCode ?? graphToPython(graph);
+      setPythonCode(savedPythonRef.current);
+      onSaveSuccess();
+    } catch (e) {
+      setSaveStatus("error");
+      throw e;
+    }
   };
 
   const handleSavePython = async () => {
@@ -272,6 +290,22 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     setSaveStatus("error");
   };
 
+  // Switch the market of a single-market strategy. Errors (running paper
+  // session, market not listed/trading) are thrown to the picker so they show
+  // there. Candles are prefetched so the chart has data right away; a failed
+  // prefetch is not fatal (backtests and paper start ingest on demand).
+  const handleMarketChange = async (instrument: string, progress: (text: string) => void) => {
+    progress(tr("Switching to {m}…", { m: instrument }));
+    await persistStrategy({ instrument });
+    progress(tr("Loading 90 days of {m} history…", { m: instrument }));
+    await fetch("/api/market-data/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instrument, timeframe: currentTimeframe, days: 90 }),
+    }).catch(() => undefined);
+    router.refresh();
+  };
+
   const handleRename = async (name: string) => {
     setSaveStatus("saving");
     try {
@@ -286,10 +320,14 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
     }
   };
 
+  const accountRulesPanel = (embedded: boolean) => (
+    <AccountRulesPanel embedded={embedded} allowPerOrder={!isCrossMarket} key={strategy.id + JSON.stringify(strategy.accountRules)} initial={strategy.accountRules}
+      disabled={paperSessionBusy} save={async accountRules => { await persistStrategy({accountRules}); router.refresh(); }} />
+  );
   const banners = (
     <>
-      <AccountRulesPanel allowPerOrder={!isCrossMarket} key={strategy.id + JSON.stringify(strategy.accountRules)} initial={strategy.accountRules}
-        disabled={paperSessionBusy} save={async accountRules => { await persistStrategy({accountRules}); router.refresh(); }} />
+      {/* Single-market strategies show account risk inside Setup, next to capital and costs. */}
+      {isCrossMarket && accountRulesPanel(false)}
       {confirmDelete && (
         <div role="alertdialog" aria-label={tr("Delete this strategy?")} className="hl-panel flex shrink-0 flex-wrap items-center justify-between gap-4 px-4 py-2.5 text-[12.5px]">
           <div className="min-w-0">
@@ -314,7 +352,6 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
 
   const overlays = (
     <>
-      <div hidden><StrategyReview id={strategy.id} revision={reviewRevision} /></div>
       {indicatorLibraryOpen && <IndicatorLibrary strategyId={strategy.id} attached={attachedIndicators} disabled={paperSessionBusy} onClose={() => setIndicatorLibraryOpen(false)} onChange={async defs => { await persistStrategy({customIndicators:defs}); setAttachedIndicators(defs); }} />}
       {graphEditorOpen && (
         <GraphEditorOverlay
@@ -403,6 +440,11 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         onPaperBusy={setPaperSessionBusy}
         saveStatus={saveStatus}
         onRename={handleRename}
+        onChangeMarket={handleMarketChange}
+        fixedQty={displayGraph.nodes.flatMap((n) => {
+          const d = n.type === "open_position" ? (n.data as { qtyType?: string; qty?: number }) : null;
+          return d && (d.qtyType ?? "fixed") === "fixed" && typeof d.qty === "number" ? [d.qty] : [];
+        })}
         onDelete={() => setConfirmDelete(true)}
         banners={banners}
         language={language}
@@ -410,10 +452,14 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         pythonCode={language === "python" ? pythonCode : (pythonCode || graphToPython(displayGraph))}
         onOpenGraph={() => void handleLanguageChange("graph")}
         onOpenPython={() => void handleLanguageChange("python")}
+        onSaveGraph={saveGraphParams}
+        paramsLocked={paperSessionBusy ? tr("Stop the paper session to change parameters.") : isCanvasSaving ? tr("Saving graph…") : null}
         attached={attachedIndicators}
         onCreateIndicator={() => setIndicatorLibraryOpen(true)}
         initialCapital={DEFAULT_CONFIG.initialCapital}
         feeBps={DEFAULT_CONFIG.feeBps}
+        backtestSettings={strategy.backtestSettings ?? {}}
+        accountRules={accountRulesPanel(true)}
         ai={(options,busy) => (
           <ErrorBoundary label={tr("AI Builder")}>
             <AiBuilderPanel strategyId={strategy.id} options={options} disabled={busy}

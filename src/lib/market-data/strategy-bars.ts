@@ -196,16 +196,21 @@ export async function resolveStrategyBars(
       ].filter((candidate, index, all) => all.indexOf(candidate) === index);
 
       for (const sourceTimeframe of sourceCandidates) {
-        const sourceCandles = await repo.queryCandles({
+        // Aggregate in TimescaleDB (first open, max high, min low, last close,
+        // summed volume — the same as resampleBars). Every timeframe divides a
+        // day, so time_bucket's buckets match the epoch-aligned candle grid.
+        // Loading every source row instead took ~8 s for 5 years of 1d bars.
+        const sourceCandles = await repo.queryBucketedCandles({
           exchange: mapping.exchange,
           symbol: mapping.symbol,
           timeframe: sourceTimeframe,
           startTime,
           endTime,
+          bucketMs: timeframeMs,
         });
         if (sourceCandles.length === 0) continue;
 
-        const resampled = resampleBars(toBars(sourceCandles), timeframeMs);
+        const resampled = toBars(sourceCandles);
         if (resampled.length === 0) continue;
 
         return {

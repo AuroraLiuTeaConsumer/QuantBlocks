@@ -2,6 +2,8 @@ import { Prisma } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { StrategyWorkspace } from "@/components/strategy/StrategyWorkspace";
+import { readBacktestSettings } from "@/lib/backtest/settings";
+import { displayLog } from "@/lib/backtest/downsample";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,7 @@ export default async function StrategyDetailPage({
   if (!strategy) notFound();
 
   return (
-    <StrategyWorkspace key={[strategy.id,strategy.builderTurns[0]?.id,strategy.builderTurns[0]?.done].join(":")}
+    <StrategyWorkspace key={[strategy.id,strategy.instrument,strategy.builderTurns[0]?.id,strategy.builderTurns[0]?.done].join(":")}
       strategy={{
         id: strategy.id,
         name: strategy.name,
@@ -29,6 +31,7 @@ export default async function StrategyDetailPage({
         instrument: strategy.instrument,
         timeframe: strategy.timeframe,
         accountRules:strategy.accountRules,
+        backtestSettings: readBacktestSettings(strategy.backtestSettings),
         nodes: strategy.nodes,
         edges: strategy.edges,
         language: strategy.language,
@@ -37,8 +40,15 @@ export default async function StrategyDetailPage({
         crossMarketKind: strategy.crossMarketKind,
         params: strategy.params,
         universe: strategy.universe,
-        latestBacktest: strategy.backtests[0] ?? null,
+        // The full log can be >1 MB (one equity point per bar); the page only draws it.
+        // A run on a market the strategy has since switched away from is not shown.
+        latestBacktest: strategy.backtests[0] && (logInstrument(strategy.backtests[0].log) ?? strategy.instrument) === strategy.instrument ? { ...strategy.backtests[0], log: displayLog(strategy.backtests[0].log) } : null,
       }}
     />
   );
+}
+
+function logInstrument(log: unknown): string | null {
+  const v = log && typeof log === "object" ? (log as { instrument?: unknown }).instrument : null;
+  return typeof v === "string" ? v : null;
 }

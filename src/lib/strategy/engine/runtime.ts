@@ -556,11 +556,16 @@ function fillActions(
           events.push({
             kind: "OPENED",
             ...(auto && {autoLeverage: leverage}),
+            leverage,
             side: action.side,
             qty,
             entryPrice,
             timeSec: bar.timeSec,
             sourceNodeId: action.sourceNodeId,
+            slPrice: s.position.slPrice,
+            tpPrice: s.position.tpPrice,
+            ...(s.position.equityStop != null && { equityStop: s.position.equityStop }),
+            ...(staged && { stagedExit: staged }),
           });
         }
         break;
@@ -674,6 +679,9 @@ function closePosition(
     entryTimeSec: pos.entryTimeSec,
     reason,
     sourceNodeId,
+    slPrice: pos.slPrice,
+    tpPrice: pos.tpPrice,
+    ...(pos.equityStop != null && { equityStop: pos.equityStop }),
   };
 }
 

@@ -124,6 +124,7 @@ export class CcxtVenue implements ExecutionVenue {
   async preflight(symbol: string): Promise<void> {
     await this.markets();
     if (!this.ex.markets?.[symbol]) throw new Error(`${this.id} has no market ${symbol}.`);
+    if (this.ex.markets[symbol].active === false) throw new Error(`${symbol} is not trading on ${this.id} (delisted or suspended).`);
     if (this.id === "binance") {
       const mode = await this.ex.fetchPositionMode(symbol);
       if (mode.hedged) {

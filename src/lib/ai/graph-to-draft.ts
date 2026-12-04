@@ -460,3 +460,60 @@ function describeSourceNode(node: StrategyNode): string {
       return node.type;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Trigger descriptions (trade records)
+// ---------------------------------------------------------------------------
+
+const LEVEL_PORTS = new Set(["allocation", "stop", "first", "final"]);
+
+/**
+ * Plain-language description of the condition that fires an action node
+ * (open_position / close_position / set_risk), e.g.
+ * "RSI(14) < 30 AND price.close > SMA". Returns null when the node has no
+ * condition inputs (or is not in the graph). Recorded with each backtest
+ * trade so the trade list keeps describing the rule that actually fired,
+ * even after the strategy is edited.
+ */
+export function describeTrigger(graph: StrategyGraph, actionNodeId: string): string | null {
+  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+  if (!nodeMap.has(actionNodeId)) return null;
+  const incoming = new Map<string, StrategyEdge[]>();
+  for (const edge of graph.edges) {
+    const list = incoming.get(edge.target) ?? [];
+    list.push(edge);
+    incoming.set(edge.target, list);
+  }
+  const warnings: string[] = [];
+  const describe = (id: string, seen: Set<string>, nested: boolean): string | null => {
+    if (seen.has(id)) return null;
+    const node = nodeMap.get(id);
+    if (!node) return null;
+    const next = new Set(seen).add(id);
+    switch (node.type) {
+      case "and":
+      case "or": {
+        const parts = (incoming.get(id) ?? [])
+          .map((e) => describe(e.source, next, true))
+          .filter((p): p is string => !!p);
+        if (parts.length === 0) return null;
+        const joined = parts.join(node.type === "and" ? " AND " : " OR ");
+        return nested && parts.length > 1 ? `(${joined})` : joined;
+      }
+      case "not": {
+        const inner = (incoming.get(id) ?? []).map((e) => describe(e.source, next, true)).find(Boolean);
+        return inner ? `NOT ${inner}` : null;
+      }
+      case "compare":
+      case "cross":
+        return nodeToCondition(id, node, nodeMap, incoming, warnings)?.description ?? null;
+      default:
+        return describeSourceNode(node);
+    }
+  };
+  const parts = (incoming.get(actionNodeId) ?? [])
+    .filter((e) => !LEVEL_PORTS.has(e.targetHandle ?? ""))
+    .map((e) => describe(e.source, new Set([actionNodeId]), false))
+    .filter((p): p is string => !!p);
+  return parts.length ? parts.join(" AND ") : null;
+}

@@ -12,7 +12,7 @@ import { DEFAULT_CUSTOM_PORTFOLIO, type CustomPortfolio } from "@/lib/strategy/c
 import { useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import type { Stat, Stage } from "@/components/workspace/StatBar";
 import { TabBar, KV, EmptyState } from "@/components/workspace/ui";
-import { Segmented, Field as RailField, type RailPanel, type EditorMode } from "@/components/workspace/EditorRail";
+import { Segmented, Field as RailField, type RailPanel } from "@/components/workspace/EditorRail";
 import { EquitySplitChart } from "@/components/workspace/EquitySplitChart";
 import { OverfitChip, SplitTable } from "@/components/workspace/ResultsDock";
 import { splitFromEquity, verdictFor, VERDICT_STYLE } from "@/components/workspace/overfit";
@@ -787,7 +787,7 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
   );
 
   const [panel, setPanel] = useState<RailPanel>("strategy");
-  const [mode, setMode] = useState<EditorMode>("ai");
+  const [mode, setMode] = useState<"ai" | "graph" | "python">("ai");
   const [dock, setDock] = useState<"performance" | "positions" | "paper" | "activity">("performance");
   const [records, setRecords] = useState<"backtest" | "paper" | "live">("backtest");
   const [chartTab, setChartTab] = useState<"equity" | "markets">("equity");

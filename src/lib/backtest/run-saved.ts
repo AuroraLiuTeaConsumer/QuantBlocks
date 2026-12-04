@@ -1,4 +1,5 @@
 import {accountRulesSchema} from "../strategy/account-rules";
+import { assertTradableInstrument } from "@/lib/market-data/binance-futures";
 import { ruleSignals } from "@/lib/python/rule-signals";
 import { readPythonRules } from "@/lib/python/read-rules";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/backtest/split";
 import type { SplitSegment } from "@/lib/backtest/split";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
+import { describeTrigger } from "@/lib/ai/graph-to-draft";
 import {
   getBacktestDataLoader,
   InsufficientDataError,
@@ -209,7 +211,13 @@ export async function runSavedBacktest(req: NextRequest, strategy: Strategy, run
           `(${err.found}/${err.expected} candles). ` +
           `The exchange may not have data for this period — try a different date range.`
         : `Failed to load market data: ${err instanceof Error ? err.message : String(err)}`;
-    return NextResponse.json({ error: message }, { status: 422 });
+    // Say why when the market itself is the problem (delisted / never listed).
+    let listing = "";
+    if (mapping.exchange === "binance") {
+      try { await assertTradableInstrument(strategy.instrument); }
+      catch (e) { listing = ` ${e instanceof Error ? e.message : String(e)}`; }
+    }
+    return NextResponse.json({ error: message + listing }, { status: 422 });
   }
 
   // ── Determine time range for the run record ─────────────────────────────
@@ -245,7 +253,8 @@ export async function runSavedBacktest(req: NextRequest, strategy: Strategy, run
     }
 
     else pythonSignals = (await ruleSignals(rules, candles, runConfig.timeframeMs)).actions;
-    const result = runSignalBacktest(pythonSignals, candles, runConfig);
+    const describe = (nodeId: string) => rules ? describeTrigger(rules, nodeId) : nodeId === "python" ? "Python generate_signals()" : null;
+    const result = runSignalBacktest(pythonSignals, candles, { ...runConfig, describeTrigger: describe });
 
     // ── In-sample / out-of-sample segments ────────────────────────────────
     // Scored independently of the full-period run above, which stays the
@@ -274,10 +283,12 @@ export async function runSavedBacktest(req: NextRequest, strategy: Strategy, run
       }
     }
 
-    // Persist trades
-    for (const t of result.trades) {
-      await prisma.trade.create({
-        data: {
+    // Persist trades in one round trip per 1,000 rows (a long intraday run
+    // can produce thousands; one INSERT each made saving dominate the run).
+    // createMany keeps array order, and the trade list orders by entry time.
+    for (let i = 0; i < result.trades.length; i += 1000) {
+      await prisma.trade.createMany({
+        data: result.trades.slice(i, i + 1000).map((t) => ({
           runId: run.id,
           side: t.side,
           entryTime: t.entryTime,
@@ -288,7 +299,8 @@ export async function runSavedBacktest(req: NextRequest, strategy: Strategy, run
           pnl: t.pnl,
           reasonOpen: t.reasonOpen,
           reasonClose: t.reasonClose ?? "N/A",
-        },
+          ...(t.details && { details: JSON.parse(JSON.stringify(t.details)) }),
+        })),
       });
     }
 

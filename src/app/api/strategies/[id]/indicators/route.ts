@@ -238,10 +238,12 @@ export async function GET(
     const fieldMap = valueBuffers.get(d.nodeId)!;
 
     // Build a human-readable name: "RSI (14)" or "SMA (20,close)"
-    const paramValues = Object.values(d.params);
+    // Name every parameter so panes read unambiguously, e.g.
+    // "RSI (period 14)" or "MACD (fast 12, slow 26, signal 9)".
+    const paramEntries = Object.entries(d.params).filter(([, v]) => v != null && v !== "");
     const name =
-      paramValues.length > 0
-        ? `${def.name} (${paramValues.join(",")})`
+      paramEntries.length > 0
+        ? `${def.name} (${paramEntries.map(([k, v]) => `${k} ${v}`).join(", ")})`
         : def.name;
 
     const fields: IndicatorFieldSeries[] = [];

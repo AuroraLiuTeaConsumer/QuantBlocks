@@ -246,10 +246,34 @@ export const INSTRUMENT_MAP: Record<string, InstrumentMapping> = {
   "SOL-PERP-HL": { exchange: "hyperliquid", symbol: "SOL/USDT:USDT" },
 };
 
+/** Binance USD-M (USDT-margined) perpetual ID: "<BASE>-PERP", e.g. "PEPE-PERP", "1000SHIB-PERP". */
+const BINANCE_PERP_ID = /^([A-Z0-9]{2,20})-PERP$/;
+
+/** The instrument ID for a Binance USDT-margined perpetual base asset. */
+export function binancePerpInstrument(base: string): string {
+  return `${base.toUpperCase()}-PERP`;
+}
+
+/** Instrument ID for a ccxt symbol on an exchange ("PEPE/USDT:USDT" on Binance → "PEPE-PERP"). */
+export function instrumentForSymbol(exchange: string, symbol: string): string | null {
+  const known = Object.entries(INSTRUMENT_MAP).find(([, m]) => m.exchange === exchange && m.symbol === symbol)?.[0];
+  if (known) return known;
+  const m = /^([A-Z0-9]{2,20})\/USDT:USDT$/.exec(symbol);
+  return exchange === "binance" && m ? binancePerpInstrument(m[1]) : null;
+}
+
 /**
  * Resolve a QuantBlocks instrument ID to an exchange + CCXT symbol.
- * Returns null if the instrument is not yet mapped.
+ *
+ * The fixed map covers the non-Binance venues. Any other "<BASE>-PERP" is a
+ * Binance USDT-margined perpetual; whether it is actually listed is checked
+ * against the exchange (assertTradableInstrument) wherever a market is chosen
+ * or traded, so an unlisted symbol fails with a reason instead of silently.
+ * Returns null for IDs that match neither.
  */
 export function resolveInstrument(instrument: string): InstrumentMapping | null {
-  return INSTRUMENT_MAP[instrument] ?? null;
+  const known = INSTRUMENT_MAP[instrument];
+  if (known) return known;
+  const m = BINANCE_PERP_ID.exec(instrument);
+  return m ? { exchange: "binance", symbol: `${m[1]}/USDT:USDT` } : null;
 }

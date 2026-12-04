@@ -5,7 +5,7 @@ import { sourceEditsSchema, patchImplementation } from "./saved-implementation";
 import { isDeepStrictEqual } from "node:util";
 import type { Strategy } from "@prisma/client";
 import { z } from "zod";
-import { INSTRUMENT_MAP, TIMEFRAMES } from "../market-data/types";
+import { TIMEFRAMES, resolveInstrument } from "../market-data/types";
 import { graphToStrategyDraft } from "./graph-to-draft";
 import { StrategyGraphSchema } from "../strategy/graphTypes";
 import { graphToPython, pythonToGraph } from "../strategy/python-source";
@@ -54,8 +54,9 @@ function normalizeTimeWords(text: string) {
 }
 
 export function matchesInstrument(value: unknown, id: string) {
-  if (typeof value !== "string" || !Object.hasOwn(INSTRUMENT_MAP, id)) return false;
-  const symbol = INSTRUMENT_MAP[id].symbol;
+  const mapping = typeof value === "string" ? resolveInstrument(id) : null;
+  if (typeof value !== "string" || !mapping) return false;
+  const symbol = mapping.symbol;
   const pair = symbol.split(":")[0];
   return [id, symbol, pair, pair.replace("/", ""), pair.split("/")[0]].includes(
     value.trim().toUpperCase(),
@@ -115,7 +116,7 @@ export function resolveSelection(base: Selection, raw: unknown, message: string)
   if (
     change.symbols ||
     change.exchange ||
-    (change.instrument && !Object.hasOwn(INSTRUMENT_MAP, change.instrument))
+    (change.instrument && !resolveInstrument(change.instrument))
   )
     throw Error("Unsupported execution market.");
   return { instrument: change.instrument ?? base.instrument, timeframe };
@@ -123,6 +124,8 @@ export function resolveSelection(base: Selection, raw: unknown, message: string)
 
 export const builderReply = z.object({
   accountRules:accountRulesSchema.optional(),
+  /** Partial backtest setup patch; merged with the saved setup and re-validated. */
+  backtestSettings: z.record(z.string(), z.unknown()).optional(),
   action: z.enum(["answer", "clarify", "build"]),
   message: z.string().min(1),
   draftUpdate: z.record(z.string(), z.unknown()).optional(),

@@ -297,7 +297,7 @@ export function usePaperSession({
         for (const field of group.fields) {
           priceOverlays.push({
             seriesId: field.seriesId,
-            label: field.label,
+            label: group.fields.length > 1 ? `${group.name} · ${field.label}` : group.name,
             type: field.seriesType,
             color: field.color,
             data: ind.times
@@ -308,6 +308,7 @@ export function usePaperSession({
       } else {
         indicatorPanes.push({
           paneId: group.nodeId,
+          title: group.name,
           series: group.fields.map((field) => ({
             seriesId: field.seriesId,
             label: field.label,

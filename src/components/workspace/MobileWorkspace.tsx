@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { OPEN_AI_EVENT } from "@/lib/useIsMobile";
 import { StagePill } from "./ui";
+import { MarketPicker, prefetchMarkets } from "./MarketPicker";
 import { verdictFor, VERDICT_STYLE, type SplitLike } from "./overfit";
 import type { Stat, Stage } from "./StatBar";
 
@@ -59,6 +60,7 @@ export function MobileWorkspace(props: {
   stage: Stage;
   saveStatus: "idle" | "saving" | "saved" | "error";
   onRename: (name: string) => Promise<void>;
+  market?: { current: string; onChange: (instrument: string, progress: (text: string) => void) => Promise<void>; fixedQty?: number[] };
   onDelete: () => void;
   headline: { label: string; value: string; color?: string } | null;
   overfit: { split: SplitLike | null; unavailable: string | null } | null;
@@ -75,6 +77,22 @@ export function MobileWorkspace(props: {
   actions: ReactNode;
 }) {
   const tr = useUITranslation();
+  const [picker, setPicker] = useState(false);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const changeMarket = async (instrument: string) => {
+    if (!props.market) return;
+    setSwitchError(null);
+    setSwitching(tr("Switching to {m}…", { m: instrument }));
+    try {
+      await props.market.onChange(instrument, setSwitching);
+      setPicker(false);
+    } catch (e) {
+      setSwitchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSwitching(null);
+    }
+  };
   const [aiOpen, setAiOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -96,7 +114,7 @@ export function MobileWorkspace(props: {
         <Link href="/strategies" aria-label={tr("Back to strategies")} className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-1">
           <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
         </Link>
-        <button type="button" onClick={() => setMenu(true)} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left">
+        <button type="button" onClick={() => { setMenu(true); if (props.market) void prefetchMarkets().catch(() => undefined); }} className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left">
           <span className="flex max-w-full items-center gap-1.5 text-[17px] font-medium">
             <span className="truncate">{props.name}</span>
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-3)" strokeWidth="1.5" aria-hidden="true" className="shrink-0"><path d="M2 3.5l3 3 3-3" /></svg>
@@ -189,6 +207,12 @@ export function MobileWorkspace(props: {
         </Sheet>
       )}
 
+      {picker && props.market && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[rgba(4,6,12,0.32)] p-2 sm:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget && !switching) setPicker(false); }}>
+          <MarketPicker current={props.market.current} onPick={(i) => void changeMarket(i)} onClose={() => { if (!switching) setPicker(false); }} busy={switching} message={switchError} fixedQty={props.market.fixedQty} />
+        </div>
+      )}
+
       {menu && (
         <Sheet title={props.name} onClose={() => { setMenu(false); setRenaming(null); }}>
           <div className="flex flex-col px-4 pb-4">
@@ -212,6 +236,11 @@ export function MobileWorkspace(props: {
             ) : (
               <>
                 <button type="button" onClick={() => setRenaming(props.name)} className="flex min-h-[50px] items-center border-b border-line-hair text-left text-[14px]">{tr("Rename…")}</button>
+                {props.market && (
+                  <button type="button" onClick={() => { setMenu(false); setSwitchError(null); setPicker(true); }} className="flex min-h-[50px] items-center justify-between border-b border-line-hair text-left text-[14px]">
+                    {tr("Change market…")}<span className="text-[12.5px] text-ink-3">{props.market.current}</span>
+                  </button>
+                )}
                 <button type="button" onClick={() => { setMenu(false); props.onSettingsTab(props.settings[0]?.id ?? null); }} className="flex min-h-[50px] items-center border-b border-line-hair text-left text-[14px]">{tr("Strategy settings")}</button>
                 <Link href="/strategies" className="flex min-h-[50px] items-center border-b border-line-hair text-[14px] text-ink-1">{tr("Switch strategy")}</Link>
                 <button type="button" onClick={() => { setMenu(false); props.onDelete(); }} className="flex min-h-[50px] items-center text-left text-[14px] text-loss">{tr("Delete strategy")}</button>

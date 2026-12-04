@@ -1,5 +1,5 @@
 import { getTimescalePool } from "../storage/timescale.client";
-import { INSTRUMENT_MAP } from "../types";
+import { instrumentForSymbol } from "../types";
 import { BINANCE_HTTP, HL_HTTP, jsonRequest } from "./adapters";
 import { configuredMarkets, type LiveExchange, type LiveMarket } from "./types";
 
@@ -18,10 +18,7 @@ export function intersectMarkets(
           exchange,
           symbol,
           coin,
-          instrument:
-            Object.entries(INSTRUMENT_MAP).find(
-              ([, m]) => m.exchange === exchange && m.symbol === symbol,
-            )?.[0] ?? null,
+          instrument: instrumentForSymbol(exchange, symbol),
         },
       ];
     })

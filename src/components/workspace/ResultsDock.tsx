@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
-import { EquitySplitChart } from "./EquitySplitChart";
+import { EquitySplitChart, type EquityTrade } from "./EquitySplitChart";
+import { tradeKey } from "./RecordsColumn";
 import { compareRows, verdictFor, VERDICT_STYLE, type SplitLike } from "./overfit";
 import { TabBar, KV, Chevron, EmptyState } from "./ui";
 import { fmtDate, fmtPct, fmtUsd, fmtNum, fmtInt, fmtPrice, toneOf, isNum, fmtCompactTime } from "./format";
@@ -57,8 +58,12 @@ export function SplitTable({ split }: { split: SplitLike }) {
   );
 }
 
-function Performance({ bt, onEditSplit }: { bt: BacktestController; onEditSplit: () => void }) {
+function Performance({ bt, onEditSplit, onPickEquity }: { bt: BacktestController; onEditSplit: () => void; onPickEquity?: (timeIso: string, trade: EquityTrade | null) => void }) {
   const tr = useUITranslation();
+  const equityTrades = useMemo<EquityTrade[]>(
+    () => bt.trades.map((t, i) => ({ key: tradeKey(t, i), side: t.side, entryTime: t.entryTime, exitTime: t.exitTime, entryPrice: t.entryPrice, exitPrice: t.exitPrice, pnl: t.pnl })),
+    [bt.trades],
+  );
   const split = bt.split as SplitLike | null;
   const benchmark = useMemo(() => (bt.bars ?? []).map((b) => ({ time: b.time, value: b.close })), [bt.bars]);
   const m = bt.metrics ?? {};
@@ -79,7 +84,7 @@ function Performance({ bt, onEditSplit }: { bt: BacktestController; onEditSplit:
   return (
     <div className="flex flex-wrap gap-6 overflow-y-auto px-4 pb-2 pt-2.5">
       <div className="min-w-0 flex-[1_1_360px]">
-        <EquitySplitChart equity={bt.equityCurve} benchmark={benchmark} splitTime={split?.splitTime} benchLabel={tr("Buy & hold")} />
+        <EquitySplitChart equity={bt.equityCurve} benchmark={benchmark} splitTime={split?.splitTime} benchLabel={tr("Buy & hold")} trades={equityTrades} onPick={onPickEquity} />
       </div>
       <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
         <OverfitChip split={split} unavailable={bt.splitUnavailable} />
@@ -233,9 +238,12 @@ export function ResultsDock({
   tab,
   onTab,
   onEditSplit,
+  onPickEquity,
   initialCapital,
   compact = false,
 }: {
+  /** Equity chart click: locate that moment / trade on the market chart. */
+  onPickEquity?: (timeIso: string, trade: EquityTrade | null) => void;
   bt: BacktestController;
   paper: PaperController;
   tab: DockTab;
@@ -305,7 +313,7 @@ export function ResultsDock({
         </div>}
       </TabBar>
       <div className={`flex min-h-0 flex-1 flex-col ${compact ? "overflow-y-auto pb-16" : "overflow-hidden"}`}>
-        {tab === "performance" && <Performance bt={bt} onEditSplit={onEditSplit} />}
+        {tab === "performance" && <Performance bt={bt} onEditSplit={onEditSplit} onPickEquity={onPickEquity} />}
         {tab === "positions" && <Positions paper={paper} />}
         {tab === "paper" && <PaperSessionTab paper={paper} initialCapital={initialCapital} />}
         {tab === "logs" && <Logs lines={logs} />}

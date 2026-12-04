@@ -27,6 +27,10 @@ model Strategy {
   /// Snapshots of attached custom Python indicators (copied, not linked).
   customIndicators Json @default("[]")
   accountRules Json @default("{}")
+  /// Backtest setup shown in the workspace Setup panel: starting capital,
+  /// fees, slippage, date window and out-of-sample hold-out. Validated by
+  /// src/lib/backtest/settings.ts; unknown keys are dropped.
+  backtestSettings Json @default("{}")
   /// User-authored Python source. Only meaningful when language = "python".
   pythonCode  String?
   /// Registry key of the portfolio strategy, e.g. "betting-against-beta".
@@ -80,6 +84,9 @@ model Trade {
   pnl         Float       @default(0)
   reasonOpen  Json
   reasonClose Json?
+  /// Structured trade detail (triggering nodes and conditions, leverage,
+  /// stop / target levels, fees). Null for trades recorded before it existed.
+  details     Json?
   createdAt   DateTime    @default(now())
 }
 

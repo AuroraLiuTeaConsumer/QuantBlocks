@@ -1,10 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { readSnapshot } from "@/lib/market-data/live/store";
 export const dynamic = "force-dynamic";
 // Shared short cache coalesces browser polls; requests never call exchanges directly.
 let cache: { at: number; data: Awaited<ReturnType<typeof readSnapshot>> } | undefined;
 let pending: Promise<Awaited<ReturnType<typeof readSnapshot>>> | undefined;
-export async function GET() {
+// `?only=feeds` returns just the feed health (a few hundred bytes) for the
+// status bar, instead of every market row (~2 MB).
+export async function GET(req: NextRequest) {
   try {
     if (!cache || Date.now() - cache.at > 2000) {
       pending ??= readSnapshot()
@@ -17,7 +19,10 @@ export async function GET() {
         });
       await pending;
     }
-    return NextResponse.json(cache!.data, { headers: { "Cache-Control": "no-store" } });
+    const data = cache!.data;
+    if (req.nextUrl.searchParams.get("only") === "feeds")
+      return NextResponse.json({ feeds: data.feeds, now: data.now }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[live markets]", e instanceof Error ? e.message : e);
     return NextResponse.json(

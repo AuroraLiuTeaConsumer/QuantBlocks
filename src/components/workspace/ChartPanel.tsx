@@ -272,7 +272,7 @@ export function ChartPanel({
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-ink-2">
                   {overlayLegend.map((o) => (
                     <span key={o.seriesId} className="flex items-center gap-1 rounded bg-white/80 px-0.5">
-                      <span aria-hidden="true" className="inline-block h-[2px] w-2.5" style={{ background: o.color }} />{o.label}
+                      <span aria-hidden="true" className="inline-block h-[2px] w-2.5" style={{ background: o.color }} />{tr(o.label)}
                     </span>
                   ))}
                 </div>
@@ -317,7 +317,7 @@ export function ChartPanel({
               <button key={r.id} type="button" title={tr(r.tip)} aria-pressed={rangeShown === r.id}
                 onClick={() => pickRange(r.id)}
                 className={`relative h-[26px] shrink-0 rounded-[5px] px-[6px] ${rangeShown === r.id ? "text-accent-line" : "text-ink-2 hover:text-ink-1"}`}>
-                {r.label}
+                {tr(r.label)}
                 {rangeShown === r.id && <span aria-hidden="true" className="absolute inset-x-[6px] -bottom-[3px] h-[2px] rounded bg-[var(--accent-line)]" />}
               </button>
             ))}

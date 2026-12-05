@@ -45,8 +45,8 @@ const compact = (v: number | null | undefined) => (v == null ? "—" : v >= 1000
 function untilExpiry(ms: number, now: number, tr: ReturnType<typeof useUITranslation>) {
   const h = (ms - now) / 3_600_000;
   if (h <= 0) return tr("expired");
-  if (h < 24) return tr("{n}h", { n: Math.max(1, Math.round(h)) });
-  return tr("{n}d", { n: Math.round(h / 24) });
+  if (h < 24) return tr("{count}h", { count: Math.max(1, Math.round(h)) });
+  return tr("{count}d", { count: Math.round(h / 24) });
 }
 function expiryLabel(ms: number, lang: string) {
   return new Date(ms).toLocaleDateString(lang, { month: "short", day: "numeric", timeZone: "UTC" });

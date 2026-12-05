@@ -164,7 +164,11 @@ export function MarketPicker({
         ) : !markets ? (
           <div className="p-3 text-ink-3">{tr("Loading Binance futures…")}</div>
         ) : rows.length === 0 ? (
-          <div className="p-3 text-ink-3">{tr("No Binance USD-M perpetual matches “{q}”.", { q: query })}</div>
+          <div className="p-3 text-ink-3">
+            {/^[A-Z0-9]+-\d{6}-[\d.]+-[CP]$/i.test(query.trim())
+              ? tr("{q} is an option. Options can be browsed on Markets → Options but can't be used in strategies.", { q: query.trim().toUpperCase() })
+              : tr("No Binance USD-M perpetual matches “{q}”.", { q: query })}
+          </div>
         ) : (
           rows.slice(0, 300).map((m, i) => {
             const isCurrent = m.instrument === current;

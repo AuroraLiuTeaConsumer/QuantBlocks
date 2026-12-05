@@ -28,6 +28,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { isOptionSymbol, optionUnsupportedMessage } from "@/lib/market-data/binance-options";
 import { prisma } from "@/lib/prisma";
 import { HistoricalDataIngestionService } from "@/lib/market-data/ingestion/historical-service";
 import { FundingRateIngestionService } from "@/lib/market-data/ingestion/funding-rate-service";
@@ -60,7 +61,9 @@ export async function POST(req: NextRequest) {
     const mapping = resolveInstrument(body.instrument as string);
     if (!mapping) {
       return NextResponse.json(
-        { error: `Unknown instrument "${body.instrument}"` },
+        { error: isOptionSymbol(String(body.instrument))
+          ? `${optionUnsupportedMessage(String(body.instrument))} Option history is recorded by npm run options:record.`
+          : `Unknown instrument "${body.instrument}"` },
         { status: 400 },
       );
     }

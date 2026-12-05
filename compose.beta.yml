@@ -102,6 +102,11 @@ services:
       start_period: 180s
       retries: 3
 
+  # Binance deletes an option's data at expiry; this keeps QuantBlocks' copy.
+  options-recorder:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/server/jobs/options-recorder.job.ts"]
+
   paper-worker:
     <<: *app
     depends_on:

@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isTimeframe, TIMEFRAMES, INSTRUMENT_MAP, resolveInstrument } from "@/lib/market-data/types";
 import { assertTradableInstrument, MarketNotTradableError } from "@/lib/market-data/binance-futures";
+import { isOptionSymbol, optionUnsupportedMessage } from "@/lib/market-data/binance-options";
 import { enrichStrategies } from "@/lib/portfolio/enrich";
 import { readSummary, summarizeBacktestLog } from "@/lib/backtest/summary";
 import {
@@ -52,6 +53,8 @@ export async function POST(req: NextRequest) {
   // A cross-market strategy trades a universe, not an instrument, so the
   // instrument field is not meaningful for it and is left at its default.
   if (language !== "cross_market" && instrument != null) {
+    if (typeof instrument === "string" && isOptionSymbol(instrument))
+      return NextResponse.json({ error: optionUnsupportedMessage(instrument) }, { status: 422 });
     if (typeof instrument !== "string" || !resolveInstrument(instrument))
       return NextResponse.json({ error: "Invalid market. Use a Binance futures market such as BTC-PERP." }, { status: 400 });
     // Only fixed-map markets skip the exchange check; any other Binance

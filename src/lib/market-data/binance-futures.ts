@@ -9,6 +9,7 @@
  */
 import { BINANCE_HTTP, jsonRequest } from "./live/adapters";
 import { binancePerpInstrument, resolveInstrument } from "./types";
+import { isOptionSymbol, optionUnsupportedMessage } from "./binance-options";
 
 export type BinanceFuture = {
   instrument: string; // "PEPE-PERP"
@@ -93,6 +94,7 @@ export class MarketNotTradableError extends Error {
  * fixed instrument map. Network failures are reported, not treated as "ok".
  */
 export async function assertTradableInstrument(instrument: string): Promise<void> {
+  if (isOptionSymbol(instrument)) throw new MarketNotTradableError(optionUnsupportedMessage(instrument));
   const mapping = resolveInstrument(instrument);
   if (!mapping) throw new MarketNotTradableError(`Unknown market "${instrument}". Use a Binance futures market such as BTC-PERP.`);
   if (mapping.exchange !== "binance") return;

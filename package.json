@@ -23,7 +23,8 @@
     "live:worker": "tsx src/server/jobs/live-worker.job.ts",
     "test:paper-db": "node --import tsx scripts/verify-paper-database.ts",
     "test:cross-paper-db": "node --import tsx scripts/verify-cross-market-paper.ts",
-    "market:live": "node --import tsx src/server/jobs/market-data.job.ts"
+    "market:live": "node --import tsx src/server/jobs/market-data.job.ts",
+    "options:record": "node --import tsx src/server/jobs/options-recorder.job.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

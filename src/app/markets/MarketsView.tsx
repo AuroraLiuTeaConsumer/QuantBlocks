@@ -5,8 +5,9 @@ import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { CoinBadge } from "@/components/portfolio/CoinBadge";
 import { useLiveMarkets, price, signed, volume } from "@/components/markets/useLiveMarkets";
 import { useNewStrategy } from "@/components/new-strategy/NewStrategyProvider";
+import { OptionsView } from "@/components/markets/OptionsView";
 
-type Tab = "watch" | "coverage";
+type Tab = "watch" | "options" | "coverage";
 
 function BigSpark({ data }: { data: number[] }) {
   if (data.length < 2) return <div className="flex h-[120px] items-center justify-center rounded-lg bg-[#fafbfc] text-[12px] text-ink-3">—</div>;
@@ -38,7 +39,8 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
-    if (p.get("tab") === "coverage") setTab("coverage");
+    const t = p.get("tab");
+    if (t === "coverage" || t === "options") setTab(t);
     const ex = p.get("exchange");
     if (ex === "binance" || ex === "hyperliquid" || ex === "stocks") setExchange(ex);
     const q = p.get("q");
@@ -121,7 +123,7 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
       </div>
 
       <div role="tablist" aria-label={tr("Markets view")} className="flex gap-5 border-b border-line">
-        {([["watch", "Watchlist", `${rows.length}`], ["coverage", "Data coverage", gaps ? `${gaps.toLocaleString("en-US")} delayed` : ""]] as const).map(([id, label, n]) => (
+        {([["watch", "Watchlist", `${rows.length}`], ["options", "Options", ""], ["coverage", "Data coverage", gaps ? `${gaps.toLocaleString("en-US")} delayed` : ""]] as const).map(([id, label, n]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="hl-tab pb-2.5 pt-2">
             {tr(label)} <span className="text-[11px] text-ink-3">{n}</span>
           </button>
@@ -130,6 +132,8 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
 
       {tab === "coverage" ? (
         coverage
+      ) : tab === "options" ? (
+        <OptionsView />
       ) : (
         <div className="flex flex-wrap items-start gap-3">
           <section aria-label={tr("Watchlist")} className="min-w-0 flex-[999_1_640px] overflow-hidden rounded-lg bg-surface">

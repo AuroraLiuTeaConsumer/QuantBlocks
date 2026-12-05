@@ -164,13 +164,15 @@ async function runSavedBacktestNow(req: NextRequest, strategy: Strategy, runId?:
     let autoIngested = false;
 
     try {
+      // Missing days at either end count as missing data, so they are fetched
+      // rather than the run quietly starting late or ending early.
       dataset = await loader.load({
         exchange: mapping.exchange,
         symbol: mapping.symbol,
         timeframe: tf,
         startTime,
         endTime,
-      });
+      }, { requireEdges: true });
       // Quality check on cached data so the report is always populated
       const { report } = checkCandleQuality(
         dataset.candles.map((c) => ({ ...c, openTime: new Date(c.time) })),

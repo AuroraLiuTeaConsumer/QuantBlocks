@@ -12,6 +12,7 @@ import { chatTitle } from "@/lib/ai/chat-title";
 import { chatImageSchema, chatMessages, MAX_CHAT_IMAGES, storedImages } from "@/lib/ai/chat-images";
 import { POST as askBuilder } from "@/app/api/ai/builder/message/route";
 import { runSavedBacktest } from "@/lib/backtest/run-saved";
+import { windowShortfall } from "@/lib/backtest/window-shortfall";
 import { getTimescalePool } from "@/lib/market-data/storage/timescale.client";
 import {
   builderReply,
@@ -352,6 +353,7 @@ export async function POST(req: NextRequest, { params }: Context) {
         timeframe: selected.timeframe,
         startTime: run.startTime,
         endTime: run.endTime,
+        ...windowShortfall(run, selected.timeframe),
       };
       turn = await prisma.builderTurn.update({
         where: { id: turn.id },

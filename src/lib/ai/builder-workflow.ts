@@ -161,6 +161,9 @@ export type TurnState = {
     timeframe: string;
     startTime: string | null;
     endTime: string | null;
+    /** Set when the data covers less than the requested window (the dates that were asked for). */
+    requestedStartTime?: string;
+    requestedEndTime?: string;
   };
 };
 export function currentDraft(s: Strategy, previous?: TurnState) {

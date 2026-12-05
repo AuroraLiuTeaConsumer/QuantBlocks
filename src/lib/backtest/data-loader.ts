@@ -52,6 +52,8 @@ export class InsufficientDataError extends Error {
     public readonly coveragePct: number,
     public readonly found: number,
     public readonly expected: number,
+    /** Set when coverage was enough but the window's start or end is missing. */
+    public readonly edgeGap?: { missingFrom?: string; missingTo?: string },
   ) {
     super(
       `Insufficient market data for ` +
@@ -67,6 +69,30 @@ export class InsufficientDataError extends Error {
 
 /** Minimum coverage (%) required before a backtest is allowed to proceed. */
 const MIN_COVERAGE_PCT = 80;
+/** Bars that may be missing at either end of the window before it counts as a gap. */
+const EDGE_TOLERANCE_BARS = 2;
+
+/**
+ * Where the loaded candles stop short of the requested window. Coverage can
+ * clear the 80% bar while the first days are missing; a backtest would then
+ * quietly start later than asked. The end is only checked up to the last
+ * closed bar, since later ones don't exist yet.
+ */
+export function edgeGaps(
+  candleTimes: { first: number; last: number } | null,
+  startTime: Date,
+  endTime: Date,
+  tfMs: number,
+  now = Date.now(),
+): { missingFrom?: string; missingTo?: string } | null {
+  const tolerance = EDGE_TOLERANCE_BARS * tfMs;
+  const lastClosedOpen = Math.min(endTime.getTime(), Math.floor(now / tfMs) * tfMs) - tfMs;
+  if (!candleTimes) return { missingFrom: startTime.toISOString() };
+  const gap: { missingFrom?: string; missingTo?: string } = {};
+  if (candleTimes.first - startTime.getTime() > tolerance) gap.missingFrom = startTime.toISOString();
+  if (lastClosedOpen - candleTimes.last > tolerance) gap.missingTo = endTime.toISOString();
+  return gap.missingFrom || gap.missingTo ? gap : null;
+}
 
 export class BacktestDataLoader {
   /**
@@ -76,7 +102,7 @@ export class BacktestDataLoader {
    * The 80% threshold (vs 95% for live) accommodates exchange maintenance
    * windows and genuine data gaps on Binance.
    */
-  async load(query: DataLoaderQuery): Promise<DataLoaderResult> {
+  async load(query: DataLoaderQuery, opts: { requireEdges?: boolean } = {}): Promise<DataLoaderResult> {
     const repo = getTimescaleRepo();
     const { exchange, symbol, timeframe, startTime, endTime } = query;
 
@@ -104,6 +130,14 @@ export class BacktestDataLoader {
         candles.length,
         expectedCount,
       );
+    }
+
+    if (opts.requireEdges) {
+      const gap = edgeGaps(
+        { first: candles[0].openTime.getTime(), last: candles[candles.length - 1].openTime.getTime() },
+        startTime, endTime, tfMs,
+      );
+      if (gap) throw new InsufficientDataError(query, coveragePct, candles.length, expectedCount, gap);
     }
 
     // Convert to the simple shape that runBacktest() consumes

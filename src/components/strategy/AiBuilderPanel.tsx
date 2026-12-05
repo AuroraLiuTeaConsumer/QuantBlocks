@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { TurnState } from "@/lib/ai/builder-workflow";
@@ -31,6 +32,11 @@ type Props = {
 };
 
 const MAX_IMAGES = 4;
+/** Remembered across strategies: whether the chat opens in the large view. */
+const EXPANDED_KEY = "qb:aiChat:expanded";
+function remember(key: string, value: string | null) {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* storage unavailable: the choice lasts for this page only */ }
+}
 const CLEAR_COMMAND = /^(?:\/clear|(?:please )?clear (?:this |the )?chat(?: history)?|清空(?:聊天|对话)(?:记录)?)\s*[.!。]?$/i;
 
 export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSeedConsumed }: Props) {
@@ -49,6 +55,20 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
   const [error, setError] = useState(""), [input, setInput] = useState("");
   const [images, setImages] = useState<PreparedImage[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [expanded, setExpandedState] = useState(false);
+  /** Whether the chat's place in the page is showing (it stays mounted, hidden, under other editor tabs). */
+  const [anchorShown, setAnchorShown] = useState(false);
+  const anchorObserver = useRef<ResizeObserver | null>(null);
+  const anchor = useCallback((el: HTMLDivElement | null) => {
+    anchorObserver.current?.disconnect();
+    anchorObserver.current = null;
+    if (!el) { setAnchorShown(false); return; }
+    const check = () => setAnchorShown(el.getClientRects().length > 0);
+    check();
+    anchorObserver.current = new ResizeObserver(check);
+    anchorObserver.current.observe(el);
+  }, []);
+  const overlay = expanded && anchorShown;
   const lock = useRef(false), mounted = useRef(true), seeded = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -76,14 +96,35 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
     void refresh().catch((e) => setError(e.message));
     return () => { mounted.current = false; };
   }, [refresh]);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest" }); }, [turns, busy]);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest" }); }, [turns, busy, expanded]);
   // Grow the composer with its text, up to a limit.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 200) + "px";
-  }, [input]);
+    el.style.height = Math.min(el.scrollHeight, expanded ? 280 : 200) + "px";
+  }, [input, expanded]);
+
+  // Restore the remembered layout after mount (localStorage isn't available while rendering on the server).
+  useEffect(() => {
+    try {
+      setExpandedState(localStorage.getItem(EXPANDED_KEY) === "1");
+    } catch { /* storage unavailable */ }
+  }, []);
+  const setExpanded = useCallback((on: boolean) => {
+    setExpandedState(on);
+    remember(EXPANDED_KEY, on ? "1" : null);
+    requestAnimationFrame(() => box.current?.focus({ preventScroll: true }));
+  }, []);
+  useEffect(() => {
+    if (!overlay) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) setExpanded(false); };
+    document.addEventListener("keydown", esc);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", esc); document.body.style.overflow = overflow; };
+  }, [overlay, setExpanded]);
+
 
   // A refresh or a second tab can rejoin a turn while the first request still owns it.
   useEffect(() => {
@@ -242,13 +283,27 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
   };
   const imageUrl = (key: string, i: number) => `${url}/image?key=${encodeURIComponent(key)}&i=${i}`;
 
-  return (
-    <div className={`relative flex min-h-0 flex-1 flex-col gap-2 ${dragging ? "after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border-2 after:border-dashed after:border-[var(--accent-line)] after:bg-[var(--accent-bg,rgba(25,150,112,0.06))]" : ""}`}
+  const panel = (
+    <div className={`relative flex min-h-0 flex-col gap-2 ${expanded ? "h-full" : "flex-1"} ${dragging ? "after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border-2 after:border-dashed after:border-[var(--accent-line)] after:bg-[var(--accent-bg,rgba(25,150,112,0.06))]" : ""}`}
       onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
       onDrop={onDrop}>
-      <ChatSwitcher conversations={conversations} current={chatId} disabled={sending} zh={zh}
-        onOpen={(id) => void openChat(id)} onNew={() => void openChat(null)} onDelete={(id) => void deleteChat(id)} onRename={renameChat} />
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <ChatSwitcher conversations={conversations} current={chatId} disabled={sending} zh={zh}
+            onOpen={(id) => void openChat(id)} onNew={() => void openChat(null)} onDelete={(id) => void deleteChat(id)} onRename={renameChat} />
+        </div>
+        <button type="button" onClick={() => setExpanded(!expanded)} aria-pressed={expanded}
+          title={expanded ? (zh ? "收起到侧栏（Esc）" : "Back to the side panel (Esc)") : (zh ? "展开对话" : "Expand chat")}
+          aria-label={expanded ? (zh ? "收起对话" : "Collapse chat") : (zh ? "展开对话" : "Expand chat")}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-surface-alt hover:text-ink-1">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {expanded
+              ? <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5L2 2M9.5 9.5L14 14" />
+              : <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9" />}
+          </svg>
+        </button>
+      </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-0.5" aria-live="polite">
         {ready && !turns.length && (
@@ -300,7 +355,20 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
             {t.result && (
               <p className="flex items-start gap-1.5 text-[12.5px] text-accent-ink">
                 <svg width="13" height="13" viewBox="0 0 16 16" className="mt-[2px] shrink-0" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                <span>{zh ? "回测完成" : "Backtest complete"} · {t.result.market} · {t.result.timeframe}<br /><span className="text-ink-3">{t.result.startTime?.slice(0, 10)} – {t.result.endTime?.slice(0, 10)}</span></span>
+                <span>{zh ? "回测完成" : "Backtest complete"} · {t.result.market} · {t.result.timeframe}<br /><span className="text-ink-3">{t.result.startTime?.slice(0, 10)} – {t.result.endTime?.slice(0, 10)}</span>
+                  {(t.result.requestedStartTime || t.result.requestedEndTime) && (
+                    <span className="mt-0.5 block text-ink-2">
+                      {[
+                        t.result.requestedStartTime && (zh
+                          ? `所选起始日为 ${t.result.requestedStartTime.slice(0, 10)}，但该市场的数据从 ${t.result.startTime?.slice(0, 10)} 开始。`
+                          : `Requested from ${t.result.requestedStartTime.slice(0, 10)}; the market's data starts ${t.result.startTime?.slice(0, 10)}.`),
+                        t.result.requestedEndTime && (zh
+                          ? `所选结束日为 ${t.result.requestedEndTime.slice(0, 10)}，但数据只到 ${t.result.endTime?.slice(0, 10)}。`
+                          : `Requested to ${t.result.requestedEndTime.slice(0, 10)}; data ends ${t.result.endTime?.slice(0, 10)}.`),
+                      ].filter(Boolean).join(" ")}
+                    </span>
+                  )}
+                </span>
               </p>
             )}
             {t.error && (
@@ -329,7 +397,8 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
         <div ref={bottom} />
       </div>
 
-      <div className="rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgba(4,6,12,0.04)] focus-within:border-[var(--accent-line)]">
+      {/* One box: a soft neutral border that darkens a little on focus; the textarea draws no ring of its own. */}
+      <div className="shrink-0 rounded-2xl border border-line-strong bg-surface shadow-[0_1px_3px_rgba(4,6,12,0.05)] transition-[border-color,box-shadow] focus-within:border-[var(--text-4)] focus-within:shadow-[0_2px_8px_rgba(4,6,12,0.07)]">
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {images.map((img, i) => (
@@ -348,7 +417,7 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
           ref={box}
           rows={1}
           aria-label={zh ? "策略消息" : "Strategy message"}
-          className="block max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[13.5px] leading-[1.5] text-ink-1 outline-none placeholder:text-ink-3"
+          className={`block ${expanded ? "max-h-[280px]" : "max-h-[200px]"} min-h-[38px] w-full resize-none border-0 bg-transparent px-3.5 pb-0.5 pt-2.5 text-[13.5px] leading-[1.5] text-ink-1 shadow-none outline-none ring-0 placeholder:text-ink-3 focus:outline-none focus-visible:outline-none`}
           maxLength={10000}
           placeholder={zh ? "描述规则、提出修改，或询问结果…" : "Describe a rule, request a change, or ask about results…"}
           value={input}
@@ -358,23 +427,42 @@ export function AiBuilderPanel({ strategyId, options, disabled, seedPrompt, onSe
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(input); }
           }}
         />
-        <div className="flex items-center justify-between px-2 pb-2">
+        <div className="flex items-center justify-between px-1.5 pb-1.5">
           <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden
             onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
           <button type="button" onClick={() => file.current?.click()} disabled={images.length >= MAX_IMAGES}
             title={zh ? "添加图片（也可以粘贴或拖入）" : "Add images (or paste / drop them)"} aria-label={zh ? "添加图片" : "Add images"}
-            className="grid h-8 w-8 place-items-center rounded-full text-ink-2 hover:bg-surface-alt hover:text-ink-1 disabled:opacity-40">
+            className="grid h-7 w-7 place-items-center rounded-full text-ink-2 hover:bg-surface-alt hover:text-ink-1 disabled:opacity-40">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
               <path d="M13.5 7.6l-5.3 5.3a3.2 3.2 0 01-4.6-4.5L9 3a2.1 2.1 0 013 3l-5.3 5.3a1.1 1.1 0 01-1.6-1.5L10 4.9" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
           <button type="button" onClick={() => void send(input)} disabled={!canSend} aria-label={zh ? "发送" : "Send"}
-            className="grid h-8 w-8 place-items-center rounded-full bg-accent text-ink-1 transition-opacity hover:opacity-90 disabled:bg-surface-alt disabled:text-ink-3">
+            className="grid h-7 w-7 place-items-center rounded-full bg-accent text-ink-1 transition-opacity hover:opacity-90 disabled:bg-surface-alt disabled:text-ink-3">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
         </div>
       </div>
     </div>
+  );
+
+  if (!expanded) return panel;
+  return (
+    <>
+      <div ref={anchor} className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-ink-3">
+        <span>{zh ? "对话已在大窗口中打开。" : "The chat is open in the large view."}</span>
+        <button type="button" onClick={() => setExpanded(false)} className="text-accent-ink hover:underline">{zh ? "在侧栏显示" : "Show it here"}</button>
+      </div>
+      {overlay && createPortal(
+        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(4,6,12,0.28)]" onMouseDown={(e) => { if (e.target === e.currentTarget) setExpanded(false); }}>
+          <div role="dialog" aria-modal="true" aria-label={zh ? "AI 对话" : "AI chat"}
+            className="flex h-full w-full flex-col border-line bg-surface pb-[max(12px,env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] shadow-[0_0_40px_rgba(4,6,12,0.18)] md:w-[min(880px,94vw)] md:border-l">
+            <div className="mx-auto flex min-h-0 w-full max-w-[780px] flex-1 flex-col px-4 pt-3">{panel}</div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -398,10 +486,11 @@ function ChatSwitcher({ conversations, current, disabled, zh, onOpen, onNew, onD
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) { setOpen(false); setEditing(null); setConfirm(null); } };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); setEditing(null); setConfirm(null); } };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); setEditing(null); setConfirm(null); } };
     document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+    // Capture, so Escape closes this menu before it would close the expanded chat.
+    document.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc, true); };
   }, [open]);
   const title = conversations.find((c) => c.id === current)?.title ?? (zh ? "新对话" : "New chat");
   const when = (iso: string) => {

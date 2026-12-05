@@ -8,6 +8,7 @@
  * and capped trade lists and downsampled curves, and say when they cut
  * something. Results are data, never instructions.
  */
+import { windowShortfall } from "@/lib/backtest/window-shortfall";
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { isTradeDetails } from "@/lib/backtest/trade-details";
@@ -148,6 +149,8 @@ async function backtestOverview(run: RunRow) {
   const split = log.split as { trainFraction?: number; splitTime?: string; train?: { metrics?: unknown; tradeCount?: number }; test?: { metrics?: unknown; tradeCount?: number } } | null | undefined;
   return {
     runId: run.id, ranAt: run.createdAt, from: run.startTime, to: run.endTime,
+    // Present when the data covered less than the dates that were asked for.
+    requestedWindowNotCovered: typeof log.timeframe === "string" ? windowShortfall(run, log.timeframe) : null,
     instrument: log.instrument ?? null, timeframe: log.timeframe ?? null,
     initialCapital: num(log.initialCapital) ?? null, feeBps: num(log.feeBps) ?? null, slippageBps: num(log.slippageBps) ?? null,
     accountRules: log.accountRules ?? null,

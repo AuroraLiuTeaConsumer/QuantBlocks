@@ -16,7 +16,7 @@ import { computeMetrics } from "./metrics";
 import type { BacktestMetrics } from "./metrics";
 import { barFundingCost } from "./funding";
 import type { FundingRate } from "../market-data/types";
-import type { TradeDetails, TradeExitKind } from "./trade-details";
+import { exitKindOf, type TradeDetails, type TradeFill } from "./trade-details";
 import { describeTrigger } from "../ai/graph-to-draft";
 
 // Re-export so callers that import BacktestMetrics from here still work.
@@ -206,6 +206,8 @@ function simulate(
 
   let lastOpenReason = "";
   let lastOpenDetails: TradeDetails | undefined;
+  /** Fills of a staged exit whose position is still partly open. */
+  let stagedLegs: Array<{ fill: TradeFill; grossPnl: number; fees: number }> | null = null;
   const describeCache = new Map<string, string | null>();
   const describe = (nodeId?: string) => {
     if (!nodeId || !config.describeTrigger) return undefined;
@@ -283,6 +285,7 @@ function simulate(
       cumulativeFees += entryPrice * evt.qty * (config.feeBps / 10_000);
       const reasonOpen = `open_position(${evt.sourceNodeId})` + (evt.autoLeverage == null ? "" : ` · ${evt.autoLeverage}×`);
       lastOpenReason = reasonOpen;
+      stagedLegs = null;
       const leverage = evt.leverage ?? evt.autoLeverage;
       const notional = entryPrice * evt.qty;
       lastOpenDetails = {
@@ -325,7 +328,25 @@ function simulate(
     const netPnl = round(evt.pnl - entryFee - exitFee);
     const exitTime = new Date(evt.timeSec * 1000).toISOString();
     const reasonClose = mapCloseReason(evt);
-    const exitDetails = (base: TradeDetails | undefined, qty: number, partial: boolean): TradeDetails | undefined => {
+    // A staged exit closes one position in several fills (first target, then
+    // the rest). It stays one trade: legs collect here until the last fill.
+    const legs = [...(stagedLegs ?? []), {
+      fill: { time: exitTime, price: exitPrice, qty: evt.qty, pnl: netPnl, kind: exitKindOf(evt) } satisfies TradeFill,
+      grossPnl: evt.pnl,
+      fees: entryFee + exitFee,
+    }];
+    if (evt.remainingQty) {
+      stagedLegs = legs;
+      debugEvents.push(
+        `[bar ${barIndex}] Partly closed ${evt.side} ${evt.qty} @ ${exitPrice} (${evt.reason}) pnl=${netPnl}, ${evt.remainingQty} left`,
+      );
+      return;
+    }
+    stagedLegs = null;
+    const qty = legs.reduce((sum, l) => sum + l.fill.qty, 0);
+    const avgExitPrice = legs.length === 1 ? exitPrice : legs.reduce((sum, l) => sum + l.fill.price * l.fill.qty, 0) / qty;
+    const pnl = legs.length === 1 ? netPnl : round(legs.reduce((sum, l) => sum + l.fill.pnl, 0));
+    const exitDetails = (base: TradeDetails | undefined): TradeDetails | undefined => {
       if (!base) return undefined;
       const notional = evt.entryPrice * qty;
       return {
@@ -333,29 +354,28 @@ function simulate(
         notional,
         ...(base.leverage != null && { margin: notional / base.leverage }),
         exit: {
-          kind: exitKind(evt),
+          kind: exitKindOf(evt),
           ...(evt.reason === "signal" && evt.sourceNodeId && { nodeId: evt.sourceNodeId, rule: describe(evt.sourceNodeId) }),
         },
         exitSlPrice: evt.slPrice ?? null,
         exitTpPrice: evt.tpPrice ?? null,
-        fees: round(entryFee + exitFee),
-        grossPnl: evt.pnl,
-        ...((partial || base.partial) && { partial: true }),
+        fees: round(legs.reduce((sum, l) => sum + l.fees, 0)),
+        grossPnl: legs.reduce((sum, l) => sum + l.grossPnl, 0),
+        ...(legs.length > 1 && { partial: true, fills: legs.map((l) => l.fill) }),
       };
     };
 
     const openIdx = trades.findLastIndex((t) => t.exitPrice === null);
     if (openIdx >= 0) {
       const opened = trades[openIdx];
-      if (evt.remainingQty) trades.push({ ...opened, qty: evt.remainingQty, ...(opened.details && { details: { ...opened.details, partial: true } }) });
       trades[openIdx] = {
         ...opened,
-        qty: evt.qty,
+        qty,
         exitTime,
-        exitPrice,
-        pnl: netPnl,
+        exitPrice: avgExitPrice,
+        pnl,
         reasonClose,
-        details: exitDetails(opened.details, evt.qty, !!evt.remainingQty),
+        details: exitDetails(opened.details),
       };
     } else {
       trades.push({
@@ -363,21 +383,19 @@ function simulate(
         entryTime: new Date(evt.entryTimeSec * 1000).toISOString(),
         entryPrice: evt.entryPrice,
         exitTime,
-        exitPrice,
-        qty: evt.qty,
-        pnl: netPnl,
+        exitPrice: avgExitPrice,
+        qty,
+        pnl,
         reasonOpen: lastOpenReason || `open_position`,
         reasonClose,
-        details: exitDetails(lastOpenDetails, evt.qty, false),
+        details: exitDetails(lastOpenDetails),
       });
     }
     debugEvents.push(
       `[bar ${barIndex}] Closed ${evt.side} @ ${exitPrice} (${evt.reason}) pnl=${netPnl}`,
     );
-    if (!evt.remainingQty) {
-      lastOpenReason = "";
-      lastOpenDetails = undefined;
-    }
+    lastOpenReason = "";
+    lastOpenDetails = undefined;
   }
 }
 
@@ -412,13 +430,6 @@ function mapCloseReason(evt: Extract<TradeEvent, { kind: "CLOSED" }>): string {
     default:
       return evt.reason;
   }
-}
-
-function exitKind(evt: Extract<TradeEvent, { kind: "CLOSED" }>): TradeExitKind {
-  if (evt.reason === "stopLoss") return evt.sourceNodeId === "entry-equity-stop" ? "equityStop" : "stopLoss";
-  if (evt.reason === "signal" && evt.sourceNodeId === "account-flatten") return "accountFlatten";
-  if (evt.reason === "signal" && evt.sourceNodeId === "account-halt") return "accountHalt";
-  return evt.reason;
 }
 
 function round(n: number): number {

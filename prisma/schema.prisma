@@ -137,6 +137,10 @@ model PaperTrade {
   exitTime   DateTime?
   exitPrice  Float?
   pnl        Float        @default(0)
+  /// Fills of a staged exit (TradeFill[]), oldest first. While the position is
+  /// partly open they hold the closed legs; once closed, qty, exitPrice and pnl
+  /// are their total, average and sum. Null for single-fill trades.
+  fills      Json?
   createdAt  DateTime     @default(now())
 
   @@index([sessionId, entryTime])

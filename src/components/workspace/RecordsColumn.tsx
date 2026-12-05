@@ -8,7 +8,7 @@ import type { TradeLocation } from "./HistoryChart";
 import { LiveFillRows } from "./LiveFillRows";
 import { TabBar, EmptyState, Chevron } from "./ui";
 import { fmtCompactTime, fmtPrice, fmtUsd, fmtInt, fmtNum, fmtPct, isNum } from "./format";
-import { EXIT_KIND_LABEL, isTradeDetails, type TradeDetails } from "@/lib/backtest/trade-details";
+import { EXIT_KIND_LABEL, isTradeDetails, type TradeDetails, type TradeFill } from "@/lib/backtest/trade-details";
 
 export type RecordsTab = "backtest" | "paper" | "live";
 
@@ -20,6 +20,8 @@ export function tradeKey(t: { id?: string; exitTime: string | null }, index: num
 type Row = {
   key: string; side: string; entryTime: string; entryPrice: number; time: string; price: number | null; pnl: number; qty: number;
   reasonOpen?: unknown; reasonClose?: unknown; details?: TradeDetails;
+  /** Staged-exit fills of a paper trade (backtest trades carry them in details). */
+  fills?: TradeFill[] | null;
 };
 type Filter = "all" | "wins" | "losses";
 
@@ -59,6 +61,8 @@ export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocati
   };
   const exitKind = d ? tr(EXIT_KIND_LABEL[d.exit.kind]) : tr(legacyReason(row.reasonClose) ?? "—");
   const ret = d?.margin ? (row.pnl / d.margin) * 100 : null;
+  const staged = d?.fills ?? row.fills;
+  const fills = staged && staged.length > 1 ? staged : null;
   const movedStop = d && d.exitSlPrice != null && d.slPrice != null && Math.abs(d.exitSlPrice - d.slPrice) > 1e-9;
   return (
     <div className="relative flex flex-col border-b border-line-hair bg-surface-alt px-2.5 pb-2 pt-1.5 text-[12px]" onClick={(e) => e.stopPropagation()}>
@@ -74,8 +78,25 @@ export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocati
         <div className="mt-0.5 text-ink-1">{ruleText(d?.entry.rule ?? legacyReason(row.reasonOpen) ?? "Rule not recorded for this run")}</div>
       </div>
       <div className="mb-1 rounded-md border border-line-hair bg-surface px-2 py-1.5">
-        <div className="text-[11px] uppercase tracking-[0.04em] text-ink-3">{tr("Exit")} · {fmtCompactTime(row.time)} @ {fmtPrice(row.price)}</div>
+        <div className="text-[11px] uppercase tracking-[0.04em] text-ink-3">
+          {tr("Exit")} · {fmtCompactTime(row.time)} @ {fmtPrice(row.price)}{fills ? <> {tr("avg")}</> : null}
+        </div>
         <div className="mt-0.5 text-ink-1">{exitKind}{d?.exit.rule ? <span className="text-ink-2"> · {ruleText(d.exit.rule)}</span> : null}</div>
+        {fills && (
+          <div className="mt-1 flex flex-col gap-0.5 border-t border-line-hair pt-1">
+            {fills.map((f, i) => (
+              <div key={i} className="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-2 text-[11.5px]">
+                <button type="button" className="text-accent-ink" onClick={() => locate({ time: f.time, price: f.price, side: row.side, label: "Exit" })}>
+                  {tr("Fill")} {i + 1}
+                </button>
+                <span className="min-w-0 truncate text-ink-2">
+                  {tr(EXIT_KIND_LABEL[f.kind])} · {fmtCompactTime(f.time)} · {fmtNum(f.qty, 4)} @ {fmtPrice(f.price)}
+                </span>
+                <span style={{ color: f.pnl >= 0 ? "var(--green)" : "var(--red)" }}>{fmtUsd(f.pnl, 2, true)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <Detail label={tr("Size")}>{fmtNum(row.qty, 4)}{d ? <span className="text-ink-3"> · {fmtUsd(d.notional, 0)}</span> : null}</Detail>
       <Detail label={tr("Leverage")}>
@@ -91,7 +112,7 @@ export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocati
         {fmtUsd(row.pnl, 2, true)}{ret != null && <span className="text-ink-3"> · {fmtPct(ret, 2)} {tr("on margin")}</span>}
       </Detail>
       {d && <Detail label={tr("Gross / fees")}>{fmtUsd(d.grossPnl, 2, true)} <span className="text-ink-3">/ −{fmtUsd(d.fees, 2)}</span></Detail>}
-      {d?.partial && <div className="pt-1 text-[11.5px] text-ink-3">{tr("Part of a staged exit: the position closed in more than one fill.")}</div>}
+      {d?.partial && !fills && <div className="pt-1 text-[11.5px] text-ink-3">{tr("Part of a staged exit. Run the backtest again to show the position as one trade.")}</div>}
       {!d && <div className="pt-1 text-[11.5px] text-ink-3">{tr("Run the backtest again to record rules, leverage and stop levels for each trade.")}</div>}
     </div>
   );
@@ -180,7 +201,7 @@ export function RecordsColumn({
       paper.closedTrades
         .slice()
         .sort((a, b) => new Date(b.exitTime!).getTime() - new Date(a.exitTime!).getTime())
-        .map((t) => ({ key: t.id, side:t.side, entryTime:t.entryTime,entryPrice:t.entryPrice,time:t.exitTime!, price: t.exitPrice, pnl: t.pnl, qty: t.qty })),
+        .map((t) => ({ key: t.id, side:t.side, entryTime:t.entryTime,entryPrice:t.entryPrice,time:t.exitTime!, price: t.exitPrice, pnl: t.pnl, qty: t.qty, fills: t.fills })),
     [paper.closedTrades],
   );
 

@@ -2,6 +2,7 @@
 
 import { IndicatorLegend } from "./IndicatorLegend";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
+import { isTradeDetails } from "@/lib/backtest/trade-details";
 import {
   useCallback,
   useEffect,
@@ -51,6 +52,10 @@ export type ChartTrade = {
   exitPrice: number | null;
   qty?: number;
   pnl?: number;
+  /** Backtest trade detail; a staged exit carries one fill per target. */
+  details?: unknown;
+  /** Paper trade fills of a staged exit. */
+  fills?: Array<{ time: string; pnl: number }> | null;
 };
 
 export type ChartMarker = {
@@ -192,13 +197,16 @@ export function buildMarkers(trades: ChartTrade[], bars: BarItem[], intervalSeco
         shape: "arrowUp" as const,
       });
     }
-    if (t.exitTime) {
-      const exitTs = candleTime(t.exitTime);
+    // A staged exit gets a marker at each fill; other trades at their exit.
+    const staged = (isTradeDetails(t.details) ? t.details.fills : t.fills) ?? [];
+    const fills = staged.length ? staged : t.exitTime ? [{ time: t.exitTime, pnl: t.pnl }] : [];
+    for (const fill of fills) {
+      const exitTs = candleTime(fill.time);
       if (exitTs != null) {
         markers.push({
           time: exitTs as Time,
           position: "aboveBar" as const,
-          color: t.pnl == null ? "#697270" : t.pnl >= 0 ? "#199670" : "#d75c75",
+          color: fill.pnl == null ? "#697270" : fill.pnl >= 0 ? "#199670" : "#d75c75",
           shape: "arrowDown" as const,
         });
       }

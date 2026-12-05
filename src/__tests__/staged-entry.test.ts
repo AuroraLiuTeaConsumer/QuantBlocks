@@ -56,9 +56,12 @@ for (const side of ["long", "short"] as const) {
       slippageBps: 0,
       feeBps: 0,
     }).trades;
-    expect(trades.map((t) => [t.side, t.qty, t.exitPrice, t.pnl])).toEqual([
-      [side, 2, 100 + 5 * dir, 10],
-      [side, 2, 100 + 10 * dir, 20],
+    // One position, two target fills: one trade at the average exit.
+    expect(trades.map((t) => [t.side, t.qty, t.exitPrice, t.pnl])).toEqual([[side, 4, 100 + 7.5 * dir, 30]]);
+    const fills = trades[0].details?.fills ?? [];
+    expect(fills.map((f) => [f.qty, f.price, f.pnl])).toEqual([
+      [2, 100 + 5 * dir, 10],
+      [2, 100 + 10 * dir, 20],
     ]);
     const exits: number[] = [];
     let state = createInitialState(10000);
@@ -72,7 +75,7 @@ for (const side of ["long", "short"] as const) {
       exits.push(...r.events.flatMap((e) => (e.kind === "CLOSED" ? [e.exitPrice] : [])));
       if (i === 2) expect([state.position?.slPrice, state.position?.qty]).toEqual([100, 2]);
     }
-    expect(exits).toEqual(trades.map((t) => t.exitPrice));
+    expect(exits).toEqual(fills.map((f) => f.price));
     const fill = actions[0][0];
     const bar = { timeSec: 0, open: 100, high: 100, low: 100, close: 100 };
     const pending = stepSignals(bar, createInitialState(10000), [fill]).state;

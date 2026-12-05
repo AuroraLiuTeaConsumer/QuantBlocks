@@ -157,6 +157,11 @@ export interface PerformanceAccumulator {
   losingTrades: number;
   grossProfit: number;
   grossLoss: number;
+  /**
+   * P&L already realized by earlier fills of a staged exit whose position is
+   * still partly open. Added to the last fill so the position counts once.
+   */
+  openPositionPnl?: number;
 }
 
 export interface PositionState {

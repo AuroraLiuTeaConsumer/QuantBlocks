@@ -7,6 +7,7 @@ import { forceClose } from "@/lib/strategy/engine";
 import type { EngineState, Bar } from "@/lib/strategy/engine";
 import type { Prisma } from "@prisma/client";
 import { recordPaperBar } from "@/lib/paper/metrics";
+import { applyLegsToOpenTrade, closeLeg } from "@/lib/paper/staged-fills";
 
 export async function POST(
   _req: NextRequest,
@@ -90,16 +91,10 @@ export async function POST(
       // Update the existing open PaperTrade record with exit data.
       // forceClose always closes a position that was opened in a previous poll,
       // so the open record already exists in DB (exitTime IS NULL). We update it
-      // in place rather than creating a duplicate closed record.
+      // in place rather than creating a duplicate closed record. After a staged
+      // exit's first fill the row already holds that fill and closes as one trade.
       if (event && event.kind === "CLOSED") {
-        await tx.paperTrade.updateMany({
-          where: { sessionId, exitTime: null },
-          data: {
-            exitTime: new Date(event.timeSec * 1000),
-            exitPrice: event.exitPrice,
-            pnl: event.pnl,
-          },
-        });
+        await applyLegsToOpenTrade(tx, sessionId, [closeLeg(event)]);
       }
     }
 

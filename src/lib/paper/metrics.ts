@@ -12,7 +12,12 @@ export function recordPaperBar(
   previousEquity: number,
   equity: number,
   close: number,
-  closedTradePnls: number[],
+  /**
+   * This bar's closes: a P&L, or a close event. An event with remainingQty is
+   * an earlier fill of a staged exit; the position counts as one trade when
+   * its last fill closes it.
+   */
+  closes: Array<number | { pnl: number; remainingQty?: number }>,
 ): PerformanceAccumulator {
   const next: PerformanceAccumulator = current
     ? {
@@ -54,7 +59,13 @@ export function recordPaperBar(
   next.firstClose ??= close;
   next.lastClose = close;
 
-  for (const pnl of closedTradePnls) {
+  for (const close of closes) {
+    if (typeof close === "object" && close.remainingQty) {
+      next.openPositionPnl = (next.openPositionPnl ?? 0) + close.pnl;
+      continue;
+    }
+    const pnl = (typeof close === "number" ? close : close.pnl) + (next.openPositionPnl ?? 0);
+    next.openPositionPnl = undefined;
     next.closedTrades += 1;
     if (pnl > 0) {
       next.winningTrades += 1;

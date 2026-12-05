@@ -1,0 +1,1 @@
+ALTER TABLE "PaperTrade" ADD COLUMN "fills" JSONB;

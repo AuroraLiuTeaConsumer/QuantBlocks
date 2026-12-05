@@ -6,6 +6,8 @@
  * reasonOpen / reasonClose strings for them.
  */
 
+import type { TradeEvent } from "@/lib/strategy/engine/types";
+
 export type TradeExitKind =
   | "signal"
   | "stopLoss"
@@ -49,8 +51,23 @@ export type TradeDetails = {
   fees: number;
   /** P&L before fees. Net P&L is the trade's pnl field. */
   grossPnl: number;
-  /** Part of a staged exit: the position was closed in more than one fill. */
+  /** The position closed in more than one fill (staged exit). */
   partial?: boolean;
+  /**
+   * Each fill of a staged exit, in order. The trade's qty is their sum, its
+   * exit price their quantity-weighted average and its P&L their total.
+   * Runs recorded before fills existed stored each fill as its own trade.
+   */
+  fills?: TradeFill[];
+};
+
+export type TradeFill = {
+  time: string;
+  price: number;
+  qty: number;
+  /** Net of this fill's share of entry fees and its exit fee. */
+  pnl: number;
+  kind: TradeExitKind;
 };
 
 export const EXIT_KIND_LABEL: Record<TradeExitKind, string> = {
@@ -66,4 +83,12 @@ export const EXIT_KIND_LABEL: Record<TradeExitKind, string> = {
 
 export function isTradeDetails(value: unknown): value is TradeDetails {
   return !!value && typeof value === "object" && (value as { v?: unknown }).v === 1;
+}
+
+/** What closed a position (or one fill of a staged exit). */
+export function exitKindOf(evt: Extract<TradeEvent, { kind: "CLOSED" }>): TradeExitKind {
+  if (evt.reason === "stopLoss") return evt.sourceNodeId === "entry-equity-stop" ? "equityStop" : "stopLoss";
+  if (evt.reason === "signal" && evt.sourceNodeId === "account-flatten") return "accountFlatten";
+  if (evt.reason === "signal" && evt.sourceNodeId === "account-halt") return "accountHalt";
+  return evt.reason;
 }

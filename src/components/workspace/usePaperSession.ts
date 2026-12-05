@@ -7,6 +7,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import type { TradeFill } from "@/lib/backtest/trade-details";
 import type {
   MultiPaneChartHandle,
   ChartMarker,
@@ -88,6 +89,8 @@ export type PaperTrade = {
   exitTime: string | null;
   exitPrice: number | null;
   pnl: number;
+  /** Fills of a staged exit; exitPrice is their average once closed. */
+  fills?: TradeFill[] | null;
 };
 
 /** Parse JSON from a fetch Response without throwing on empty/non-JSON bodies. */
@@ -380,13 +383,17 @@ export function usePaperSession({
           color: isLong ? "#199670" : "#d75c75",
         });
       }
-      // Exit marker — added separately so a trade first seen as open
-      // gets its exit marker on the next poll when exitTime is populated
-      if (t.exitTime && !seenExitIdsRef.current.has(t.id)) {
-        seenExitIdsRef.current.add(t.id);
+      // Exit markers — added separately so a trade first seen as open gets
+      // them as its fills arrive. A staged exit has one per fill, and its
+      // earlier fills show while the rest of the position is still open.
+      const exits = t.fills?.length ? t.fills.map((f) => f.time) : t.exitTime ? [t.exitTime] : [];
+      for (const time of exits) {
+        const key = `${t.id}@${time}`;
+        if (seenExitIdsRef.current.has(key)) continue;
+        seenExitIdsRef.current.add(key);
         changed = true;
         allMarkersRef.current.push({
-          time: toUTCSec(t.exitTime),
+          time: toUTCSec(time),
           position: isLong ? "aboveBar" : "belowBar",
           shape: isLong ? "arrowDown" : "arrowUp",
           color: "#697270",

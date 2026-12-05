@@ -82,13 +82,47 @@ it("rolls back the cursor if closing the previously persisted trade fails", asyn
   expect(mocks.closeTrade).toHaveBeenLastCalledWith({ where: { id: "existing" }, data: { qty: 1, exitTime: bar.openTime, exitPrice: 95, pnl: -5 } });
 });
 
-it("splits an existing paper trade and persists the breakeven exit of the remainder", async () => {
+it("closes an existing paper trade once when a staged exit fills both legs in one bar", async () => {
   saved.engineState.position = { side: "long", qty: 4, entryPrice: 100, entryTimeSec: 0,
     slPrice:90, tpPrice:105, stagedExit:{stop:90, first:105, final:120, firstFraction:0.5, moveToBreakeven:true} };
   saved.engineState.pendingActions = [];
-  mocks.findTrade.mockResolvedValue({ id: "existing" });
+  mocks.findTrade.mockResolvedValue({ id: "existing", fills: null });
   expect((await advanceSession("session", [{...bar,open:103,high:109,low:99}])).kind).toBe("advanced");
   expect(saved.engineState.position).toBeNull();
-  expect(mocks.createTrades.mock.calls[0][0].data).toEqual([expect.objectContaining({qty:2,entryPrice:100,exitPrice:105,pnl:10})]);
-  expect(mocks.closeTrade).toHaveBeenCalledWith({where:{id:"existing"},data:{qty:2,exitTime:bar.openTime,exitPrice:100,pnl:0}});
+  expect(mocks.createTrades).not.toHaveBeenCalled();
+  const t = bar.openTime.toISOString();
+  expect(mocks.closeTrade).toHaveBeenCalledOnce();
+  expect(mocks.closeTrade).toHaveBeenCalledWith({ where: { id: "existing" }, data: {
+    qty: 4, exitTime: bar.openTime, exitPrice: 102.5, pnl: 10,
+    fills: [
+      { time: t, price: 105, qty: 2, pnl: 10, kind: "takeProfit" },
+      { time: t, price: 100, qty: 2, pnl: 0, kind: "stopLoss" },
+    ],
+  } });
+  expect(saved.engineState.performance).toMatchObject({ closedTrades: 1, winningTrades: 1 });
+});
+
+it("keeps a staged exit as one trade when its fills land in different polls", async () => {
+  saved.engineState.position = { side: "long", qty: 4, entryPrice: 100, entryTimeSec: 0,
+    slPrice:90, tpPrice:105, stagedExit:{stop:90, first:105, final:120, firstFraction:0.5, moveToBreakeven:true} };
+  saved.engineState.pendingActions = [];
+  mocks.findTrade.mockResolvedValue({ id: "existing", fills: null });
+  // First target only: the row stays open and keeps the fill.
+  expect((await advanceSession("session", [{...bar,open:102,high:106,low:101,close:104}])).kind).toBe("advanced");
+  expect(saved.engineState.position?.qty).toBe(2);
+  const first = { time: bar.openTime.toISOString(), price: 105, qty: 2, pnl: 10, kind: "takeProfit" };
+  expect(mocks.closeTrade).toHaveBeenLastCalledWith({ where: { id: "existing" }, data: { fills: [first] } });
+  expect(saved.engineState.performance).toMatchObject({ closedTrades: 0, openPositionPnl: 10 });
+
+  // Final target next poll: one closed trade with both fills.
+  mocks.findTrade.mockResolvedValue({ id: "existing", fills: [first] });
+  const next = { ...bar, openTime: new Date(2000), open: 115, high: 121, low: 114, close: 119 };
+  expect((await advanceSession("session", [next])).kind).toBe("advanced");
+  expect(saved.engineState.position).toBeNull();
+  expect(mocks.closeTrade).toHaveBeenLastCalledWith({ where: { id: "existing" }, data: {
+    qty: 4, exitTime: next.openTime, exitPrice: 112.5, pnl: 50,
+    fills: [first, { time: next.openTime.toISOString(), price: 120, qty: 2, pnl: 40, kind: "takeProfit" }],
+  } });
+  expect(mocks.createTrades).not.toHaveBeenCalled();
+  expect(saved.engineState.performance).toMatchObject({ closedTrades: 1, winningTrades: 1, grossProfit: 50 });
 });

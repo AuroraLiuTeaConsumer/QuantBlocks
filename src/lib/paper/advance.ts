@@ -31,6 +31,8 @@ const PYTHON_PAPER_TIMEOUT_MS = 10_000;
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import type { Prisma } from "@prisma/client";
 import { recordPaperBar } from "./metrics";
+import { applyLegsToOpenTrade, closeLeg, finishTrade, type CloseLeg } from "./staged-fills";
+import type { TradeFill } from "@/lib/backtest/trade-details";
 
 export type LastBar = {
   time: number;
@@ -79,27 +81,25 @@ type TradeData = {
   exitTime: Date | null;
   exitPrice: number | null;
   pnl: number;
+  /** Closed legs of a staged exit (see staged-fills.ts). */
+  fills?: TradeFill[] | null;
 };
 
 async function persistTrades(
   tx: Prisma.TransactionClient,
   sessionId: string,
   tradesToCreate: TradeData[],
-  prevPollCloses: Array<{ qty: number; exitTime?: Date; exitPrice?: number; pnl?: number }>,
+  prevPollLegs: CloseLeg[],
 ): Promise<void> {
-  if (prevPollCloses.length > 0) {
-    const open = await tx.paperTrade.findFirst({
-      where: { sessionId, exitTime: null },
-      select: { id: true },
-    });
-    if (!open) throw new Error(`Missing open trade for paper session ${sessionId}`);
-    await tx.paperTrade.update({
-      where: { id: open.id },
-      data: prevPollCloses[prevPollCloses.length - 1],
-    });
+  // Closes of a position opened in an earlier poll go to its open row first,
+  // before this poll's new rows exist.
+  if (!(await applyLegsToOpenTrade(tx, sessionId, prevPollLegs))) {
+    throw new Error(`Missing open trade for paper session ${sessionId}`);
   }
   if (tradesToCreate.length > 0) {
-    await tx.paperTrade.createMany({ data: tradesToCreate });
+    await tx.paperTrade.createMany({
+      data: tradesToCreate.map(({ fills, ...t }) => ({ ...t, ...(fills && { fills: fills as unknown as Prisma.InputJsonValue }) })),
+    });
   }
 }
 
@@ -251,7 +251,7 @@ export async function advanceSession(
 
     const accountRules=accountRulesSchema.parse(session.strategy.accountRules??{});
     const tradesToCreate: TradeData[] = [];
-    const prevPollCloses: Array<{ qty: number; exitTime?: Date; exitPrice?: number; pnl?: number }> = [];
+    const prevPollLegs: CloseLeg[] = [];
     const processedBars: LastBar[] = [];
     let lastPrice = session.lastPrice;
     let lastBar: LastBar | null = null;
@@ -279,9 +279,7 @@ export async function advanceSession(
         previousEquity,
         engineState.equity,
         bar.close,
-        result.events
-          .filter((event) => event.kind === "CLOSED")
-          .map((event) => event.pnl),
+        result.events.flatMap((event) => (event.kind === "CLOSED" ? [event] : [])),
       );
       lastPrice = bar.close;
 
@@ -330,27 +328,15 @@ export async function advanceSession(
             pnl: 0,
           });
         } else if (evt.kind === "CLOSED") {
+          const leg = closeLeg(evt);
           const openIdx = tradesToCreate.findLastIndex((t) => t.exitTime === null);
-          if (evt.remainingQty) {
-            tradesToCreate.push({ sessionId, side: evt.side, qty: evt.qty,
-              entryTime: new Date(evt.entryTimeSec * 1000), entryPrice: evt.entryPrice,
-              exitTime: new Date(evt.timeSec * 1000), exitPrice: evt.exitPrice, pnl: evt.pnl });
-            if (openIdx >= 0) tradesToCreate[openIdx].qty = evt.remainingQty;
-            else prevPollCloses.push({ qty: evt.remainingQty });
-          } else if (openIdx >= 0) {
-            tradesToCreate[openIdx] = {
-              ...tradesToCreate[openIdx],
-              exitTime: new Date(evt.timeSec * 1000),
-              exitPrice: evt.exitPrice,
-              pnl: evt.pnl,
-            };
+          if (openIdx < 0) {
+            prevPollLegs.push(leg);
+          } else if (!leg.final) {
+            tradesToCreate[openIdx].fills = [...(tradesToCreate[openIdx].fills ?? []), leg.fill];
           } else {
-            prevPollCloses.push({
-              qty: evt.qty,
-              exitTime: new Date(evt.timeSec * 1000),
-              exitPrice: evt.exitPrice,
-              pnl: evt.pnl,
-            });
+            const opened = tradesToCreate[openIdx];
+            tradesToCreate[openIdx] = { ...opened, ...finishTrade(opened.fills ?? [], leg.fill) };
           }
         }
       }
@@ -390,7 +376,7 @@ export async function advanceSession(
         data: { ...updates, updatedAt: now },
       });
       if (updatedCount.count === 0) return false;
-      await persistTrades(tx, sessionId, tradesToCreate, prevPollCloses);
+      await persistTrades(tx, sessionId, tradesToCreate, prevPollLegs);
       return true;
     });
     if (!committed) continue;

@@ -11,9 +11,10 @@ import { indicatorDefinition } from "@/lib/indicators/custom-node";
 import type { IndicatorNodeConfig, IndicatorParameterSchema } from "@/lib/indicators/types";
 import { NodeDataSchemas, type NodeType, type StrategyGraph, type StrategyNode } from "@/lib/strategy/graphTypes";
 import { changedSinceRun, type IndicatorSnapshot } from "@/lib/backtest/indicator-snapshot";
+import { MyIndicatorRow, useMyIndicators } from "./MyIndicators";
 
 type Tr = ReturnType<typeof useUITranslation>;
-type Section = "library" | "chart" | "strategy";
+type Section = "library" | "mine" | "chart" | "strategy";
 type Params = Record<string, number | string>;
 
 const iconBtn = "grid h-7 w-7 shrink-0 place-items-center rounded text-ink-3 hover:text-ink-1";
@@ -103,6 +104,7 @@ export function IndicatorsDialog({
   const catalog = useMemo(() => displayCatalog(), []);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const mine = useMyIndicators(open, tr);
 
   // Reset only when the dialog opens, not on every parent render.
   useEffect(() => {
@@ -125,8 +127,9 @@ export function IndicatorsDialog({
   });
   const chartRows = displays.filter((d) => match(displayName(d), tr(catalogEntry(d.id)?.name ?? d.id)));
   const libraryRows = catalog.filter((e) => match(e.name, tr(e.name), e.description, e.category));
+  const mineRows = (mine.list ?? []).filter((d) => match(d.name, d.id));
   // While searching, every group with a match shows; otherwise the chosen one.
-  const hits: Record<Section, number> = { chart: chartRows.length, strategy: strategyRows.length, library: libraryRows.length };
+  const hits: Record<Section, number> = { chart: chartRows.length, strategy: strategyRows.length, library: libraryRows.length, mine: mineRows.length };
   const show = (s: Section) => (q ? hits[s] > 0 : section === s);
 
   const add = (entry: CatalogEntry) => {
@@ -145,6 +148,7 @@ export function IndicatorsDialog({
 
   const nav: Array<{ id: Section; label: string; count: number }> = [
     { id: "library", label: "Library", count: catalog.length },
+    { id: "mine", label: "My indicators", count: mine.list?.length ?? 0 },
     { id: "chart", label: "On chart", count: displays.length },
     ...(onToggleStrategy ? [{ id: "strategy" as Section, label: "This strategy", count: strategyGroups.length }] : []),
   ];
@@ -205,6 +209,26 @@ export function IndicatorsDialog({
                     </button>
                   );
                 })}
+              </section>
+            )}
+
+            {show("mine") && (
+              <section>
+                <h3 className={header}>{tr("My indicators")}</h3>
+                {!q && <p className="px-5 pb-1 text-[12.5px] text-ink-3">{tr("Custom indicators you saved. Strategies keep their own copy, so deleting one here never changes a strategy or its backtests.")}</p>}
+                {mine.notice && (
+                  <div role="status" className="flex items-center gap-2 px-5 py-1.5 text-[12.5px] text-ink-2">
+                    <span className="min-w-0 truncate">{mine.notice.text}</span>
+                    {mine.notice.undo && <button type="button" className="shrink-0 text-accent-ink hover:underline" onClick={() => void mine.notice?.undo?.()}>{tr("Undo")}</button>}
+                  </div>
+                )}
+                {mine.error && <div role="alert" className="px-5 py-1 text-[12.5px] text-loss">{tr(mine.error)}</div>}
+                {mine.list === null ? <Empty>{tr("Loading…")}</Empty>
+                  : mineRows.length === 0 ? (
+                    <Empty>{q ? tr("No indicator matches “{q}”.", { q: query }) : tr("No custom indicators yet.")}{" "}
+                      {create && !q && <button type="button" onClick={create} className="text-accent-ink hover:underline">{tr("Create indicator")}</button>}
+                    </Empty>
+                  ) : mineRows.map((d) => <MyIndicatorRow key={d.id} def={d} store={mine} tr={tr} />)}
               </section>
             )}
 
@@ -284,7 +308,7 @@ export function IndicatorsDialog({
               </section>
             )}
 
-            {q && !hits.chart && !hits.library && !hits.strategy && <Empty>{tr("No indicator matches “{q}”.", { q: query })}</Empty>}
+            {q && !hits.chart && !hits.library && !hits.strategy && !hits.mine && <Empty>{tr("No indicator matches “{q}”.", { q: query })}</Empty>}
           </div>
         </div>
       </div>

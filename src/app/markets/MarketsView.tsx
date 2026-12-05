@@ -123,7 +123,7 @@ export function MarketsView({ coverage }: { coverage: ReactNode }) {
       </div>
 
       <div role="tablist" aria-label={tr("Markets view")} className="flex gap-5 border-b border-line">
-        {([["watch", "Watchlist", `${rows.length}`], ["options", "Options", ""], ["coverage", "Data coverage", gaps ? `${gaps.toLocaleString("en-US")} delayed` : ""]] as const).map(([id, label, n]) => (
+        {([["watch", "Watchlist", `${rows.length}`], ["options", "Options", ""], ["coverage", "Data coverage", gaps ? tr("{n} delayed", { n: gaps.toLocaleString("en-US") }) : ""]] as const).map(([id, label, n]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="hl-tab pb-2.5 pt-2">
             {tr(label)} <span className="text-[11px] text-ink-3">{n}</span>
           </button>

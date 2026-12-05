@@ -9,7 +9,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { ChainRow, ChainSide, OptionUnderlying } from "@/lib/market-data/binance-options";
 import type { OptionCandle } from "./OptionChart";
 
@@ -42,20 +42,21 @@ const fixed = (v: number | null | undefined, d: number) => (v == null ? "—" : 
 /** Greeks span many magnitudes (BTC theta −800, DOGE theta −0.0004): keep 3 significant digits. */
 const greek = (v: number | null | undefined) => (v == null ? "—" : v === 0 ? "0" : Math.abs(v) >= 100 ? v.toFixed(1) : Number(v.toPrecision(3)).toString());
 const compact = (v: number | null | undefined) => (v == null ? "—" : v >= 1000 ? `${(v / 1000).toFixed(1)}K` : v.toFixed(v >= 10 ? 0 : 2));
-function untilExpiry(ms: number, now: number) {
+function untilExpiry(ms: number, now: number, tr: ReturnType<typeof useUITranslation>) {
   const h = (ms - now) / 3_600_000;
-  if (h <= 0) return "expired";
-  if (h < 24) return `${Math.max(1, Math.round(h))}h`;
-  return `${Math.round(h / 24)}d`;
+  if (h <= 0) return tr("expired");
+  if (h < 24) return tr("{n}h", { n: Math.max(1, Math.round(h)) });
+  return tr("{n}d", { n: Math.round(h / 24) });
 }
-function expiryLabel(ms: number) {
-  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+function expiryLabel(ms: number, lang: string) {
+  return new Date(ms).toLocaleDateString(lang, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 function hm(iso: string) {
   return new Date(iso).toISOString().slice(5, 16).replace("T", " ");
 }
 
 export function OptionsView() {
+  const { lang } = useLang();
   const tr = useUITranslation();
   const [underlying, setUnderlying] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<number | null>(null);
@@ -114,7 +115,7 @@ export function OptionsView() {
   const recordNote = !record ? null
     : !record.available ? { tone: "warn", text: tr("Option history is not being recorded: the options tables are missing (run npm run setup:timescale).") }
     : !record.recordingSince ? { tone: "warn", text: tr("Option history is not being recorded yet. Start npm run options:record — Binance deletes an option's data when it expires.") }
-    : record.lastRunError ? { tone: "warn", text: tr("Recording since {since} UTC · last pass had errors: {err}", { since: hm(record.recordingSince), err: record.lastRunError }) }
+    : record.lastRunError ? { tone: "warn", text: tr("Recording since {since} UTC · last pass had errors: {err}", { since: hm(record.recordingSince), err: tr(record.lastRunError) }) }
     : { tone: "ok", text: tr("Recording since {since} UTC{last}", { since: hm(record.recordingSince), last: record.lastRunAt ? ` · ${tr("last pass")} ${hm(record.lastRunAt)}` : "" }) };
 
   const side = (s: ChainSide | null, kind: "call" | "put", itm: boolean) => {
@@ -163,7 +164,7 @@ export function OptionsView() {
           <button key={e.expiry} type="button" aria-pressed={chain?.expiry === e.expiry}
             onClick={() => { setExpiry(e.expiry); setSelected(null); }}
             className={`flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] ${chain?.expiry === e.expiry ? "border-[var(--accent-line)] text-ink-1" : "border-line-hair text-ink-2"}`}>
-            {expiryLabel(e.expiry)} <span className="text-[11px] text-ink-3">{untilExpiry(e.expiry, now)}</span>
+            {expiryLabel(e.expiry, lang)} <span className="text-[11px] text-ink-3">{untilExpiry(e.expiry, now, tr)}</span>
           </button>
         ))}
       </div>
@@ -172,7 +173,7 @@ export function OptionsView() {
         {tr("Binance European options, USDT-settled. Prices are Binance's mark (model) price per contract. Browse only: strategies, backtests, paper and live trading support perpetual futures, not options.")}
       </p>
 
-      {error && <p role="alert" className="rounded-lg bg-surface p-3 text-[12.5px] text-loss">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-surface p-3 text-[12.5px] text-loss">{tr(error)}</p>}
       {!data && !error && <p className="rounded-lg bg-surface p-8 text-center text-[12.5px] text-ink-3">{tr("Loading Binance options…")}</p>}
 
       {data && (
@@ -274,12 +275,12 @@ function ContractPanel({ symbol, now }: { symbol: string | null; now: number }) 
               <div className="text-[14px] text-ink-1">{symbol}</div>
               {c && (
                 <div className="text-[11.5px] text-ink-3">
-                  {c.base} {c.side === "CALL" ? tr("call") : tr("put")} · {tr("strike")} {c.strike.toLocaleString("en-US")} · {tr("expires")} {new Date(c.expiry).toISOString().slice(0, 16).replace("T", " ")} UTC ({untilExpiry(c.expiry, now)})
+                  {c.base} {c.side === "CALL" ? tr("call") : tr("put")} · {tr("strike")} {c.strike.toLocaleString("en-US")} · {tr("expires")} {new Date(c.expiry).toISOString().slice(0, 16).replace("T", " ")} UTC ({untilExpiry(c.expiry, now, tr)})
                   {c.unit != null && ` · ${tr("1 contract = {n} {base}", { n: c.unit.toLocaleString("en-US"), base: c.base })}`}
                 </div>
               )}
             </div>
-            {c && <span className={`rounded px-1.5 py-0.5 text-[11px] ${c.side === "CALL" ? "bg-[var(--green-bg,#e7f6f0)] text-[var(--green)]" : "bg-loss-bg text-loss-ink"}`}>{c.side}</span>}
+            {c && <span className={`rounded px-1.5 py-0.5 text-[11px] ${c.side === "CALL" ? "bg-[var(--green-bg,#e7f6f0)] text-[var(--green)]" : "bg-loss-bg text-loss-ink"}`}>{tr(c.side)}</span>}
           </div>
           {live && (
             <div className="grid grid-cols-3 gap-2">
@@ -297,7 +298,7 @@ function ContractPanel({ symbol, now }: { symbol: string | null; now: number }) 
           {c?.status === "EXPIRED" && (
             <p className="rounded bg-surface-alt px-2 py-1.5 text-ink-2">
               {tr("Expired. Binance no longer serves this contract; the chart is QuantBlocks' recording.")}
-              {c.settlementPrice != null && ` ${tr("Settled at {p} ({r}).", { p: premium(c.settlementPrice), r: c.settlementResult ?? "" })}`}
+              {c.settlementPrice != null && ` ${tr("Settled at {p} ({r}).", { p: premium(c.settlementPrice), r: tr(c.settlementResult ?? "") })}`}
             </p>
           )}
           <div className="flex items-center gap-1">
@@ -309,7 +310,7 @@ function ContractPanel({ symbol, now }: { symbol: string | null; now: number }) 
             {loading && <span className="text-[11.5px] text-ink-3">{tr("Loading…")}</span>}
           </div>
           {error ? (
-            <p role="alert" className="rounded bg-loss-bg px-2 py-2 text-loss-ink">{error}</p>
+            <p role="alert" className="rounded bg-loss-bg px-2 py-2 text-loss-ink">{tr(error)}</p>
           ) : detail && detail.candles.length ? (
             <OptionChart candles={detail.candles} iv={detail.iv} />
           ) : !loading && <p className="text-ink-3">{tr("No mark-price candles.")}</p>}

@@ -5,7 +5,7 @@ import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { ChartType } from "@/lib/chart/display-indicators";
 
 const TYPES: Array<{ id: ChartType; label: string; group: number }> = [
-  { id: "bars", label: "Bars", group: 0 },
+  { id: "bars", label: "OHLC bars", group: 0 },
   { id: "candles", label: "Candles", group: 0 },
   { id: "hollow", label: "Hollow candles", group: 0 },
   { id: "heikinAshi", label: "Heikin Ashi", group: 0 },

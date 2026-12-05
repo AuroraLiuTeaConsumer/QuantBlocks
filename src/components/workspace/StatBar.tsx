@@ -22,6 +22,8 @@ export function StatBar({
   saveStatus,
   onRename,
   onDelete,
+  onDuplicate,
+  onShare,
   market,
 }: {
   strategyId: string;
@@ -32,6 +34,8 @@ export function StatBar({
   saveStatus: "idle" | "saving" | "saved" | "error";
   onRename: (name: string) => Promise<void>;
   onDelete: () => void;
+  onDuplicate?: () => void;
+  onShare?: () => void;
   /** Single-market strategies: current instrument and how to switch it. */
   market?: { current: string; onChange: (instrument: string, progress: (text: string) => void) => Promise<void>; fixedQty?: number[] };
 }) {
@@ -124,6 +128,8 @@ export function StatBar({
                   </button>
                 )}
                 <button type="button" onClick={() => { setMenu(false); setRenaming(true); }} className="block w-full px-3 py-2 text-left hover:bg-surface-alt">{tr("Rename…")}</button>
+                {onDuplicate && <button type="button" onClick={() => { setMenu(false); onDuplicate(); }} className="block w-full px-3 py-2 text-left hover:bg-surface-alt">{tr("Duplicate")}</button>}
+                {onShare && <button type="button" onClick={() => { setMenu(false); onShare(); }} className="block w-full px-3 py-2 text-left hover:bg-surface-alt">{tr("Share as code…")}</button>}
                 <button type="button" onClick={() => { setMenu(false); onDelete(); }} className="block w-full px-3 py-2 text-left text-loss hover:bg-surface-alt">{tr("Delete strategy")}</button>
                 <div className="my-1 border-t border-line-hair" />
                 <div className="px-3 pb-1 pt-1.5 text-[12px] text-ink-3">{tr("Switch strategy")}</div>

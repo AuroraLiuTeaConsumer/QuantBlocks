@@ -1,6 +1,7 @@
 "use client";
 
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import type { BacktestFailure } from "@/components/workspace/useBacktestRun";
 import { AccountRulesPanel } from "./AccountRulesPanel";
 import { IndicatorLibrary } from "./IndicatorLibrary";
 import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
@@ -22,6 +23,7 @@ import { DEFAULT_CONFIG } from "@/lib/backtest/backtest";
 import type { BacktestSettings } from "@/lib/backtest/settings";
 import { SingleMarketLayout } from "@/components/workspace/SingleMarketLayout";
 import { StatBar } from "@/components/workspace/StatBar";
+import { ShareCodeDialog } from "./ShareCodeDialogs";
 import { AI_SEED_KEY } from "@/components/new-strategy/NewStrategyProvider";
 
 
@@ -42,6 +44,8 @@ export type StrategyWorkspaceStrategy = {
   params?: unknown;
   universe?: unknown;
   latestBacktest?: unknown;
+  backtestInFlight?: { id: string } | null;
+  backtestFailed?: BacktestFailure | null;
 };
 
 const emptyGraph: StrategyGraph = { nodes: [], edges: [] };
@@ -84,6 +88,24 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
   const selectedUniverse = strategy.universe as { symbols?: string[]; exchange?: string; timeframe?: string } | null;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const duplicatingRef = useRef(false);
+  /** Copy the strategy (not its results) and open the copy. */
+  const duplicate = async () => {
+    if (duplicatingRef.current) return;
+    duplicatingRef.current = true;
+    setSaveError(null);
+    try {
+      const r = await fetch(`/api/strategies/${strategy.id}/duplicate`, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      router.push(`/strategies/${d.id}`);
+    } catch (e) {
+      setSaveError(tr("Couldn't duplicate the strategy: {msg}", { msg: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      duplicatingRef.current = false;
+    }
+  };
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [appliedGraph, setAppliedGraph] = useState<StrategyGraph | null>(null);
@@ -352,6 +374,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
 
   const overlays = (
     <>
+      {shareOpen && <ShareCodeDialog strategyId={strategy.id} onClose={() => setShareOpen(false)} />}
       {indicatorLibraryOpen && <IndicatorLibrary strategyId={strategy.id} attached={attachedIndicators} disabled={paperSessionBusy} onClose={() => setIndicatorLibraryOpen(false)} onChange={async defs => { await persistStrategy({customIndicators:defs}); setAttachedIndicators(defs); }} />}
       {graphEditorOpen && (
         <GraphEditorOverlay
@@ -406,7 +429,7 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           pythonRequestKey={pythonRequestKey} saveRequestKey={saveRequestKey}
           seedPrompt={seedPrompt} onSeedConsumed={consumeSeed}
           onCreateIndicator={() => setIndicatorLibraryOpen(true)}
-          mobile={{ name: strategyName, saveStatus, onRename: handleRename, onDelete: () => setConfirmDelete(true), banners }}
+          mobile={{ name: strategyName, saveStatus, onRename: handleRename, onDelete: () => setConfirmDelete(true), onDuplicate: () => void duplicate(), onShare: () => setShareOpen(true), banners }}
           renderHeader={(stats, stage) => (
             <>
               <StatBar
@@ -418,6 +441,8 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
                 saveStatus={saveStatus}
                 onRename={handleRename}
                 onDelete={() => setConfirmDelete(true)}
+                onDuplicate={() => void duplicate()}
+                onShare={() => setShareOpen(true)}
               />
               {banners}
             </>
@@ -433,6 +458,8 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
       <SingleMarketLayout
         strategy={{ ...strategy, name: strategyName }}
         latestBacktest={strategy.latestBacktest as Parameters<typeof SingleMarketLayout>[0]["latestBacktest"]}
+        backtestInFlight={strategy.backtestInFlight ?? null}
+        backtestFailed={strategy.backtestFailed ?? null}
         timeframe={currentTimeframe}
         timeframeLocked={paperSessionBusy ? tr("Stop the paper session to change timeframe.") : isTimeframeSaving ? tr("Saving timeframe…") : null}
         onTimeframe={handleTimeframeChange}
@@ -446,6 +473,8 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
           return d && (d.qtyType ?? "fixed") === "fixed" && typeof d.qty === "number" ? [d.qty] : [];
         })}
         onDelete={() => setConfirmDelete(true)}
+        onDuplicate={() => void duplicate()}
+        onShare={() => setShareOpen(true)}
         banners={banners}
         language={language}
         graph={displayGraph}

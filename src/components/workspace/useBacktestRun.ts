@@ -264,6 +264,9 @@ export type LatestBacktest = {
   log?: unknown;
 } | null;
 
+/** A run newer than the shown result that failed (or a restart cut off). */
+export type BacktestFailure = { id: string; error: string; startTime?: string | null; endTime?: string | null };
+
 /** workspace: in-sample share of the backtest window (the rest is held out). */
 const TRAIN_FRACTION_KEY = (id: string) => `qb:trainFraction:${id}`;
 function loadTrainFraction(id: string): number {
@@ -279,12 +282,18 @@ export function useBacktestRun({
   strategyTimeframe = "1h",
   disableRun = false,
   latestBacktest = null,
+  backtestInFlight = null,
+  backtestFailed = null,
   savedSettings = {},
 }: {
   strategyId: string;
   strategyTimeframe?: string;
   disableRun?: boolean;
   latestBacktest?: LatestBacktest;
+  /** A newer run still going when the page loaded: polled until it finishes. */
+  backtestInFlight?: { id: string } | null;
+  /** A newer run that failed: reported next to the older result. */
+  backtestFailed?: BacktestFailure | null;
   /** workspace: backtest setup saved on the strategy (Strategy.backtestSettings). */
   savedSettings?: BacktestSettings;
 }) {
@@ -780,7 +789,6 @@ export function useBacktestRun({
         handleRunComplete(run, rid);
         return;
       }
-      sessionStorage.setItem(pendingKey, rid);
       startPolling(rid);
     } catch (err) {
       if (mountedRef.current) {
@@ -809,17 +817,21 @@ export function useBacktestRun({
     [indicators, activeIndicatorIds],
   );
 
-  // Resume a manual run after refresh before restoring an older completed run.
+  // Resume a run that was still going when the page loaded, rather than
+  // showing the older completed run as if it were the latest. The server
+  // knows (a tab-local record would miss runs started in another tab or
+  // before a restart).
+  const resumedRef = useRef<string | null>(null);
   useEffect(() => {
-    const pending = sessionStorage.getItem(pendingKey);
-    if (!pending) return;
+    const pending = backtestInFlight?.id;
+    if (!pending || resumedRef.current === pending) return;
+    resumedRef.current = pending;
     runStrategyIdRef.current = strategyId;
     runStrategyTimeframeRef.current = strategyTimeframe;
     setRunId(pending);
     setStatus("running");
     startPolling(pending);
-    return stopPolling;
-  }, [pendingKey, strategyId, strategyTimeframe, startPolling, stopPolling]);
+  }, [backtestInFlight?.id, strategyId, strategyTimeframe, startPolling]);
 
   const restoredRef = useRef<string | null>(null);
   useEffect(() => {
@@ -840,6 +852,19 @@ export function useBacktestRun({
     runStrategyTimeframeRef.current = strategyTimeframe;
     handleRunComplete(run, latest.id);
   }, [latestBacktest, strategyId, strategyTimeframe, handleRunComplete]);
+
+  // A newer run failed (or a restart cut it off): say so next to the older result.
+  const failureShownRef = useRef<string | null>(null);
+  useEffect(() => {
+    const f = backtestFailed;
+    if (!f || backtestInFlight || failureShownRef.current === f.id) return;
+    failureShownRef.current = f.id;
+    const range = f.startTime && f.endTime ? ` (${f.startTime.slice(0, 10)} → ${f.endTime.slice(0, 10)})` : "";
+    setError(latestBacktest?.id
+      ? `The latest backtest${range} failed: ${f.error} The results shown are from the run before it.`
+      : `The latest backtest${range} failed: ${f.error}`);
+    setStatus("error");
+  }, [backtestFailed, backtestInFlight, latestBacktest?.id]);
 
   const latestBar = bars?.[bars.length - 1];
   const previousBar = bars && bars.length > 1 ? bars[bars.length - 2] : undefined;

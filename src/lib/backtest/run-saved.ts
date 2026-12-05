@@ -1,4 +1,5 @@
 import {accountRulesSchema} from "../strategy/account-rules";
+import { trackRun } from "./in-flight";
 import { assertTradableInstrument } from "@/lib/market-data/binance-futures";
 import { ruleSignals } from "@/lib/python/rule-signals";
 import { readPythonRules } from "@/lib/python/read-rules";
@@ -58,6 +59,16 @@ const CROSS_MARKET_SPLIT_UNAVAILABLE =
 
 // A builder run executes the exact snapshot returned by its save transaction.
 export async function runSavedBacktest(req: NextRequest, strategy: Strategy, runId?: string) {
+  // Tracked so a reload during the run doesn't mistake it for one a restart cut off.
+  const done = runId ? trackRun(runId) : null;
+  try {
+    return await runSavedBacktestNow(req, strategy, runId);
+  } finally {
+    done?.();
+  }
+}
+
+async function runSavedBacktestNow(req: NextRequest, strategy: Strategy, runId?: string) {
   const id = strategy.id;
   const graph: StrategyGraph = {
     nodes: strategy.nodes as StrategyGraph["nodes"],

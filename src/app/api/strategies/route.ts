@@ -1,4 +1,7 @@
 import {accountRulesSchema} from "@/lib/strategy/account-rules";
+import { customIndicatorsSchema } from "@/lib/indicators/custom-schema";
+import { chatTitle } from "@/lib/ai/chat-title";
+import { backtestSettingsSchema } from "@/lib/backtest/settings";
 import {readPythonRules} from "@/lib/python/read-rules";
 import { graphSource } from "@/lib/strategy/python-source";
 import { NextRequest, NextResponse } from "next/server";
@@ -25,6 +28,11 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const risk=body.accountRules===undefined?null:accountRulesSchema.safeParse(body.accountRules);
   if(risk && !risk.success)return NextResponse.json({error:risk.error.message},{status:400});
+  // Optional on create (used by imports): validated like a save would.
+  const indicators = body.customIndicators === undefined ? null : customIndicatorsSchema.safeParse(body.customIndicators);
+  if (indicators && !indicators.success) return NextResponse.json({ error: "Invalid custom indicators: " + indicators.error.issues[0]?.message }, { status: 400 });
+  const setup = body.backtestSettings === undefined ? null : backtestSettingsSchema.safeParse(body.backtestSettings);
+  if (setup && !setup.success) return NextResponse.json({ error: "Invalid backtest setup: " + setup.error.issues.map((i) => i.message).join("; ") }, { status: 400 });
   const {
     name,
     description,
@@ -81,7 +89,7 @@ export async function POST(req: NextRequest) {
   let crossMarket: ReturnType<typeof parseCrossMarketConfig> | null = null;
   if (language === "cross_market") {
     try {
-      crossMarket = parseCrossMarketConfig({ crossMarketKind, params, universe });
+      crossMarket = parseCrossMarketConfig({ crossMarketKind, params, universe, ...(indicators?.success && { customIndicators: indicators.data }) });
     } catch (err) {
       const message =
         err instanceof CrossMarketConfigError ? err.message : String(err);
@@ -99,9 +107,10 @@ export async function POST(req: NextRequest) {
   const strategy = await prisma.strategy.create({
     data: {
       ...(risk?.success && {accountRules:risk.data}),
+      ...(indicators?.success && { customIndicators: indicators.data }),
+      ...(setup?.success && { backtestSettings: JSON.parse(JSON.stringify(setup.data)) }),
       name,
       description: description ?? null,
-      ...(body.builderPrompt && {builderTurns:{create:{requestKey:"creation",content:body.builderPrompt.trim()}}}),
       instrument: instrument ?? "BTC-PERP",
       // A cross-market strategy's bar size lives in its universe spec; the
       // column is kept in step so lists and labels still read correctly.
@@ -122,6 +131,14 @@ export async function POST(req: NextRequest) {
         : {}),
     },
   });
+
+  // The first AI message opens the strategy's first chat.
+  if (body.builderPrompt) {
+    const content = body.builderPrompt.trim();
+    await prisma.builderConversation.create({
+      data: { strategyId: strategy.id, title: chatTitle(content), turns: { create: { strategyId: strategy.id, requestKey: "creation", content } } },
+    });
+  }
 
   return NextResponse.json(strategy, { status: 201 });
 }

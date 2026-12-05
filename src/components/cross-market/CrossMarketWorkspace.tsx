@@ -265,7 +265,7 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
   saveRequestKey?: number;
   renderHeader: (stats: Stat[], stage: Stage) => ReactNode;
   /** Header pieces for the phone layout, which draws its own header. */
-  mobile: { name: string; saveStatus: "idle" | "saving" | "saved" | "error"; onRename: (name: string) => Promise<void>; onDelete: () => void; banners: ReactNode };
+  mobile: { name: string; saveStatus: "idle" | "saving" | "saved" | "error"; onRename: (name: string) => Promise<void>; onDelete: () => void; onDuplicate?: () => void; onShare?: () => void; banners: ReactNode };
   onCreateIndicator: () => void;
   seedPrompt?: string | null;
   onSeedConsumed?: () => void;
@@ -864,7 +864,7 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
     </div>
   );
 
-  const aiPanel = <AiBuilderPanel strategyId={strategyId} disabled={running || paperBusy}
+  const aiPanel = <AiBuilderPanel strategyId={strategyId} disabled={paperBusy}
     options={{...(form.from && {startTime:new Date(form.from+"T00:00:00Z").toISOString()}),...(form.to && {endTime:new Date(form.to+"T00:00:00Z").toISOString()}),
       initialCapital:form.initialCapital,feeBps:form.feeBps,slippageBps:form.slippageBps,includeFunding:form.includeFunding}}
     seedPrompt={seedPrompt} onSeedConsumed={onSeedConsumed}/>;
@@ -1070,6 +1070,8 @@ export function CrossMarketWorkspace({ strategy, pythonRequestKey, saveRequestKe
           saveStatus={mobile.saveStatus}
           onRename={mobile.onRename}
           onDelete={mobile.onDelete}
+          onDuplicate={mobile.onDuplicate}
+          onShare={mobile.onShare}
           headline={metrics ? { label: tr("Backtest return"), value: signedPct(metrics.totalReturnPct), color: metrics.totalReturnPct != null && metrics.totalReturnPct < 0 ? "var(--red)" : "var(--green)" } : null}
           overfit={metrics ? { split, unavailable: split ? null : "The run is too short to hold back an out-of-sample segment." } : null}
           stats={stats.filter((x) => x.label !== "Universe" && x.label !== "Return" && x.label !== "Overfit check")}

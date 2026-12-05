@@ -50,6 +50,7 @@ model Strategy {
   /// the whole history back with it.
   deletedAt   DateTime?
   builderTurns   BuilderTurn[]
+  builderConversations BuilderConversation[]
   backtests      BacktestRun[]
   paperSessions  PaperSession[]
   liveSessions   LiveSession[]
@@ -178,10 +179,28 @@ model CustomIndicator {
   createdAt DateTime @default(now())
 }
 
+/// One AI chat about a strategy. A strategy can have several; each keeps its
+/// own history, and all of them edit the same saved strategy.
+model BuilderConversation {
+  id String @id @default(uuid())
+  strategyId String
+  strategy Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  title String @default("New chat")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  turns BuilderTurn[]
+
+  @@index([strategyId, updatedAt])
+}
+
 model BuilderTurn {
   id String @id @default(uuid())
   strategyId String
   strategy Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation BuilderConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// Images sent with the message: [{ mediaType, data (base64) }].
+  attachments Json?
   requestKey String
   content String
   reply String?
@@ -192,6 +211,7 @@ model BuilderTurn {
 
   @@unique([strategyId, requestKey])
   @@index([strategyId, createdAt])
+  @@index([conversationId, createdAt])
 }
 
 // ─── Live Trading ─────────────────────────────────────────────

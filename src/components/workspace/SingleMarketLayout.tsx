@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { resolveInstrument } from "@/lib/market-data/types";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
-import { useBacktestRun, type LatestBacktest } from "./useBacktestRun";
+import { useBacktestRun, type BacktestFailure, type LatestBacktest } from "./useBacktestRun";
 import { usePaperSession } from "./usePaperSession";
 import { StatBar, type Stat, type Stage } from "./StatBar";
 import type { TradeLocation } from "./HistoryChart";
@@ -24,6 +24,10 @@ import type { BacktestSettings } from "@/lib/backtest/settings";
 export function SingleMarketLayout(props: {
   strategy: { id: string; name: string; instrument: string };
   latestBacktest: LatestBacktest;
+  /** A run started after latestBacktest that is still going: resumed on load. */
+  backtestInFlight?: { id: string } | null;
+  /** A run started after latestBacktest that failed or was cut off. */
+  backtestFailed?: BacktestFailure | null;
   timeframe: string;
   timeframeLocked: string | null;
   onTimeframe: (tf: string) => void;
@@ -35,6 +39,8 @@ export function SingleMarketLayout(props: {
   /** Fixed order sizes (coin units) in the rules, for the market picker's sizing note. */
   fixedQty?: number[];
   onDelete: () => void;
+  onDuplicate?: () => void;
+  onShare?: () => void;
   banners: ReactNode;
   language: string;
   graph: StrategyGraph;
@@ -59,6 +65,8 @@ export function SingleMarketLayout(props: {
     strategyTimeframe: props.timeframe,
     disableRun: props.disableRun,
     latestBacktest: props.latestBacktest,
+    backtestInFlight: props.backtestInFlight ?? null,
+    backtestFailed: props.backtestFailed ?? null,
     savedSettings: props.backtestSettings,
   });
   const paper = usePaperSession({
@@ -148,6 +156,8 @@ export function SingleMarketLayout(props: {
         onRename={props.onRename}
         market={props.onChangeMarket ? { current: strategy.instrument, onChange: props.onChangeMarket, fixedQty: props.fixedQty } : undefined}
         onDelete={props.onDelete}
+        onDuplicate={props.onDuplicate}
+        onShare={props.onShare}
         headline={headline ? { ...headline, label: tr(headline.label) } : null}
         overfit={bt.metrics ? { split, unavailable: bt.splitUnavailable } : null}
         stats={stats.filter((x) => x.label !== "Market" && x.label !== "Overfit check")}
@@ -185,7 +195,7 @@ export function SingleMarketLayout(props: {
             ),
           },
         ]}
-        ai={props.ai(bt.runOptions, !bt.canRun || paper.isRunning)}
+        ai={props.ai(bt.runOptions, props.disableRun)}
         settings={[
           { id: "setup", label: "Setup", content: <SetupPanel bt={bt} instrument={strategy.instrument} timeframe={props.timeframe} timeframeLocked={props.timeframeLocked} onTimeframe={props.onTimeframe} accountRules={props.accountRules} /> },
         ]}
@@ -230,6 +240,8 @@ export function SingleMarketLayout(props: {
           saveStatus={props.saveStatus}
           onRename={props.onRename}
           onDelete={props.onDelete}
+          onDuplicate={props.onDuplicate}
+          onShare={props.onShare}
           market={props.onChangeMarket ? { current: strategy.instrument, onChange: props.onChangeMarket, fixedQty: props.fixedQty } : undefined}
         />
         {props.banners}
@@ -254,7 +266,7 @@ export function SingleMarketLayout(props: {
         mode={mode}
         onMode={setMode}
         language={props.language}
-        ai={props.ai(bt.runOptions, !bt.canRun || paper.isRunning)}
+        ai={props.ai(bt.runOptions, props.disableRun)}
         graph={props.graph}
         pythonCode={props.pythonCode}
         onOpenGraph={props.onOpenGraph}

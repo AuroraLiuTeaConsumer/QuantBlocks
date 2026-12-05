@@ -7,8 +7,22 @@ const bar = { timeSec: 1, open: 100, high: 100, low: 100, close: 100 };
 it("only recognizes an explicit leverage instruction", () => {
   expect(requestedLeverage("将杠杆设为 2 倍，其他规则不变。")).toBe(2);
   expect(requestedLeverage("Use 3x leverage")).toBe(3);
-  for (const text of ["RSI is 2x average", "例如，使用2倍杠杆", "不要使用2倍杠杆", "Use 2x leverage?", "set leverage to 2.5x"]) expect(requestedLeverage(text)).toBeUndefined();
+  for (const text of ["RSI is 2x average", "例如，使用2倍杠杆", "不要使用2倍杠杆", "Use 2x leverage?", "Should I use 5x leverage?", "What if leverage was 3x"]) expect(requestedLeverage(text)).toBeUndefined();
   expect(() => requestedLeverage("使用21倍杠杆")).toThrow();
+  expect(() => requestedLeverage("set leverage to 2.5x")).toThrow(/whole number/);
+});
+
+it("accepts leverage requests in natural words", () => {
+  for (const [text, want] of [
+    ["lower leverage to 2", 2], ["set leverage 10", 10], ["Leverage 4x please", 4], ["5x leverage", 5],
+    ["reduce the leverage from 5x to 2x", 2], ["Can you set the leverage to 3?", 3], ["Change entry to RSI < 30 and use 4x leverage.", 4],
+    ["杠杆改成3倍", 3], ["把杠杆从5倍降到2倍", 2], ["能不能用5倍杠杆？", 5],
+  ] as const) expect(requestedLeverage(text), text).toBe(want);
+  // A bare multiplier counts when the AI also read it as leverage.
+  expect(requestedLeverage("use 5x", 5)).toBe(5);
+  expect(requestedLeverage("use 5x")).toBeUndefined();
+  expect(requestedLeverage("volume above 2x average", null)).toBeUndefined();
+  expect(requestedLeverage("volume above 2x average", 3)).toBeUndefined();
 });
 
 it.each(["long","short"] as const)("uses margin and liquidates a %s at the maintenance boundary", side => {

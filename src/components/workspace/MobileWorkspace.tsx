@@ -62,6 +62,8 @@ export function MobileWorkspace(props: {
   onRename: (name: string) => Promise<void>;
   market?: { current: string; onChange: (instrument: string, progress: (text: string) => void) => Promise<void>; fixedQty?: number[] };
   onDelete: () => void;
+  onDuplicate?: () => void;
+  onShare?: () => void;
   headline: { label: string; value: string; color?: string } | null;
   overfit: { split: SplitLike | null; unavailable: string | null } | null;
   stats: Stat[];
@@ -243,6 +245,8 @@ export function MobileWorkspace(props: {
                 )}
                 <button type="button" onClick={() => { setMenu(false); props.onSettingsTab(props.settings[0]?.id ?? null); }} className="flex min-h-[50px] items-center border-b border-line-hair text-left text-[14px]">{tr("Strategy settings")}</button>
                 <Link href="/strategies" className="flex min-h-[50px] items-center border-b border-line-hair text-[14px] text-ink-1">{tr("Switch strategy")}</Link>
+                {props.onDuplicate && <button type="button" onClick={() => { setMenu(false); props.onDuplicate?.(); }} className="flex min-h-[50px] items-center border-b border-line-hair text-left text-[14px]">{tr("Duplicate")}</button>}
+                {props.onShare && <button type="button" onClick={() => { setMenu(false); props.onShare?.(); }} className="flex min-h-[50px] items-center border-b border-line-hair text-left text-[14px]">{tr("Share as code…")}</button>}
                 <button type="button" onClick={() => { setMenu(false); props.onDelete(); }} className="flex min-h-[50px] items-center text-left text-[14px] text-loss">{tr("Delete strategy")}</button>
               </>
             )}

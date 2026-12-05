@@ -1,4 +1,4 @@
-import { requestedLeverage, requestedLeverageMode } from "@/lib/ai/leverage";
+import { mentionsLeverage, requestedLeverage, requestedLeverageMode } from "@/lib/ai/leverage";
 import { accountRulesSchema } from "@/lib/strategy/account-rules";
 import { assertTradableInstrument } from "@/lib/market-data/binance-futures";
 import { backtestSettingsSchema, readBacktestSettings, runOptionsToSettings, settingsToRunOptions, describeBacktestSettings } from "@/lib/backtest/settings";
@@ -8,6 +8,8 @@ import { Prisma, type BuilderTurn } from "@prisma/client";
 import { Pool } from "pg";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { chatTitle } from "@/lib/ai/chat-title";
+import { chatImageSchema, chatMessages, MAX_CHAT_IMAGES, storedImages } from "@/lib/ai/chat-images";
 import { POST as askBuilder } from "@/app/api/ai/builder/message/route";
 import { runSavedBacktest } from "@/lib/backtest/run-saved";
 import { getTimescalePool } from "@/lib/market-data/storage/timescale.client";
@@ -30,11 +32,15 @@ const input = z.object({
   text: z.string().trim().min(1).max(10000),
   lang: z.enum(["en", "zh"]).default("en"),
   options: runOptions.default({}),
+  /** Omitted: a new chat starts with this message. */
+  conversationId: z.string().min(1).max(100).optional(),
+  images: z.array(chatImageSchema).max(MAX_CHAT_IMAGES).default([]),
 });
 const json = (v: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(v));
 const stateOf = (turn: BuilderTurn) => turn.state as TurnState;
 const display = (t: BuilderTurn) => ({
   key: t.requestKey,
+  images: storedImages(t.attachments).map((img) => img.mediaType),
   text: t.content,
   reply: t.reply,
   error: t.error,
@@ -81,46 +87,85 @@ async function exclusive(id: string, fn: () => Promise<Response>) {
   }
 }
 
-export async function GET(_req: NextRequest, { params }: Context) {
+/**
+ * GET ?conversation=ID — the strategy's chats and one chat's turns (the most
+ * recently active one when no id is given).
+ */
+export async function GET(req: NextRequest, { params }: Context) {
   const { id } = await params;
   const strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
   if (!strategy) return failure("Strategy not found", 404);
-  const turns = await prisma.builderTurn.findMany({ where: { strategyId: id }, orderBy: order });
+  const conversations = await prisma.builderConversation.findMany({
+    where: { strategyId: id },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    select: { id: true, title: true, updatedAt: true, _count: { select: { turns: true } } },
+  });
+  const wanted = req.nextUrl.searchParams.get("conversation");
+  const current = (wanted && conversations.find((c) => c.id === wanted)) || (wanted === "new" ? null : conversations[0]) || null;
+  const turns = current ? await prisma.builderTurn.findMany({ where: { conversationId: current.id }, orderBy: order }) : [];
   return NextResponse.json({
+    conversations: conversations.map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, turns: c._count.turns })),
+    conversationId: current?.id ?? null,
     turns: turns.reverse().map(display),
     hasImplementation: !!savedImplementation(strategy),
   });
 }
-export async function DELETE(_req: NextRequest, { params }: Context) {
+
+/** DELETE ?conversation=ID — delete one chat and its messages. The strategy is unchanged. */
+export async function DELETE(req: NextRequest, { params }: Context) {
   const { id } = await params;
-  return exclusive(id, async () => {
-    await prisma.builderTurn.deleteMany({ where: { strategyId: id } });
-    return NextResponse.json({ turns: [] });
+  const conversationId = req.nextUrl.searchParams.get("conversation");
+  if (!conversationId) return failure("Choose a chat to delete", 400);
+  return exclusive(`${id}:${conversationId}`, async () => {
+    const gone = await prisma.builderConversation.deleteMany({ where: { id: conversationId, strategyId: id } });
+    if (!gone.count) return failure("Chat not found", 404);
+    return NextResponse.json({ deleted: conversationId });
   });
+}
+
+/** PATCH { conversationId, title } — rename a chat. */
+export async function PATCH(req: NextRequest, { params }: Context) {
+  const { id } = await params;
+  const body = z.object({ conversationId: z.string().min(1), title: z.string().trim().min(1).max(80) }).safeParse(await req.json().catch(() => null));
+  if (!body.success) return failure("Enter a chat name of 1–80 characters.", 400);
+  const done = await prisma.builderConversation.updateMany({ where: { id: body.data.conversationId, strategyId: id }, data: { title: body.data.title } });
+  if (!done.count) return failure("Chat not found", 404);
+  return NextResponse.json({ id: body.data.conversationId, title: body.data.title });
 }
 export async function POST(req: NextRequest, { params }: Context) {
   const { id } = await params;
   const args = input.safeParse(await req.json().catch(() => null));
   if (!args.success) return failure("Invalid chat request", 400);
-  const { key, text, lang } = args.data;
+  const { key, text, lang, images } = args.data;
   let { options } = args.data;
-  return exclusive(id, async () => {
+  if (!(await prisma.strategy.findFirst({ where: { id, deletedAt: null }, select: { id: true } }))) return failure("Strategy not found", 404);
+  // A retried message stays in its chat; a new one goes to the chosen chat or starts one.
+  const existing = await prisma.builderTurn.findUnique({ where: { strategyId_requestKey: { strategyId: id, requestKey: key } }, select: { conversationId: true } });
+  let conversationId = existing?.conversationId ?? args.data.conversationId;
+  if (conversationId && !existing && !(await prisma.builderConversation.findFirst({ where: { id: conversationId, strategyId: id }, select: { id: true } })))
+    return failure("Chat not found", 404);
+  conversationId ??= (await prisma.builderConversation.create({ data: { strategyId: id, title: chatTitle(text) }, select: { id: true } })).id;
+  const chatId = conversationId;
+  // One message at a time per chat. Other chats can run alongside; saving the
+  // strategy is still guarded by its revision (see the transaction below).
+  return exclusive(`${id}:${chatId}`, async () => {
     let strategy = await prisma.strategy.findFirst({ where: { id, deletedAt: null } });
     if (!strategy) return failure("Strategy not found", 404);
     let turn = await prisma.builderTurn.findUnique({
       where: { strategyId_requestKey: { strategyId: id, requestKey: key } },
     });
     if (turn && turn.content !== text) return failure("Message ID already in use", 409);
-    if (turn?.done) return NextResponse.json({ turn: display(turn) });
+    if (turn?.done) return NextResponse.json({ turn: display(turn), conversationId: chatId });
     const latest = await prisma.builderTurn.findFirst({
-      where: { strategyId: id },
+      where: { conversationId: chatId },
       orderBy: order,
     });
     if (turn && latest?.id !== turn.id)
       return failure("A newer message has superseded this attempt.", 409);
     turn ??= await prisma.builderTurn.create({
-      data: { strategyId: id, requestKey: key, content: text },
+      data: { strategyId: id, conversationId: chatId, requestKey: key, content: text, ...(images.length && { attachments: json(images) }) },
     });
+    await prisma.builderConversation.update({ where: { id: chatId }, data: { updatedAt: new Date() } });
     let state = stateOf(turn);
     try {
       if (state.saved && turn.error) {
@@ -133,7 +178,7 @@ export async function POST(req: NextRequest, { params }: Context) {
       if (!state.saved) {
         const history = (
           await prisma.builderTurn.findMany({
-            where: { strategyId: id, id: { not: turn.id } },
+            where: { conversationId: chatId, id: { not: turn.id } },
             orderBy: order,
             take: 20,
           })
@@ -169,13 +214,7 @@ export async function POST(req: NextRequest, { params }: Context) {
                   universe: base.selection.universe,
                 }
               : base.draft,
-            messages: [
-              ...history.flatMap((t) => [
-                { role: "user", content: t.content },
-                ...(t.reply ? [{ role: "assistant", content: t.reply }] : []),
-              ]),
-              { role: "user", content: text },
-            ],
+            messages: chatMessages(history, { content: text, attachments: turn.attachments }),
           }),
         );
         const raw = await response.json();
@@ -220,16 +259,22 @@ export async function POST(req: NextRequest, { params }: Context) {
         const draft =
           reply.action === "answer" ? base.draft : updateDraft(base.draft, reply, selection);
         const priorRules = accountRulesSchema.parse(currentAccountRules);
-        const explicit = reply.action === "build" ? requestedLeverage(text) : undefined;
+        const proposed = reply.accountRules;
+        // The user's own words set leverage. The AI's reading counts for a bare
+        // "use 5x", and it may lower leverage when asked ("reduce the leverage"),
+        // never raise it on its own.
+        const stated = reply.action === "build" ? requestedLeverage(text, proposed?.leverage) : undefined;
+        const lowered = stated == null && reply.action === "build" && proposed?.leverage != null
+          && proposed.leverage < (priorRules.leverage ?? 1) && mentionsLeverage(text) ? proposed.leverage : undefined;
+        const explicit = stated ?? lowered;
         const mode = reply.action === "build" ? requestedLeverageMode(text) : undefined;
         if (mode === "auto" && cross) throw Error("逐单自动杠杆适用于固定数量订单。跨市场策略按组合权重下单。");
         const modeChanged = mode != null && mode !== (priorRules.leverageMode ?? "fixed");
         const leverage = explicit ?? (modeChanged ? 1 : priorRules.leverage);
-        const proposed = reply.accountRules;
         if (proposed?.leverageMode && proposed.leverageMode !== (mode ?? priorRules.leverageMode ?? "fixed"))
           throw Error("请明确指定杠杆模式，例如「启用逐单自动配杠杆，最高杠杆 5 倍」。");
         if (proposed?.leverage != null && proposed.leverage !== (leverage ?? 1))
-          throw Error("请明确指定倍数，例如「最高杠杆 5 倍」。To change leverage, specify the multiplier.");
+          throw Error(`To change leverage, say the multiplier you want, e.g. "use ${proposed.leverage}x leverage". 要修改杠杆，请说明倍数，例如「杠杆改成 ${proposed.leverage} 倍」。`);
         const accountRules = reply.action === "answer" ? pendingAccountRules :
           explicit != null || mode || proposed ? {
             ...(explicit != null || mode ? priorRules : {}), ...proposed,
@@ -255,14 +300,14 @@ export async function POST(req: NextRequest, { params }: Context) {
         };
         turn = await prisma.builderTurn.update({
           where: { id: turn.id },
-          data: { reply: reply.message, error: null, state: json(state) },
+          data: { reply: reply.action === "build" ? withLeverageNote(reply.message, priorRules, accountRules) : reply.message, error: null, state: json(state) },
         });
         const executable=await executablePatch(strategy, draft, selection, reply, !!implementation);
         const rulesPatch=accountRules && reply.action==="build" && (implementation || executable) ? {...executable,accountRules}:executable;
         const patch=nextSetup ? {...(rulesPatch ?? {}), backtestSettings: nextSetup} : rulesPatch;
         if (!patch || !materiallyChanges(strategy, patch)) {
           turn = await prisma.builderTurn.update({ where: { id: turn.id }, data: { done: true } });
-          return NextResponse.json({ turn: display(turn) });
+          return NextResponse.json({ turn: display(turn), conversationId: chatId });
         }
         const expected = strategy.updatedAt;
         const turnId = turn.id;
@@ -318,6 +363,17 @@ export async function POST(req: NextRequest, { params }: Context) {
         data: { error: e instanceof Error ? e.message : "Builder failed" },
       });
     }
-    return NextResponse.json({ turn: display(turn) });
+    return NextResponse.json({ turn: display(turn), conversationId: chatId });
   });
+}
+
+/** A one-line confirmation when the turn changes leverage, so the change is never silent. */
+function withLeverageNote(message: string, before: { leverage?: number; leverageMode?: string }, after: { leverage?: number; leverageMode?: string } | null | undefined): string {
+  if (!after) return message;
+  const from = before.leverage ?? 1, to = after.leverage ?? 1;
+  const modeFrom = before.leverageMode ?? "fixed", modeTo = after.leverageMode ?? modeFrom;
+  const notes: string[] = [];
+  if (to !== from) notes.push(`Leverage: ${from}x → ${to}x.`);
+  if (modeTo !== modeFrom) notes.push(`Leverage mode: ${modeFrom} → ${modeTo}.`);
+  return notes.length ? `${message}\n\n${notes.join(" ")}` : message;
 }

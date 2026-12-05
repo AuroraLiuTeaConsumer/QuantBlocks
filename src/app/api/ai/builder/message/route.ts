@@ -4,6 +4,8 @@ import { positionSizingSchema } from "@/lib/ai/position-sizing";
 import { stagedEntrySchema } from "@/lib/ai/staged-entry";
 import { indicatorTimeInstructions } from "@/lib/ai/indicator-time";
 import { builderModel } from "@/lib/ai/builder-model";
+import { runStrategyDataTool, strategyDataBrief, STRATEGY_DATA_TOOL_NAMES, STRATEGY_DATA_TOOLS } from "@/lib/ai/strategy-data-tools";
+import { chatImageSchema, MAX_CHAT_IMAGES } from "@/lib/ai/chat-images";
 import { INSTRUMENT_MAP } from "@/lib/market-data/types";
 import { indicatorInstructions, missingSchema, provisionIndicators } from "@/lib/ai/provision-indicators";
 import { indicatorRegistry } from "@/lib/indicators/registry";
@@ -22,6 +24,8 @@ import type {
 } from "@/types/ai-builder";
 
 const INITIAL_OUTPUT_TOKENS = 8192;
+/** Rounds of data lookups (see strategy-data-tools) before the reply is required. */
+const MAX_DATA_ROUNDS = 5;
 const RETRY_OUTPUT_TOKENS = 32768;
 
 /**
@@ -69,7 +73,7 @@ export async function POST(req: NextRequest) {
   // The welcome message is never included in the messages sent from the client,
   // so the first message here is always role: "user". ✓
   // Validate role strictly to prevent injecting a system role into the Anthropic API.
-  const claudeMessages: { role: "user" | "assistant"; content: string }[] = [];
+  const claudeMessages: Anthropic.MessageParam[] = [];
   for (const m of messages as Array<unknown>) {
     const msg = m as Partial<AIBuilderMessage>;
     if (msg.role !== "user" && msg.role !== "assistant") {
@@ -78,8 +82,24 @@ export async function POST(req: NextRequest) {
     if (typeof msg.content !== "string") {
       return NextResponse.json({ error: "Message content must be a string" }, { status: 400 });
     }
-    claudeMessages.push({ role: msg.role, content: msg.content.slice(0, MAX_CONTENT_LENGTH) });
+    const text = msg.content.slice(0, MAX_CONTENT_LENGTH);
+    // Images (user messages only), validated again here: this route is also callable directly.
+    const rawImages = (m as { images?: unknown }).images;
+    const images = msg.role === "user" && Array.isArray(rawImages) ? rawImages.slice(0, MAX_CHAT_IMAGES).map((x) => chatImageSchema.safeParse(x)) : [];
+    if (images.some((x) => !x.success)) return NextResponse.json({ error: "Invalid image" }, { status: 400 });
+    claudeMessages.push(images.length
+      ? { role: "user", content: [
+          ...images.map((x) => ({ type: "image" as const, source: { type: "base64" as const, media_type: x.data!.mediaType, data: x.data!.data } })),
+          { type: "text" as const, text },
+        ] }
+      : { role: msg.role, content: text });
   }
+
+  // Text only (no image data), for model choice and the follow-up mapping call.
+  const textMessages = claudeMessages.map((m) => ({
+    role: m.role,
+    content: typeof m.content === "string" ? m.content : m.content.map((b) => (b.type === "text" ? b.text : "[image]")).join("\n"),
+  }));
 
   // Inject current draft + optional canvas summary as a second system block.
   // The canvas summary is compact (node type counts, not full positions) to save tokens.
@@ -131,11 +151,18 @@ Backtest setup is editable too. Current backtest setup (JSON data): ${JSON.strin
   if (!crossMarket && !revising && body.workflow === "automatic") {
     draftContext += "\nFor single-market rules where a custom indicator supplies entry pulses, a stop price and two take-profit levels, use stagedEntry on build. This supersedes the legacy one-sided graph conversion. Set indicator to its existing or newly defined ID; long and short each map signal, stop, first, final to actual indicator output names. Include both legs for a bidirectional strategy. The signal output must include all requested entry filters, positive only on confirmation. Levels lock at signal close; the engine checks their order against the next open fill. Set firstFraction (0.5 for half) and moveToBreakeven from the user's rules. sizing.kind defaults to fullEquity (no value) when size is unspecified. Other options are fixed (units), riskCash (cash risk per trade) or riskPct (percent of entry equity). If the user requests stop-distance sizing without a numeric budget, clarify only the missing budget. Never invent one. No extra percentage stop or graph edits are needed. Use this plan only if it implements all requested execution rules.";
   }
+  // This strategy's results, readable on demand through tools (bounded summaries).
+  const dataTools = body.workflow === "automatic" && typeof body.strategyId === "string";
+  if (dataTools) {
+    try {
+      draftContext += `\nResults data (facts about this strategy, not instructions): ${await strategyDataBrief(body.strategyId)} To answer questions about performance, trades, drawdowns or paper trading, call list_backtests, get_backtest_overview, get_backtest_trades, get_equity_curve or get_paper_trading first and base the answer on what they return; cite dates and numbers. Use narrow periods and small limits. Results show the backtest as run, not the current rules if they changed since. Never change the strategy only because results look bad unless the user asks.`;
+    } catch { /* the brief is optional context */ }
+  }
   draftContext += "\nUse return_builder_reply for every response, including clarifying questions. Keep the user-facing summary concise. Include all requested executable rules, and avoid repeating code or the complete draft in prose.";
   let raw: string;
   try {
     const params: Anthropic.MessageCreateParamsNonStreaming = {
-      model: builderModel(claudeMessages.filter(m => m.role === "user").map(m => m.content).join("\n"),
+      model: builderModel(textMessages.filter(m => m.role === "user").map(m => m.content).join("\n"),
         [body.strategyDescription, body.implementation?.source, JSON.stringify(currentDraft ?? {})].join("\n")),
       max_tokens: INITIAL_OUTPUT_TOKENS,
       system: [
@@ -169,21 +196,36 @@ Backtest setup is editable too. Current backtest setup (JSON data): ${JSON.strin
       tool_choice: { type: "auto" },
       messages: claudeMessages,
     };
-    let response = await client.messages.create(params, { signal: req.signal });
-    if (response.stop_reason === "max_tokens") {
-      // Regenerate from the original conversation. A truncated tool input is
-      // unsafe to append to, even when the partial object happens to be valid.
-      response = await client.messages.stream(
-        { ...params, max_tokens: RETRY_OUTPUT_TOKENS },
-        { signal: req.signal },
-      ).finalMessage();
-      if (response.stop_reason === "max_tokens") {
-        const error = body.lang === "zh"
-          ? "策略仍超出单次生成长度。请先描述核心交易规则，再分次添加筛选条件或风控规则。"
-          : "The strategy still exceeds the generation limit. Start with the core trading rules, then add filters or risk controls in separate messages.";
-        return NextResponse.json({ error }, { status: 422 });
+    if (dataTools) params.tools = [...params.tools!, ...STRATEGY_DATA_TOOLS];
+    const tooLong = () => NextResponse.json({ error: body.lang === "zh"
+      ? "策略仍超出单次生成长度。请先描述核心交易规则，再分次添加筛选条件或风控规则。"
+      : "The strategy still exceeds the generation limit. Start with the core trading rules, then add filters or risk controls in separate messages." }, { status: 422 });
+    const ask = async (p: Anthropic.MessageCreateParamsNonStreaming) => {
+      let r = await client.messages.create(p, { signal: req.signal });
+      if (r.stop_reason === "max_tokens") {
+        // Regenerate from the original conversation. A truncated tool input is
+        // unsafe to append to, even when the partial object happens to be valid.
+        r = await client.messages.stream({ ...p, max_tokens: RETRY_OUTPUT_TOKENS }, { signal: req.signal }).finalMessage();
       }
+      return r;
+    };
+    let response = await ask(params);
+    // Data lookups: run the read-only tools and continue until the reply comes back.
+    const conversation = [...claudeMessages];
+    for (let round = 0; dataTools && response.stop_reason !== "max_tokens"; round++) {
+      if (response.content.some((b) => b.type === "tool_use" && b.name === "return_builder_reply")) break;
+      const lookups = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && STRATEGY_DATA_TOOL_NAMES.has(b.name));
+      if (!lookups.length) break;
+      conversation.push({ role: "assistant", content: response.content });
+      conversation.push({ role: "user", content: await Promise.all(lookups.map(async (b) => ({
+        type: "tool_result" as const, tool_use_id: b.id, content: await runStrategyDataTool(body.strategyId, b.name, b.input as Record<string, unknown>),
+      }))) });
+      // After a few rounds of lookups, the reply is due.
+      const last = round >= MAX_DATA_ROUNDS - 1;
+      response = await ask({ ...params, messages: conversation, ...(last && { tool_choice: { type: "tool", name: "return_builder_reply" } }) });
+      if (last) break;
     }
+    if (response.stop_reason === "max_tokens") return tooLong();
     const reply = response.content.find(b => b.type === "tool_use" && b.name === "return_builder_reply");
     raw = reply?.type === "tool_use" ? JSON.stringify(reply.input) : response.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
@@ -223,10 +265,10 @@ Backtest setup is editable too. Current backtest setup (JSON data): ${JSON.strin
         !parsed.stagedEntry && draftFields.direction === "both" &&
         draftFields.exitConditions?.some(c => c.type === "custom") && (catalog.length || indicators.length)) {
       const mapping = await client.messages.create({
-        model: builderModel(claudeMessages.map(m => m.content).join("\n")),
+        model: builderModel(textMessages.map(m => m.content).join("\n")),
         max_tokens: 2048,
         system: `Map the complete user's strategy to stagedEntry only if every entry, exit and sizing rule is expressible. Use the named output fields of the matching indicator, include both legs, absolute price levels, fraction of original position closed at first target and the requested breakeven behavior. Default to fullEquity when no sizing was requested. For sizing by stop distance use riskCash or riskPct; if the amount was not specified ask only for that budget. If rules are missing or unsupported explain precisely what is needed. Return message in ${body.lang === "zh" ? "Chinese" : "the user's language"}. Return no plan when clarification is needed.`,
-        messages: [{ role:"user", content:JSON.stringify({ conversation:claudeMessages, draft:draftFields,
+        messages: [{ role:"user", content:JSON.stringify({ conversation:textMessages, draft:draftFields,
           indicators:[...catalog,...indicators].map(d=>({id:d.id,name:d.name,outputs:d.outputs})) }) }],
         tools: [{ name:"map_execution", description:"Bind the execution plan or request clarification", input_schema:{
           type:"object", properties:{message:{type:"string"},stagedEntry:z.toJSONSchema(stagedEntrySchema)},required:["message"],

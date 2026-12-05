@@ -7,6 +7,7 @@ import { StrategyTable } from "@/components/portfolio/StrategyTable";
 import { stageOf, scopeOf, returnOf, type Stage } from "@/components/portfolio/stage";
 import { useNewStrategy } from "@/components/new-strategy/NewStrategyProvider";
 import Link from "next/link";
+import { ImportCodeDialog } from "@/components/strategy/ShareCodeDialogs";
 
 type StageTab = "All" | Stage;
 type SortKey = "edited" | "return" | "sharpe" | "drawdown";
@@ -23,6 +24,7 @@ export default function StrategiesPage() {
   const [showTrash, setShowTrash] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const loadAll = useCallback(async () => {
     const [live, deleted] = await Promise.all([
@@ -104,8 +106,12 @@ export default function StrategiesPage() {
           <h1 className="desk-title">{tr("Strategies")}</h1>
           <p className="mt-1 text-[12.5px] text-ink-2">{tr("Every strategy moves through the same stages: Draft → Backtested → Paper → Live.")}</p>
         </div>
-        <button type="button" onClick={() => openNewStrategy()} className="desk-button">{tr("New strategy")}</button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setImporting(true)} className="h-8 rounded-md border border-line px-3 text-[12.5px] text-ink-1 hover:bg-surface-alt">{tr("Import code")}</button>
+          <button type="button" onClick={() => openNewStrategy()} className="desk-button">{tr("New strategy")}</button>
+        </div>
       </div>
+      {importing && <ImportCodeDialog onClose={() => setImporting(false)} />}
 
       {showTrash ? (
         <>

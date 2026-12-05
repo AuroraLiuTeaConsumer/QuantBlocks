@@ -119,7 +119,7 @@ export function ChartPanel({
   paper,
   source,
   instrument,
-  exchangeLabel, strategyId, location, locationKey, clearLocation, graph, onSaveGraph, paramsLocked,
+  exchangeLabel, strategyId, location, locationKey, clearLocation, graph, onSaveGraph, paramsLocked, onCreateIndicator,
 }: {
   bt: BacktestController;
   paper: PaperController;
@@ -128,6 +128,8 @@ export function ChartPanel({
   exchangeLabel: string; strategyId: string; location: TradeLocation | null; locationKey: number; clearLocation: () => void;
   /** Saved strategy graph and its save action, so the Indicators panel can edit strategy indicators. */
   graph?: StrategyGraph | null; onSaveGraph?: (graph: StrategyGraph) => Promise<void>; paramsLocked?: string | null;
+  /** Opens the custom indicator editor (from the Indicators dialog). */
+  onCreateIndicator?: () => void;
 }) {
   const tr = useUITranslation();
   const [tab, setTab] = useState<"chart" | "funding">("chart");
@@ -283,7 +285,8 @@ export function ChartPanel({
       )}
       <IndicatorsDialog open={indOpen} onClose={() => setIndOpen(false)} displays={prefs.indicators} onChangeDisplays={setDisplays}
         strategy={source === "live" ? null : indicators} active={active} onToggleStrategy={source === "live" ? null : toggle}
-        graph={graph} onSaveGraph={onSaveGraph} lockedReason={paramsLocked} />
+        graph={graph} onSaveGraph={onSaveGraph} lockedReason={paramsLocked}
+        backtested={bt.runIndicatorParams} onCreateIndicator={onCreateIndicator} />
       <div className="relative min-h-0 flex-1">
         {tab === "funding" && (
           <div className="absolute inset-0 z-20 flex bg-surface"><FundingView instrument={instrument} /></div>

@@ -5,7 +5,6 @@ import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import { validateGraph } from "@/lib/strategy/validator";
 import { graphToStrategyDraft } from "@/lib/ai/graph-to-draft";
-import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { TIMEFRAMES } from "@/lib/market-data/types";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
@@ -21,11 +20,13 @@ import { fmtShortDate } from "./format";
 export type RailPanel = "strategy" | "indicators" | "setup";
 export type EditorMode = "ai" | "params" | "graph";
 
-export function Segmented({ value, onChange, label }: { value: RailPanel; onChange: (v: RailPanel) => void; label: string }) {
+const PANEL_LABEL: Record<RailPanel, string> = { strategy: "Strategy", indicators: "Indicators", setup: "Setup" };
+
+export function Segmented({ value, onChange, label, panels = ["strategy", "indicators", "setup"] }: { value: RailPanel; onChange: (v: RailPanel) => void; label: string; panels?: RailPanel[] }) {
   const tr = useUITranslation();
-  const items: Array<[RailPanel, string]> = [["strategy", "Strategy"], ["indicators", "Indicators"], ["setup", "Setup"]];
+  const items = panels.map((id) => [id, PANEL_LABEL[id]] as const);
   return (
-    <div role="tablist" aria-label={label} className="grid shrink-0 grid-cols-3 gap-2">
+    <div role="tablist" aria-label={label} className="grid shrink-0 gap-2" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
       {items.map(([id, l]) => (
         <button
           key={id}
@@ -93,43 +94,6 @@ export function PythonMode({ code, language, onOpen }: { code: string; language:
           : "Generated from the graph. Editing here makes Python the source; the graph stays in sync while the code uses supported blocks.")}
       </div>
       <button type="button" onClick={onOpen} className="hl-btn-primary h-9">{tr("Open Python editor")}</button>
-    </div>
-  );
-}
-
-export function IndicatorsPanel({
-  bt,
-  attached,
-  onCreate,
-}: {
-  bt: BacktestController;
-  attached: CustomIndicator[];
-  onCreate: () => void;
-}) {
-  const tr = useUITranslation();
-  const groups = bt.indicators?.indicators ?? [];
-  return (
-    <div className="flex flex-col gap-0.5">
-      <div className="py-1 text-[12px] text-ink-3">{tr("On this chart")}</div>
-      {groups.length === 0 && <div className="py-1.5 text-[12.5px] text-ink-3">{tr("No indicators in the strategy yet.")}</div>}
-      {groups.map((g) => (
-        <label key={g.nodeId} className="flex cursor-pointer items-center justify-between border-b border-line-hair py-[7px] text-[12.5px]">
-          <span className="flex items-center gap-2">
-            <input type="checkbox" checked={bt.activeIndicatorIds.has(g.nodeId)} onChange={() => bt.toggleIndicator(g.nodeId)} className="h-3 w-3 accent-[#22a293]" />
-            {g.name}
-          </span>
-          <span className="text-ink-3">{tr(g.pane === "overlay" ? "overlay" : "own pane")}</span>
-        </label>
-      ))}
-      <div className="pb-1 pt-3 text-[12px] text-ink-3">{tr("Custom indicators ({n})", { n: attached.length })}</div>
-      {attached.length === 0 && <div className="py-1.5 text-[12.5px] text-ink-3">{tr("None attached. Built-ins are always available in the graph editor.")}</div>}
-      {attached.map((ind) => (
-        <div key={ind.id} className="hl-row flex justify-between rounded-md px-1 py-[7px] text-[12.5px]">
-          <span>{ind.name}</span>
-          <span className="text-ink-3">Python</span>
-        </div>
-      ))}
-      <button type="button" onClick={onCreate} className="hl-btn-primary mt-2.5 h-9">{tr("Create indicator")}</button>
     </div>
   );
 }
@@ -297,8 +261,6 @@ export function EditorRail(props: {
   paramsLocked: string | null;
   bt: BacktestController;
   paper: PaperController;
-  attached: CustomIndicator[];
-  onCreateIndicator: () => void;
   instrument: string;
   timeframe: string;
   timeframeLocked: string | null;
@@ -311,7 +273,8 @@ export function EditorRail(props: {
   const [liveOpen, setLiveOpen] = useState(false);
   return (
     <aside aria-label={tr("Strategy editor")} className="hl-panel flex min-h-0 w-full flex-col gap-3 p-3 lg:w-[360px] lg:shrink-0 xl:w-[380px]">
-      <Segmented value={props.panel} onChange={props.onPanel} label={tr("Panel")} />
+      {/* Indicators live in the chart's Indicators dialog. */}
+      <Segmented value={props.panel} onChange={props.onPanel} label={tr("Panel")} panels={["strategy", "setup"]} />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {props.panel === "strategy" && (
           <>
@@ -334,7 +297,6 @@ export function EditorRail(props: {
             )}
           </>
         )}
-        {props.panel === "indicators" && <IndicatorsPanel bt={props.bt} attached={props.attached} onCreate={props.onCreateIndicator} />}
         {props.panel === "setup" && (
           <SetupPanel
             bt={props.bt}

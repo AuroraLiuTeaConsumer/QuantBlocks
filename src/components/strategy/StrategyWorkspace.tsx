@@ -454,7 +454,6 @@ export function StrategyWorkspace({ strategy }: { strategy: StrategyWorkspaceStr
         onOpenPython={() => void handleLanguageChange("python")}
         onSaveGraph={saveGraphParams}
         paramsLocked={paperSessionBusy ? tr("Stop the paper session to change parameters.") : isCanvasSaving ? tr("Saving graph…") : null}
-        attached={attachedIndicators}
         onCreateIndicator={() => setIndicatorLibraryOpen(true)}
         initialCapital={DEFAULT_CONFIG.initialCapital}
         feeBps={DEFAULT_CONFIG.feeBps}

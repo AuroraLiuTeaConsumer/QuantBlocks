@@ -14,6 +14,7 @@ import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
 import { chartWindow, CHART_PAGE_SIZE } from "@/lib/market-data/chart-window";
 import { DEFAULT_CONFIG } from "@/lib/backtest/backtest";
 import { backtestSettingsSchema, type BacktestSettings } from "@/lib/backtest/settings";
+import type { IndicatorSnapshot } from "@/lib/backtest/indicator-snapshot";
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -62,6 +63,7 @@ export type BacktestRun = {
     language?: string;
     pythonStdout?: string | null;
     pythonWarnings?: string[] | null;
+    indicatorParams?: IndicatorSnapshot | null;
   } | null;
   startTime?: string | null;
   endTime?: string | null;
@@ -321,6 +323,8 @@ export function useBacktestRun({
   );
   const [pythonWarnings, setPythonWarnings] = useState<string[]>([]);
   const [pythonStdout, setPythonStdout] = useState<string | null>(null);
+  // Indicator parameters the shown run used (null for runs recorded before this existed).
+  const [runIndicatorParams, setRunIndicatorParams] = useState<IndicatorSnapshot | null>(null);
 
   // Indicator state
   const [indicators, setIndicators] = useState<IndicatorsResponse | null>(null);
@@ -599,6 +603,7 @@ export function useBacktestRun({
       );
       setPythonWarnings(run.log?.pythonWarnings ?? []);
       setPythonStdout(run.log?.pythonStdout ?? null);
+      setRunIndicatorParams(run.log?.indicatorParams ?? null);
       setStatus("success");
       setDataSourceLabel(run.log?.dataSourceLabel ?? null);
 
@@ -847,7 +852,7 @@ export function useBacktestRun({
     initialCapital: currentSettings.initialCapital ?? DEFAULT_CONFIG.initialCapital,
     feeBps: currentSettings.feeBps ?? DEFAULT_CONFIG.feeBps,
     settings: currentSettings, settingsInvalid, settingsStatus, settingsError, applySettings,
-    pythonWarnings, pythonStdout, indicators, activeIndicatorIds, toggleIndicator,
+    pythonWarnings, pythonStdout, runIndicatorParams, indicators, activeIndicatorIds, toggleIndicator,
     priceOverlays, indicatorPanes, trainFraction, setTrainFraction, runStartedAt,
     latestBar, previousBar, chartRange: completedRangeRef.current,
     runWindow: runWindowOf(completedRangeRef.current, runStrategyTimeframeRef.current ?? strategyTimeframe),

@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
 import { resolveInstrument } from "@/lib/market-data/types";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
-import type { CustomIndicator } from "@/lib/indicators/custom-schema";
 import { useBacktestRun, type LatestBacktest } from "./useBacktestRun";
 import { usePaperSession } from "./usePaperSession";
 import { StatBar, type Stat, type Stage } from "./StatBar";
@@ -13,7 +12,7 @@ import { ChartPanel } from "./ChartPanel";
 import { RecordsColumn, type RecordsTab } from "./RecordsColumn";
 import { ResultsDock, type DockTab } from "./ResultsDock";
 import { ParameterWorkshop } from "./ParameterWorkshop";
-import { EditorRail, GraphMode, IndicatorsPanel, SetupPanel, LiveDrawer, type RailPanel, type EditorMode } from "./EditorRail";
+import { EditorRail, GraphMode, SetupPanel, LiveDrawer, type RailPanel, type EditorMode } from "./EditorRail";
 import dynamic from "next/dynamic";
 const LivePanel = dynamic(() => import("./LivePanel").then((m) => m.LivePanel), { ssr: false });
 import { MobileWorkspace } from "./MobileWorkspace";
@@ -44,7 +43,6 @@ export function SingleMarketLayout(props: {
   onOpenPython: () => void;
   onSaveGraph: (graph: StrategyGraph) => Promise<void>;
   paramsLocked: string | null;
-  attached: CustomIndicator[];
   onCreateIndicator: () => void;
   /** Paper-session capital and fees (the backtest's own come from the saved setup). */
   initialCapital: number;
@@ -161,7 +159,7 @@ export function SingleMarketLayout(props: {
             id: "chart",
             label: "Chart",
             scroll: false,
-            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} graph={props.graph} onSaveGraph={props.onSaveGraph} paramsLocked={props.paramsLocked} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
+            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} graph={props.graph} onSaveGraph={props.onSaveGraph} paramsLocked={props.paramsLocked} onCreateIndicator={props.onCreateIndicator} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
           },
           {
             id: "results",
@@ -190,7 +188,6 @@ export function SingleMarketLayout(props: {
         ai={props.ai(bt.runOptions, !bt.canRun || paper.isRunning)}
         settings={[
           { id: "setup", label: "Setup", content: <SetupPanel bt={bt} instrument={strategy.instrument} timeframe={props.timeframe} timeframeLocked={props.timeframeLocked} onTimeframe={props.onTimeframe} accountRules={props.accountRules} /> },
-          { id: "indicators", label: "Indicators", content: <IndicatorsPanel bt={bt} attached={props.attached} onCreate={props.onCreateIndicator} /> },
         ]}
         settingsTab={mobileSettings}
         onSettingsTab={setMobileSettings}
@@ -237,7 +234,7 @@ export function SingleMarketLayout(props: {
         />
         {props.banners}
         <div className="flex min-h-[300px] flex-1 flex-wrap gap-1 md:flex-nowrap">
-          <ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} graph={props.graph} onSaveGraph={props.onSaveGraph} paramsLocked={props.paramsLocked} instrument={strategy.instrument} exchangeLabel={mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance"} />
+          <ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} graph={props.graph} onSaveGraph={props.onSaveGraph} paramsLocked={props.paramsLocked} onCreateIndicator={props.onCreateIndicator} instrument={strategy.instrument} exchangeLabel={mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance"} />
           <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={changeRecords} locate={locate} strategyId={strategy.id} selectedKey={pickedTrade} />
         </div>
         <ResultsDock
@@ -266,8 +263,6 @@ export function SingleMarketLayout(props: {
         paramsLocked={props.paramsLocked}
         bt={bt}
         paper={paper}
-        attached={props.attached}
-        onCreateIndicator={props.onCreateIndicator}
         instrument={strategy.instrument}
         timeframe={props.timeframe}
         timeframeLocked={props.timeframeLocked}

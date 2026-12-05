@@ -1623,5 +1623,6 @@ export const chineseUI: Record<string, string> = {
   "Save to strategy": "保存到策略",
   "Renamed.": "已重命名。",
   "Entry & exit": "入场与出场",
-  "{n} params": "{n} 个参数"
+  "{n} params": "{n} 个参数",
+  "{n} on chart": "图表上 {n} 个"
 };

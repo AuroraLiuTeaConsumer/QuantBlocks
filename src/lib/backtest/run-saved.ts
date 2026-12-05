@@ -24,6 +24,7 @@ import {
 import type { SplitSegment } from "@/lib/backtest/split";
 import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import { describeTrigger } from "@/lib/ai/graph-to-draft";
+import { indicatorSnapshot } from "./indicator-snapshot";
 import {
   getBacktestDataLoader,
   InsufficientDataError,
@@ -335,6 +336,8 @@ export async function runSavedBacktest(req: NextRequest, strategy: Strategy, run
             feeBps: config.feeBps,
             slippageBps: config.slippageBps,
             language: strategy.language,
+            // Indicator parameters this run used (see indicator-snapshot.ts).
+            indicatorParams: isPython ? null : indicatorSnapshot(graph.nodes),
             pythonStdout: pythonStdout || null,
             pythonWarnings: pythonWarnings.length > 0 ? pythonWarnings : null,
           }),

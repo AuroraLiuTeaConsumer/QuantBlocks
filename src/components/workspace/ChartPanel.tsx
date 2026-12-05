@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { isTimeframe, TIMEFRAME_MS, TIMEFRAMES } from "@/lib/market-data/types";
-import { IndicatorLegend, indicatorTitle } from "@/components/strategy/IndicatorLegend";
+import { IndicatorLegend } from "@/components/strategy/IndicatorLegend";
+import type { StrategyGraph } from "@/lib/strategy/graphTypes";
 import { HistoryChart, ALL_HISTORY_START_MS, MAX_RANGE_BARS, RANGE_SPAN_MS, type ChartView, type RangePreset, type RangeRequest, type TradeLocation } from "./HistoryChart";
 import { displayLayout, type DisplayIndicator } from "@/lib/chart/display-indicators";
 import { useChartPrefs } from "./useChartPrefs";
@@ -118,13 +119,15 @@ export function ChartPanel({
   paper,
   source,
   instrument,
-  exchangeLabel, strategyId, location, locationKey, clearLocation,
+  exchangeLabel, strategyId, location, locationKey, clearLocation, graph, onSaveGraph, paramsLocked,
 }: {
   bt: BacktestController;
   paper: PaperController;
   source: Source;
   instrument: string;
   exchangeLabel: string; strategyId: string; location: TradeLocation | null; locationKey: number; clearLocation: () => void;
+  /** Saved strategy graph and its save action, so the Indicators panel can edit strategy indicators. */
+  graph?: StrategyGraph | null; onSaveGraph?: (graph: StrategyGraph) => Promise<void>; paramsLocked?: string | null;
 }) {
   const tr = useUITranslation();
   const [tab, setTab] = useState<"chart" | "funding">("chart");
@@ -279,7 +282,8 @@ export function ChartPanel({
         </div>
       )}
       <IndicatorsDialog open={indOpen} onClose={() => setIndOpen(false)} displays={prefs.indicators} onChangeDisplays={setDisplays}
-        strategy={source === "live" ? null : indicators} active={active} onToggleStrategy={source === "live" ? null : toggle} />
+        strategy={source === "live" ? null : indicators} active={active} onToggleStrategy={source === "live" ? null : toggle}
+        graph={graph} onSaveGraph={onSaveGraph} lockedReason={paramsLocked} />
       <div className="relative min-h-0 flex-1">
         {tab === "funding" && (
           <div className="absolute inset-0 z-20 flex bg-surface"><FundingView instrument={instrument} /></div>

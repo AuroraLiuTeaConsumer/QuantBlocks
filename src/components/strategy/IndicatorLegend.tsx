@@ -2,17 +2,26 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { parseIndicatorLabel } from "@/lib/indicators/names";
 
 type Translate = ReturnType<typeof useUITranslation>;
+/**
+ * Display parts of an indicator label such as "SMA (period 20)": a short
+ * name, its parameter values for quiet display ("20"), and the full form
+ * with parameter names for details and tooltips.
+ */
 export function indicatorTitle(name: string, tr: Translate) {
-  const parts = /^(.*?) \(([^()]*)\)$/.exec(name);
-  if (!parts) return { short: tr(name), full: tr(name) };
-  const short = tr(parts[1]);
-  const params = parts[2].split(", ").map((param) => {
-    const space = param.indexOf(" ");
-    return space < 0 ? tr(param) : tr(param.slice(0, space)) + " " + tr(param.slice(space + 1));
-  });
-  return { short, full: short + " (" + params.join(", ") + ")" };
+  const label = parseIndicatorLabel(name);
+  const translated = tr(name.replace(/\s*\([^()]*\)$/, ""));
+  // A translated full name (zh) wins; otherwise the concise English name.
+  const short = translated !== name.replace(/\s*\([^()]*\)$/, "") ? translated : tr(label.name);
+  // Up to three values read at a glance ("20 close"); beyond that, bare numbers
+  // stop meaning anything, so only the count shows and the details hover.
+  const values = label.params.length <= 3
+    ? label.params.map(([, v]) => tr(v)).join(" ")
+    : tr("{n} params", { n: label.params.length });
+  const full = label.params.length ? `${short} (${label.params.map(([k, v]) => (k ? `${tr(k)} ${tr(v)}` : tr(v))).join(", ")})` : short;
+  return { short, values, full, params: label.params };
 }
 
 type LegendGroup = {
@@ -84,7 +93,10 @@ export function IndicatorLegend({ groups }: { groups: LegendGroup[] }) {
         >
           {groups.map((g) => (
             <span className="flex items-center gap-1" key={g.id}>
-              {g.name && <span>{indicatorTitle(g.name, tr).full}</span>}
+              {g.name && (() => {
+                const t = indicatorTitle(g.name, tr);
+                return <span title={t.full}>{t.short}{t.values && <span className="ml-1 text-ink-3">{t.values}</span>}</span>;
+              })()}
               {g.fields.map((f) => (
                 <span key={f.id} className="flex items-center gap-1">
                   {swatch(f.color)}

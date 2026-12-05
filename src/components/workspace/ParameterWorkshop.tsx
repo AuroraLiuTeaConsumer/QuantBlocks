@@ -8,6 +8,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { conciseName } from "@/lib/indicators/names";
 import { NodeDataSchemas, type NodeType, type StrategyGraph, type StrategyNode } from "@/lib/strategy/graphTypes";
 
 type Data = Record<string, unknown>;
@@ -36,7 +37,7 @@ function seriesName(n: StrategyNode | undefined, tr: ReturnType<typeof useUITran
   const d = n.data as Data;
   switch (n.type) {
     case "rsi": return `RSI(${d.period ?? 14})`;
-    case "indicator": return `${String(d.indicatorName ?? d.indicatorId)}${fmtParams(d.params as Record<string, unknown>)}`;
+    case "indicator": return `${conciseName(String(d.indicatorName ?? d.indicatorId))}${fmtParams(d.params as Record<string, unknown>)}`;
     case "price": return tr(String(d.field ?? "close"));
     case "volume": return tr("volume");
     case "constant": return String(d.value);
@@ -106,7 +107,7 @@ export function ParameterWorkshop({
       ));
     } else if (n.type === "indicator") {
       const params = (d.params ?? {}) as Record<string, number | string>;
-      const name = String(d.indicatorName ?? d.indicatorId);
+      const name = conciseName(String(d.indicatorName ?? d.indicatorId));
       const keys = Object.keys(params);
       if (keys.length === 0) add("Indicators", <Row key={n.id} label={tr(name)}><span className="text-ink-3">{tr("no parameters")}</span></Row>);
       for (const k of keys) {

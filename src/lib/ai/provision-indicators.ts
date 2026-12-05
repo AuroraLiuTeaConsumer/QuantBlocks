@@ -6,7 +6,7 @@ import { indicatorRegistry } from "../indicators/registry";
 import { customIndicatorSchema, type CustomIndicator } from "../indicators/custom-schema";
 import { validateGeneratedIndicator } from "../python/validate-indicator";
 
-export const indicatorInstructions = `Compare requested indicators with the built-in and shared catalogs first. Reuse a matching indicator, including aliases; tune its parameters for different periods. If a requested formula is clear and computable from closed OHLCV, return missingIndicators containing ONLY new definitions (max 3) and use custom:<id> in the draft. Each definition is {id,name,pane,outputs,params,code}; stable lowercase snake_case id independent of parameter values; pane overlay or separate; 1-8 lowercase output identifiers. Return None for conditional levels until they are defined. Python defines update(bar,state,params) returning (outputs_dict,next_state_dict); use bounded JSON state, None during warmup, numeric or string defaults, math/statistics/datetime only, no external I/O. ${indicatorTimeInstructions} Explain any assumptions. For an ambiguous proprietary formula or missing inputs ask for the formula/data; never invent a proxy. Do not claim a definition was saved yourself.`;
+export const indicatorInstructions = `Compare requested indicators with the built-in and shared catalogs first. Reuse a matching indicator, including aliases; tune its parameters for different periods. If a requested formula is clear and computable from closed OHLCV, return missingIndicators containing ONLY new definitions (max 3) and use custom:<id> in the draft. Each definition is {id,name,pane,outputs,params,code}; name is a short display name of 2-4 words (at most 32 characters, e.g. "Value Area False Break"), never containing parameter values, periods, thresholds or formula details, which belong in params; stable lowercase snake_case id independent of parameter values; pane overlay or separate; 1-8 lowercase output identifiers. Return None for conditional levels until they are defined. Python defines update(bar,state,params) returning (outputs_dict,next_state_dict); use bounded JSON state, None during warmup, numeric or string defaults, math/statistics/datetime only, no external I/O. ${indicatorTimeInstructions} Explain any assumptions. For an ambiguous proprietary formula or missing inputs ask for the formula/data; never invent a proxy. Do not claim a definition was saved yourself.`;
 
 export const missingSchema = {
   type: "array",
@@ -16,7 +16,7 @@ export const missingSchema = {
     required: ["id", "name", "pane", "outputs", "params", "code"],
     properties: {
       id: { type: "string" },
-      name: { type: "string" },
+      name: { type: "string", maxLength: 40, description: "Short display name, 2-4 words, no parameter values or formula details" },
       pane: { enum: ["overlay", "separate"] },
       outputs: { type: "array", items: { type: "string" } },
       params: { type: "object" },

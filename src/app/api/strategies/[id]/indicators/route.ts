@@ -30,6 +30,8 @@ export interface IndicatorSeriesGroup {
   category: string;
   pane: "overlay" | "separate";
   fields: IndicatorFieldSeries[];
+  /** Parameters the series were computed with (graph indicator nodes). */
+  params?: Record<string, number | string>;
 }
 
 export interface IndicatorsResponse {
@@ -131,6 +133,8 @@ export async function GET(
     indicatorId: string;
     params: Record<string, number | string>;
     isLegacyRsi: boolean; // true → reads nodeValues[nodeId] directly
+    /** The node's own display name (renamed in the Indicators panel), if any. */
+    label?: string;
   };
 
   const descriptors: IndicatorDescriptor[] = [];
@@ -149,6 +153,7 @@ export async function GET(
         indicatorId,
         params: params ?? {},
         isLegacyRsi: false,
+        label: node.data.indicatorName?.trim() || undefined,
       });
     } else if (node.type === "rsi") {
       const def = indicatorRegistry.get("rsi");
@@ -241,10 +246,11 @@ export async function GET(
     // Name every parameter so panes read unambiguously, e.g.
     // "RSI (period 14)" or "MACD (fast 12, slow 26, signal 9)".
     const paramEntries = Object.entries(d.params).filter(([, v]) => v != null && v !== "");
+    const base = d.label ?? def.name;
     const name =
       paramEntries.length > 0
-        ? `${def.name} (${paramEntries.map(([k, v]) => `${k} ${v}`).join(", ")})`
-        : def.name;
+        ? `${base} (${paramEntries.map(([k, v]) => `${k} ${v}`).join(", ")})`
+        : base;
 
     const fields: IndicatorFieldSeries[] = [];
 
@@ -270,6 +276,7 @@ export async function GET(
       category: def.category,
       pane: paneFor(def),
       fields,
+      params: d.params,
     });
   }
 

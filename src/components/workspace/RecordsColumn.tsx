@@ -8,6 +8,7 @@ import type { TradeLocation } from "./HistoryChart";
 import { LiveFillRows } from "./LiveFillRows";
 import { TabBar, EmptyState, Chevron } from "./ui";
 import { fmtCompactTime, fmtPrice, fmtUsd, fmtInt, fmtNum, fmtPct, isNum } from "./format";
+import { paramList, splitRule } from "@/lib/indicators/names";
 import { EXIT_KIND_LABEL, isTradeDetails, type TradeDetails, type TradeFill } from "@/lib/backtest/trade-details";
 
 export type RecordsTab = "backtest" | "paper" | "live";
@@ -51,7 +52,20 @@ function Detail({ label, children, color }: { label: string; children: ReactNode
 
 export function TradeDetail({ row, locate }: { row: Row; locate: (l: TradeLocation) => void }) {
   const tr = useUITranslation();
-  const ruleText = (rule: string) => tr(rule).replace(/\b(?:price[. ](?:open|high|low|close)|Price (?:open|high|low|close)|crosses above|crosses below|bullish crossover|bearish crossover|AND|OR|NOT|Volume|volume|default)\b/g, token => tr(token));
+  const words = (text: string) => tr(text).replace(/\b(?:price[. ](?:open|high|low|close)|Price (?:open|high|low|close)|crosses above|crosses below|bullish crossover|bearish crossover|AND|OR|NOT|Volume|volume|default)\b/g, token => tr(token));
+  // Indicators read by their short name; parameters stay on hover, with up
+  // to two values shown quietly so "SMA (50) crosses above SMA (200)" stays clear.
+  const ruleText = (rule: string): ReactNode => splitRule(rule).map((p, i) => {
+    if (p.kind === "text") return <span key={i}>{words(p.text)}</span>;
+    const translated = tr(p.name);
+    const tip = p.params.length ? `${translated} (${paramList(p.params, tr).replaceAll(" · ", ", ")})` : undefined;
+    return (
+      <span key={i} title={tip} className={p.params.length > 2 ? "hl-tip" : undefined}>
+        {translated}
+        {p.params.length > 0 && p.params.length <= 2 && <span className="text-ink-3"> ({p.params.map(([, v]) => tr(v)).join(", ")})</span>}
+      </span>
+    );
+  });
   const d = row.details;
   const long = row.side !== "short";
   const level = (price: number | null | undefined, kind: "stop" | "target") => {

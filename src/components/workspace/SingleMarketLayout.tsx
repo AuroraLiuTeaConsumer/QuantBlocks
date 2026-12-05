@@ -161,7 +161,7 @@ export function SingleMarketLayout(props: {
             id: "chart",
             label: "Chart",
             scroll: false,
-            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
+            content: <div className="flex min-h-0 flex-1 flex-col pb-14"><ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} graph={props.graph} onSaveGraph={props.onSaveGraph} paramsLocked={props.paramsLocked} instrument={strategy.instrument} exchangeLabel={exchangeLabel} /></div>,
           },
           {
             id: "results",
@@ -237,7 +237,7 @@ export function SingleMarketLayout(props: {
         />
         {props.banners}
         <div className="flex min-h-[300px] flex-1 flex-wrap gap-1 md:flex-nowrap">
-          <ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} instrument={strategy.instrument} exchangeLabel={mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance"} />
+          <ChartPanel key={strategy.id} bt={bt} paper={paper} source={recordsTab} strategyId={strategy.id} location={location} locationKey={selection?.key ?? 0} clearLocation={() => select(null)} graph={props.graph} onSaveGraph={props.onSaveGraph} paramsLocked={props.paramsLocked} instrument={strategy.instrument} exchangeLabel={mapping?.exchange === "hyperliquid" ? "Hyperliquid" : mapping?.exchange === "bybit" ? "Bybit" : "Binance"} />
           <RecordsColumn bt={bt} paper={paper} tab={recordsTab} onTab={changeRecords} locate={locate} strategyId={strategy.id} selectedKey={pickedTrade} />
         </div>
         <ResultsDock

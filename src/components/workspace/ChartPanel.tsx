@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useUITranslation } from "@/lib/i18n/I18nProvider";
 import { isTimeframe, TIMEFRAME_MS, TIMEFRAMES } from "@/lib/market-data/types";
 import { IndicatorLegend, indicatorTitle } from "@/components/strategy/IndicatorLegend";
-import { HistoryChart, ALL_HISTORY_START_MS, MAX_RANGE_BARS, RANGE_SPAN_MS, type RangePreset, type RangeRequest, type TradeLocation } from "./HistoryChart";
+import { HistoryChart, ALL_HISTORY_START_MS, MAX_RANGE_BARS, RANGE_SPAN_MS, type ChartView, type RangePreset, type RangeRequest, type TradeLocation } from "./HistoryChart";
+import { displayLayout, type DisplayIndicator } from "@/lib/chart/display-indicators";
+import { useChartPrefs } from "./useChartPrefs";
+import { IndicatorsDialog } from "./IndicatorsDialog";
+import { ChartTypeMenu } from "./ChartTypeMenu";
 import { MultiPaneChart, type BarItem } from "@/components/strategy/MultiPaneChart";
 import type { BacktestController } from "./useBacktestRun";
 import type { PaperController } from "./usePaperSession";
-import { TabBar, Chevron } from "./ui";
+import { TabBar } from "./ui";
 import { fmtCompactTime, fmtPrice, fmtSigned, fmtShortDate } from "./format";
 
 const INTERVALS: Array<{ id: string; label: string }> = [
@@ -125,6 +129,36 @@ export function ChartPanel({
   const tr = useUITranslation();
   const [tab, setTab] = useState<"chart" | "funding">("chart");
   const [indOpen, setIndOpen] = useState(false);
+  const [prefs, setPrefs] = useChartPrefs();
+  const setDisplays = useCallback((next: DisplayIndicator[]) => setPrefs((p) => ({ ...p, indicators: next })), [setPrefs]);
+  const removeDisplay = useCallback((key: string) => setPrefs((p) => ({ ...p, indicators: p.indicators.filter((d) => d.key !== key) })), [setPrefs]);
+  const view = useMemo<ChartView>(() => ({
+    chartType: prefs.chartType, displayIndicators: prefs.indicators, showTradeLevels: prefs.tradeLevels, onRemoveDisplay: removeDisplay,
+  }), [prefs, removeDisplay]);
+  // Fullscreen: the panel covers the window (and the screen where allowed).
+  const sectionRef = useRef<HTMLElement>(null);
+  const [full, setFull] = useState(false);
+  const toggleFull = useCallback(() => setFull((f) => !f), []);
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (full) {
+      if (el && !document.fullscreenElement) el.requestFullscreen?.().catch(() => { /* window-sized fallback stays */ });
+    } else if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => undefined);
+    }
+  }, [full]);
+  useEffect(() => {
+    const onChange = () => { if (!document.fullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === "F" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); toggleFull(); }
+      else if (e.key === "Escape" && full && !document.querySelector("[role=dialog]")) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("fullscreenchange", onChange); window.removeEventListener("keydown", onKey); };
+  }, [full, toggleFull]);
   const usePaper = source === "paper" && paper.showChart;
   const [paperAnchor, setPaperAnchor] = useState<TradeLocation | null>(null);
   const [liveTf, setLiveTf] = useState<string | null>(null);
@@ -181,14 +215,19 @@ export function ChartPanel({
   useEffect(() => {setPaperAnchor(null);}, [paper.session?.id, source]);
   const interval = isTimeframe(tf) ? TIMEFRAME_MS[tf] : 0;
   const overlayLegend = useMemo(() => {
-    if (stream || !indicators) return [];
-    return indicators.indicators
+    const strategyGroups = stream || !indicators ? [] : indicators.indicators
       .filter((g) => g.pane === "overlay" && active.has(g.nodeId))
       .map(g => ({id:g.nodeId, name:g.name, fields:g.fields.map(f => ({id:f.seriesId, label:f.label, color:f.color}))}));
-  }, [stream, indicators, active]);
+    const displayGroups = prefs.indicators.flatMap((d) => {
+      const l = displayLayout(d);
+      return l && l.pane === "overlay" ? [{ id: l.key, name: l.name, fields: l.series.map((f) => ({ id: f.seriesId, label: f.label, color: f.color })) }] : [];
+    });
+    return [...strategyGroups, ...displayGroups];
+  }, [stream, indicators, active, prefs.indicators]);
 
   return (
-    <section aria-label={tr("Chart")} className="hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col">
+    <section ref={sectionRef} aria-label={tr("Chart")}
+      className={full ? "hl-panel fixed inset-0 z-[70] flex min-h-0 min-w-0 flex-col rounded-none" : "hl-panel flex min-h-0 min-w-0 flex-[999_1_480px] flex-col"}>
       <TabBar
         label={tr("Chart view")}
         value={tab}
@@ -214,38 +253,33 @@ export function ChartPanel({
               </button>
             ))}
           </div>
+          <span className="h-[16px] w-px shrink-0 bg-line" aria-hidden="true" />
+          <ChartTypeMenu value={prefs.chartType} onChange={(t) => setPrefs((p) => ({ ...p, chartType: t }))}
+            tradeLevels={prefs.tradeLevels} onTradeLevels={(on) => setPrefs((p) => ({ ...p, tradeLevels: on }))} />
           <span className="flex-1" aria-hidden="true" />
-          <div className="relative shrink-0" hidden={source === "live"}>
-            <button
-              type="button"
-              onClick={() => setIndOpen((o) => !o)}
-              onBlur={() => setTimeout(() => setIndOpen(false), 150)}
-              aria-expanded={indOpen}
-              className="flex h-7 items-center gap-1.5 px-1.5 text-[13px] text-ink-1"
-            >
-              <span className="font-serif italic">f</span>
-              <span className="-ml-1.5 text-[10px]">x</span>
-              {tr("Indicators")}
-              <Chevron up={indOpen} />
-            </button>
-            {indOpen && (
-              <div className="absolute right-0 top-8 z-30 w-[220px] rounded-lg border border-line bg-surface py-1 shadow-[0_8px_24px_rgba(4,6,12,0.12)]">
-                {!indicators || indicators.indicators.length === 0 ? (
-                  <div className="px-3 py-2 text-[12px] text-ink-3">{tr("This strategy uses no chartable indicators.")}</div>
-                ) : (
-                  indicators.indicators.map((g) => (
-                    <label key={g.nodeId} onMouseDown={(e) => e.preventDefault()} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[12.5px] hover:bg-surface-alt">
-                      <input type="checkbox" checked={active.has(g.nodeId)} onChange={() => toggle(g.nodeId)} className="h-3 w-3 accent-[#22a293]" />
-                      <span className="min-w-0 break-words" title={indicatorTitle(g.name,tr).full}>{indicatorTitle(g.name,tr).full}</span>
-                      <span className="ml-auto text-[11px] text-ink-3">{tr(g.pane === "overlay" ? "overlay" : "pane")}</span>
-                    </label>
-                  ))
-                )}
-              </div>
+          <button
+            type="button"
+            onClick={() => setIndOpen(true)}
+            aria-haspopup="dialog"
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] text-ink-1 hover:bg-surface-alt"
+          >
+            <span aria-hidden="true"><span className="font-serif italic">f</span><span className="text-[10px]">x</span></span>
+            {tr("Indicators")}
+            {prefs.indicators.length + (indicators?.indicators.filter((g) => active.has(g.nodeId)).length ?? 0) > 0 && (
+              <span className="rounded bg-surface-alt px-1 text-[11px] tabular-nums text-ink-2">{prefs.indicators.length + (indicators?.indicators.filter((g) => active.has(g.nodeId)).length ?? 0)}</span>
             )}
-          </div>
+          </button>
+          <button type="button" onClick={toggleFull} aria-pressed={full}
+            title={tr(full ? "Exit fullscreen (Esc)" : "Fullscreen mode (⇧F)")} aria-label={tr(full ? "Exit fullscreen" : "Fullscreen mode")}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-1 hover:bg-surface-alt">
+            {full
+              ? <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6 1.5V6H1.5M10 1.5V6h4.5M6 14.5V10H1.5M10 14.5V10h4.5" /></svg>
+              : <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4" /></svg>}
+          </button>
         </div>
       )}
+      <IndicatorsDialog open={indOpen} onClose={() => setIndOpen(false)} displays={prefs.indicators} onChangeDisplays={setDisplays}
+        strategy={source === "live" ? null : indicators} active={active} onToggleStrategy={source === "live" ? null : toggle} />
       <div className="relative min-h-0 flex-1">
         {tab === "funding" && (
           <div className="absolute inset-0 z-20 flex bg-surface"><FundingView instrument={instrument} /></div>
@@ -280,7 +314,7 @@ export function ChartPanel({
                   runEnd={source === "backtest" ? bt.runWindow?.end : undefined}
                   rangeRequest={rangeRequest} onLoadingChange={setRangeBusy} onUserViewport={() => setRangeShown(null)}
                   active={active} seed={source === "backtest" ? seed : undefined} onLastBar={setHistoryLast} onHoverBar={setHoverBar}
-                  trades={source === "live" ? liveTrades : usePaper ? paperTrades : btTrades}/>
+                  trades={source === "live" ? liveTrades : usePaper ? paperTrades : btTrades} view={view}/>
               ) : !stream && <div className="grid h-full place-items-center text-xs text-ink-3">{tr(source === "live" ? "Select a live fill to locate it on the chart" : source === "paper" && !paper.session ? "Paper not started" : bt.barsLoading ? "Loading candles…" : "No stored candle at this time")}</div>}
             </div>
             <div className="absolute inset-0 overflow-hidden" style={{ visibility: stream ? "visible" : "hidden" }}>
@@ -298,6 +332,9 @@ export function ChartPanel({
                 mode="paper"
                 priceOverlays={paper.priceOverlays}
                 indicatorPanes={paper.indicatorPanes}
+                chartType={prefs.chartType}
+                displayIndicators={prefs.indicators}
+                onRemoveDisplay={removeDisplay}
               />
             </div>
           </>

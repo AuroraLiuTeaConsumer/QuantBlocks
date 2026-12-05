@@ -10,6 +10,16 @@ import type { IndicatorsResponse } from "@/app/api/strategies/[id]/indicators/ro
 import { deriveChartProps } from "./useBacktestRun";
 import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
 import { useUITranslation } from "@/lib/i18n/I18nProvider";
+import { tradeAt } from "@/lib/chart/trade-annotations";
+import type { ChartType, DisplayIndicator } from "@/lib/chart/display-indicators";
+
+/** How the chart is drawn: per-browser preferences shared by every strategy. */
+export type ChartView = {
+  chartType: ChartType;
+  displayIndicators: DisplayIndicator[];
+  showTradeLevels: boolean;
+  onRemoveDisplay: (key: string) => void;
+};
 
 export type TradeLocation = {
   time: string;
@@ -61,6 +71,7 @@ export function HistoryChart({
   onHoverBar,
   onLoadingChange,
   onUserViewport,
+  view,
 }: {
   strategyId: string;
   tf: string;
@@ -80,6 +91,7 @@ export function HistoryChart({
   onLoadingChange?: (loading: boolean) => void;
   /** Called when the user pans or zooms (a chosen range no longer applies). */
   onUserViewport?: () => void;
+  view?: ChartView;
 }) {
   const tr = useUITranslation();
   const step = (isTimeframe(tf) ? TIMEFRAME_MS[tf] : 3600000) / 1000;
@@ -306,6 +318,11 @@ export function HistoryChart({
       void load(b.last + step, Math.min(upper, b.last + SIZE * step));
   };
   // A label-less location is only a viewport anchor (paper history, range presets), not a trade.
+  // The trade a located entry or exit belongs to: labelled in full, with its levels.
+  const selectedTrade = useMemo(
+    () => (location?.label ? (tradeAt(trades, location.time, location.label) as ChartTrade | undefined) ?? null : null),
+    [trades, location],
+  );
   const missing = focus != null && !!location?.label && !bars.some((b) => b.time === focus);
   // The visible window starts where the data does: frame the first bars when
   // "All" reaches back to the start of the stored series.
@@ -329,6 +346,11 @@ export function HistoryChart({
           trades={trades}
           activeRange={activeRange}
           visibleRange={shownRange}
+          selectedTrade={selectedTrade}
+          chartType={view?.chartType}
+          displayIndicators={view?.displayIndicators}
+          showTradeLevels={view?.showTradeLevels}
+          onRemoveDisplay={view?.onRemoveDisplay}
           {...series}
         />
       )}

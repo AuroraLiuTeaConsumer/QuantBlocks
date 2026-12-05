@@ -15,6 +15,7 @@ import type {
   PaneSeriesConfig,
   IndicatorPaneConfig,
 } from "@/components/strategy/MultiPaneChart";
+import { tradeMarks } from "@/lib/chart/trade-annotations";
 import type { IndicatorsResponse } from "@/app/api/strategies/[id]/indicators/route";
 import { usePaperStream } from "@/components/strategy/usePaperStream";
 import { isTimeframe, TIMEFRAME_MS } from "@/lib/market-data/types";
@@ -381,13 +382,15 @@ export function usePaperSession({
           position: isLong ? "belowBar" : "aboveBar",
           shape: isLong ? "arrowUp" : "arrowDown",
           color: isLong ? "#199670" : "#d75c75",
+          text: isLong ? "Long" : "Short",
         });
       }
       // Exit markers — added separately so a trade first seen as open gets
       // them as its fills arrive. A staged exit has one per fill, and its
       // earlier fills show while the rest of the position is still open.
-      const exits = t.fills?.length ? t.fills.map((f) => f.time) : t.exitTime ? [t.exitTime] : [];
-      for (const time of exits) {
+      // Labelled like the history chart: TP/SL/Exit, TP1/TP2 for staged targets.
+      const marks = tradeMarks(t).filter((m) => m.role === "exit");
+      for (const { time, short, color } of marks) {
         const key = `${t.id}@${time}`;
         if (seenExitIdsRef.current.has(key)) continue;
         seenExitIdsRef.current.add(key);
@@ -396,7 +399,8 @@ export function usePaperSession({
           time: toUTCSec(time),
           position: isLong ? "aboveBar" : "belowBar",
           shape: isLong ? "arrowDown" : "arrowUp",
-          color: "#697270",
+          color,
+          text: short,
         });
       }
     }
